@@ -61,7 +61,7 @@ class Ask(Struct, frozen=True, kw_only=True, tag_field="ask"):
 
     Never instantiated as itself: the four kinds below are what a client reads, and the field set
     shared here is what every kind has in common. ``id`` is unique within one connection and is what
-    an answer names, so two questions may be outstanding at once (R2.1 D18).
+    an answer names, so two questions may be outstanding at once.
 
     ``prompt`` is what to show the human. It is not the secret itself, ever: the caller passes the
     label, and the value travels back in the answer and straight out to where it was needed.
@@ -110,7 +110,7 @@ class Secret(Ask, tag="secret", frozen=True, kw_only=True):
 
     Three rules, and they are why this is a kind of its own rather than a flag on :class:`FreeText`:
     the client reads it without echo, it is never carried into an event, a result or a journal
-    (R2.1 D6), and nothing suggests a value for it — so there is no default, and the buffer the human
+   , and nothing suggests a value for it — so there is no default, and the buffer the human
     happened to be typing when this question took the cursor is refused rather than offered back.
     """
 
@@ -170,7 +170,7 @@ def unanswered(ask: AnyAsk) -> AnyAnswer:
 
     The answer names the question it belongs to, so a caller never has to invent an id. This is the
     one place the "nobody" policy is written, and both ways of nobody — a headless run and a client
-    that left — read it here (R2.1 D14).
+    that left — read it here.
     """
     match ask:
         case Confirmation():

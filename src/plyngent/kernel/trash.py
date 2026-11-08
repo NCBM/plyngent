@@ -31,7 +31,7 @@ class Kind(StrEnum):
     it for good. An installation with no ``send2trash`` is a fact about the installation, and there is
     nothing a caller can type that changes it — so a caller told the second kind has to answer with
     what it knows, and offering a permanent delete there would invite an irreversible one to work
-    around a broken install (E189).
+    around a broken install.
     """
 
     ABSENT = "absent"
