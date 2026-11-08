@@ -82,7 +82,7 @@ class Human(ABC):
         """Take a line the client must not echo, and never offer one back as a suggestion.
 
         The value goes back in the answer and straight to where it was needed; it is never carried
-        into an event, a result or a journal (R2.1 D6).
+        into an event, a result or a journal.
         """
 
 
@@ -146,7 +146,7 @@ class HumanChannel(Component, Human):
     "no" (:class:`NoSink`), so a tool reports that it was blocked instead of hanging — the same answer
     a headless run gives. A question already out when its client went away is refused by the transport
     that carried it (:meth:`plyngent.kernel.link.InProcLink.close`), and the turn it belongs to runs
-    on: a client disappearing is a refusal, not a verdict (R2.1 D14).
+    on: a client disappearing is a refusal, not a verdict.
     """
 
     #: The client that answers, or ``None`` when nobody is attached.

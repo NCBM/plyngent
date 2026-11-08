@@ -42,7 +42,7 @@ class KernelLink(Protocol):
 
     ``manifest`` is filled before the value is handed over, so there is no handshake call to forget:
     whichever transport knows how to ask for it (a socket, a pipe) does so once, at connect, and the
-    client reads the same field either way (R2.1 D7).
+    client reads the same field either way.
     """
 
     manifest: KernelManifest
@@ -51,7 +51,7 @@ class KernelLink(Protocol):
         """Hand a command over; ``False`` when this connection is already gone.
 
         Not a receipt: the return says whether the connection took it, never whether the kernel
-        agreed. What the kernel makes of it arrives as an event (R2.1 D5).
+        agreed. What the kernel makes of it arrives as an event.
         """
         ...
 
@@ -79,7 +79,7 @@ class KernelLink(Protocol):
 
         A client says goodbye before closing by sending a ``Cancel`` with
         :attr:`~plyngent.wire.scope.CancelReason.CLIENT_GONE`, because the kernel cannot tell
-        "left" from "slow" (R2.1 D15).
+        "left" from "slow".
         """
 
 
@@ -97,7 +97,7 @@ class KernelSide(Protocol):
         """Ask somebody outside, and wait for that one answer — or for the deadline.
 
         An ``id`` of ``0`` means "name this one for me": only the connection can promise uniqueness
-        within its own life (R2.1 D18). The answer is of the kind the question admits
+        within its own life. The answer is of the kind the question admits
         (:func:`plyngent.wire.ask.answer_kind`); a question nobody answered answers as
         :func:`plyngent.wire.ask.unanswered` says.
         """
