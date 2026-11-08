@@ -42,7 +42,7 @@ class Event(Struct, frozen=True, kw_only=True, tag_field="event"):
     """Something the kernel says outward, in the order it was emitted.
 
     ``seq`` is assigned at emission and never reused. It is a *transport* number: it says how far the
-    client has got, not what the history is. (The history selector is ``begin_after``.)
+    client has got. (The history selector is ``begin_after``.)
     """
 
     seq: int = 0
@@ -154,7 +154,7 @@ class Entry(Struct, frozen=True, kw_only=True):
     children: int = 0
 
 
-#: The union to decode into: msgspec dispatches on the tag for a union, not for a base class.
+#: The union to decode into: msgspec dispatches on the tag for a union.
 type AnyEvent = (
     TurnStarted | TurnFinished | TurnRefused | SessionsListed | ArtifactStored | KernelLeaving | AssistantText | Batch
 )

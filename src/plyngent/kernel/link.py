@@ -8,7 +8,7 @@ works in one process.
 The lanes differ in exactly one thing, and it is the reason they are separate objects:
 
 * ``commands`` — client to kernel, never dropped and never reordered. Unbounded here because a client
-  that cannot keep up is stopped by the transport it writes through, not by losing an instruction.
+  that cannot keep up is stopped by the transport it writes through.
 * ``events`` — kernel to client, may be **folded** into fewer, larger messages when the client falls
   behind (:class:`EventLane`). Every event carries a ``seq`` assigned here, at emission, because the
   order a client has to render is the transport's fact and not the emitter's.
@@ -300,7 +300,7 @@ class LinkHuman(Human):
 
 
 def _placed[Q: Ask](question: Q, site: AskSite | None) -> Q:
-    """Put a question at the place the caller named; no place is a value, not a guess."""
+    """Put a question at the place the caller named; no place is a value."""
     where = site if site is not None else AskSite()
     return replace(question, session=where.session, turn=where.turn, scope=where.scope)
 
@@ -318,7 +318,7 @@ class _Waiting(NamedTuple):
 
     @property
     def admits(self) -> type[AnyAnswer]:
-        """Which answer this question counts as an answer to; another kind is refused, not guessed at."""
+        """Which answer this question counts as an answer to; another kind is refused."""
         return answer_kind(self.question)
 
 
@@ -332,9 +332,9 @@ class InProcLink:
     is an API that no other transport can honour and that no later change can remove. What a client
     must never hold is this *class*: it is handed the link face, and the type says which verbs it has.
 
-    ``close`` is a shutdown, not a failure: the lanes end, what is queued can still be drained, and
+    ``close`` is a shutdown: the lanes end, what is queued can still be drained, and
     questions still in flight are refused. Being *presumed gone* (:attr:`dead`) is the failure case
-    and does the same thing — it only differs in that the kernel gets told it was silence, not a
+    and does the same thing — it only differs in that the kernel gets told it was silence
     decision.
     """
 

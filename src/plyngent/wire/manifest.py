@@ -24,7 +24,7 @@ from plyngent.wire.command import AnyCommand
 if TYPE_CHECKING:
     from plyngent.wire.command import Command
 
-#: Bumped whenever a wire type changes shape. A client whose major differs is refused, not adapted.
+#: Bumped whenever a wire type changes shape. A client whose major differs is refused.
 PROTOCOL_VERSION = 1
 
 #: Defaults the kernel offers; a manifest may carry different values.

@@ -62,7 +62,7 @@ class Filter(Struct, frozen=True, forbid_unknown_fields=True):
 
 
 class EnumerateArgs(ToolArgs, kw_only=True):
-    """The one field every tool that lists a tree shares, and nothing else.
+    """The one field every tool that lists a tree shares.
 
     A tool that enumerates cannot help having an opinion about what to leave out, so the opinion is
     declared once, next to the policy it is answered by, rather than as a boolean per class of path
@@ -201,9 +201,9 @@ class _Walk:
         return tuple(self.workspace.listing.ignore.files if wanted is None else wanted)
 
     def _reaches(self, child: Path, *, is_dir: bool, level: int) -> bool:
-        """Whether the walk looks inside *child*: a real directory, and not past ``depth``.
+        """Whether the walk looks inside *child*: a real directory,.
 
-        A symlinked directory is shown and not entered, because a walk that followed one could leave
+        A symlinked directory is shown, because a walk that followed one could leave
         the root or come back around to where it started.
         """
         if not is_dir or child.is_symlink():

@@ -2,7 +2,7 @@
 
 Nothing here knows about a terminal, a tool, or a turn's internals; nothing in the kernel's own
 packages is importable from here. That is the whole reason this package exists separately: a client —
-the CLI, a daemon's other end, a test — may import it and nothing else, and a test can assert exactly
+the CLI, a daemon's other end, a test — may import it, and a test can assert exactly
 that with a directory walk instead of a review.
 
 Four kinds of traffic, and the difference between them is what a transport may do with each:

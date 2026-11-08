@@ -102,7 +102,7 @@ def test_unwrap_value_free_flags_do_not_swallow_the_program() -> None:
 
 
 def test_unwrap_collects_command_line_option_values() -> None:
-    """A wrapper option that takes a command line is reported, not just skipped.
+    """A wrapper option that takes a command line is reported.
 
     ``env -S "rm -rf /"`` hands over a command the review must see; the value is
     code, so it must not be treated as an argument (or as the program).
@@ -206,7 +206,7 @@ def test_an_unknown_option_stops_the_unwrap_and_is_reported() -> None:
     assert scan.base == "sudo", scan
     assert scan.wrappers == ()
     assert "new-sudo-flag" in scan.unparsed
-    # A known option is read, not reported.
+    # A known option is read.
     assert unwrap_command(["sudo", "-E", "rm", "-rf", "/"]).unparsed == ""
 
 

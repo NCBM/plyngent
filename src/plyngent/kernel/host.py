@@ -2,7 +2,7 @@
 
 A host is not replaced within a process, and that is the reason its fields may hold resources that
 have to be withdrawn explicitly — a child on a terminal, an fd, a remote lease. A replacement has to
-be able to let go of everything it carried by itself, which is why those live here and not on a
+be able to let go of everything it carried by itself, which is why those live here
 ``Session``.
 
 The rest of what a host owns arrives with the parts that need it: the path/command policy, the
@@ -36,10 +36,10 @@ class Host(Component):
     # Not a component: the root is the host's own identity, so it is stored once, here.
     workspace: Workspace
     # Whether a delete goes to the system trash, where the human can take it back, or straight away.
-    # It is the host's field because it decides what one verb does, not what a path may be: a
+    # It is the host's field because it decides what one verb does: a
     # workspace does not stop having a trash when a config value changes.
     trash_enabled: bool
-    # Which terminal sessions this host has already been allowed to change. It is the host's, not the
+    # Which terminal sessions this host has already been allowed to change. It is the host's
     # registry's: the registry holds children, and a decision about whether a person has to agree is not
     # a fact about a child.
     pty_policy: PtyPolicy
@@ -52,5 +52,5 @@ class Host(Component):
 
     @override
     async def unload(self) -> None:
-        """Give back what the workspace owns: its scratch directories, and nothing else yet."""
+        """Give back what the workspace owns: its scratch directories yet."""
         self.workspace.close()

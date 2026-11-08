@@ -56,7 +56,7 @@ class PtyError(RuntimeError):
     The kind travels with the refusal so that no caller has to read a message and guess: whether a
     session is gone, busy or past the limit changes both what the model is told and whether trying again
     could help, and both of those come from one table (:mod:`plyngent.kernel.toolresult`). A raise site
-    that does not say defaults to ``BUG`` — an unclassified refusal is our own mistake, not the world's.
+    that does not say defaults to ``BUG`` — an unclassified refusal is our own mistake.
     """
 
     failure: Failure

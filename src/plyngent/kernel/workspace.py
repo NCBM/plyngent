@@ -33,7 +33,7 @@ if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
 
-class PathRefused(Exception):  # noqa: N818 — a refusal is the workspace's answer, not a fault
+class PathRefused(Exception): # noqa: N818 — a refusal is the workspace's answer
     """A path this workspace will not hand out. The subclasses say whether anything can lift it."""
 
 
@@ -110,7 +110,7 @@ class WorkspaceConfig:
 class Workspace:
     """One directory, and the rules for reading, writing and running under it.
 
-    It is a plain field of :class:`~plyngent.kernel.host.Host`, not a component: the root is the
+    It is a plain field of :class:`~plyngent.kernel.host.Host`: the root is the
     host's own identity, and a second declaration site would be a second place for it to be written.
     """
 
@@ -186,7 +186,7 @@ class Workspace:
 
         Patterns are substrings of the resolved path, with ``/`` as the separator on every platform.
         ``directory`` appends a trailing separator, so a pattern written as ``/secret/`` matches the
-        directory itself and not only what is inside it.
+        directory itself.
         """
         text = str(resolved).replace("\\", "/")
         if directory and not text.endswith("/"):

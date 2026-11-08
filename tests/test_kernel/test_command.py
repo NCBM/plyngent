@@ -1,4 +1,4 @@
-"""A command is judged, not negotiated: the policy answers, and only then does anyone ask."""
+"""A command is judged: the policy answers, and only then does anyone ask."""
 
 from __future__ import annotations
 

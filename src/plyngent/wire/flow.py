@@ -1,6 +1,6 @@
 """The one thing a client owes the transport: how far it has rendered.
 
-``Ack`` is not a command and not an event. It goes to the *connection*, not to a session, and the
+``Ack`` is not a command. It goes to the *connection*, and the
 kernel's link consumes it before anything else sees it — so it carries no session and never reaches a
 turn. Three jobs in one number:
 

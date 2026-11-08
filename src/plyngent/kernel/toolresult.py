@@ -1,7 +1,7 @@
 """What a tool call comes back with, for the three parties that read it.
 
 A result is read by the model, by the person watching the terminal, and by the journal. One string
-cannot serve all three: the model wants the useful part and nothing else, the terminal wants fields
+cannot serve all three: the model wants the useful part, the terminal wants fields
 it can lay out, and the journal wants what actually changed. So a result is a value with those
 parts named, and nobody parses anybody else's prose.
 
@@ -10,13 +10,13 @@ Three rules the shape is built around:
 * **`status`, `summary` and the retry are made together.** The same failure reads the same way every
   time it happens, because it is rendered from one closed set (:class:`~plyngent.kernel.failure.
   Failure`) through one table, rather than spelled out at each raise site.
-* **A next step is data, not a sentence.** ``Hint`` names a tool and the arguments that fix the
+* **A next step is data.** ``Hint`` names a tool and the arguments that fix the
   problem; the renderer decides whether that becomes a phrase, and the kernel never writes a tool
   name into a message about a tool it cannot see.
 * **Cancelling is not a failure of the world.** A turn that was stopped reports ``LIMIT`` and is not
   retried, so the journal can tell "it was stopped" from "it went wrong".
 
-A body that is too long to send is not thrown away and not cut in place: it goes to the document
+A body that is too long to send is not thrown away: it goes to the document
 store and the result carries a handle plus the summary that stands in for it. That handle is also
 what makes programmatic tool calling cheap — a program can pull the parts it needs instead of the
 whole thing entering the conversation, and one reader serves both the tool that truncated and the
@@ -54,7 +54,6 @@ class Status(StrEnum):
 
 
 #: What a status and a retry are, given the kind of failure — the one place either is decided.
-#:
 #: ``ARGS`` fails rather than refuses because ``refused`` means "you may not", not "you wrote it
 #: wrong". ``BUSY`` and ``TIMEOUT`` are the two the world can fix by itself; everything else asks for
 #: different arguments or for nothing at all.
@@ -94,7 +93,7 @@ class Document(Part, tag="document", frozen=True, kw_only=True):
 
     ``document_id`` is what a continuation reads from: the same handle a truncated result hands back,
     so there is one thing to resume from and one reader that resumes it. The identifier promises only
-    that it locates the content — not its length, its order, its readability or its lifetime. Those
+    that it locates the content, its order, its readability or its lifetime. Those
     differences are what ``read_document`` / ``search_document`` / ``document_info`` exist to hide.
     """
 
@@ -221,7 +220,7 @@ class ToolResult:
             raise ValueError(msg)
         object.__setattr__(self, "body", parts(self.body))
         if self.meta.chars == 0 and self.body:
-            # ``chars`` is the length of what the model will read, not of what the tool produced, so
+            # ``chars`` is the length of what the model will read, so
             # it is measured through the projection rather than counted per part here. The import is
             # local because the projection speaks of these parts: it is one direction or the other,
             # and this is the direction that keeps the renderer free to grow.

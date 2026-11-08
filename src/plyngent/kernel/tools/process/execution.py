@@ -13,7 +13,7 @@ module is the other half. It is where the three questions a command raises are a
   a yes is remembered by program — an approval to run one command says nothing about another.
 * **What does the caller see?** One :class:`~plyngent.kernel.toolresult.ProcessControl` per command that
   actually started, in the order they started, plus the effects they caused. A program exiting non-zero
-  is in that record, not in the status: the call did what it was asked.
+  is in that record: the call did what it was asked.
 
 What this layer cannot declare is the paths inside the tree. ``roles`` is flat — one argument name, one
 role — so it can see ``cwd`` and cannot see ``pipe: "out.txt"`` or ``stdin: {"type": "file"}``. The
@@ -72,7 +72,7 @@ class ExecuteArgs(ToolArgs, kw_only=True):
     every stage of it, and ``false`` keeps going after a non-zero exit. None of them keeps going past a
     program that never started or a deadline: there is no exit code to branch on, so the call stops.
 
-    A non-zero exit is a result, not an error: the exit code, both streams and whether it timed out are
+    A non-zero exit is a result: the exit code, both streams and whether it timed out are
     reported per command. Use ``then``/``else`` for what should happen next, and ``extra_timeout_secs``
     once for a batch that needs longer than the usual deadline. At most 20 commands and 4 levels of
     continuation.

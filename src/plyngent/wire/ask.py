@@ -6,7 +6,7 @@ aesthetic: events may be coalesced or dropped when a client falls behind, and a 
 deadline would turn that into a silent refusal. So the two travel separately, and the transport
 gives this lane a lossless path.
 
-**A question is a kind, not an envelope with switches.** One struct carrying ``secret`` / ``choices``
+**A question is a kind.** One struct carrying ``secret`` / ``choices``
 / ``default`` spells four different questions, and nothing in the data says which word counts as
 "yes" — so the one place a safety decision is made reads a bool off the answer, on a convention
 written nowhere. Four questions and three answers instead:
@@ -80,7 +80,7 @@ class Confirmation(Ask, tag="confirmation", frozen=True, kw_only=True):
     """A yes or a no — the only question whose answer is a bool.
 
     ``default`` is what to put in front of the human (a suggested answer, or the line they were
-    typing when this question took the cursor), not what an unanswered question becomes: that is
+    typing when this question took the cursor): that is
     :func:`unanswered`'s business and it is always ``False``. No default at all means a blank line is
     not an answer, so the client asks again.
     """
@@ -143,7 +143,7 @@ class Written(Answer, tag="written", frozen=True, kw_only=True):
     text: str | None = None
 
 
-#: The union to decode into: msgspec dispatches on the tag for a union, not for a base class.
+#: The union to decode into: msgspec dispatches on the tag for a union.
 type AnyAsk = Confirmation | Selection | FreeText | Secret
 
 #: The three answers those four questions can produce.

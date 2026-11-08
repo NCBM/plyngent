@@ -7,7 +7,7 @@ the link, so no part of this file knows there is a terminal on the other end.
 
 Two rules shape it:
 
-* **A command is an intent, not a call.** ``Open`` admits a session, ``Close`` evicts it, ``Submit``
+* **A command is an intent.** ``Open`` admits a session, ``Close`` evicts it, ``Submit``
   starts a turn — the dispatcher decides, and the client learns the outcome from the event lane. There
   is no reply to correlate, so a command whose meaning has not landed yet is *accepted and
   silent* rather than refused with an invented event.

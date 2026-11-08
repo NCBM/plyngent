@@ -1,6 +1,6 @@
 """Cancellation as a value: one token per turn, and a scope that is only an address.
 
-The tree the design talks about — ``turn → round → tool → process`` — is the *path*, not an object
+The tree the design talks about — ``turn → round → tool → process`` — is the *path*
 graph. A turn owns one :class:`CancelToken`; a scope is a tuple of segments under it, and cancelling a
 scope is one write into that token's table. Everything below the address notices by looking, and the
 look is a prefix test, so cancelling a turn reaches every tool and every process under it without
@@ -39,7 +39,7 @@ if TYPE_CHECKING:
 from plyngent.wire.scope import CancelReason, CancelScope
 
 
-class Cancelled(Exception):  # noqa: N818 — the design's value is ``Cancelled(user)``: a decision, not a failure
+class Cancelled(Exception): # noqa: N818 — the design's value is ``Cancelled(user)``: a decision
     """One scope's reason, raised where the work stopped and translated only at the outermost lane."""
 
     scope: CancelScope
@@ -64,7 +64,7 @@ class CancelToken:
 
     def __init__(self) -> None:
         self._fired: dict[CancelScope, tuple[CancelReason, str]] = {}
-        # A list, not a dict keyed by scope: two waiters may watch the same address, and keying them
+        # A list: two waiters may watch the same address, and keying them
         # by it would leave the first one waiting for a cancel that already arrived.
         self._waiters: list[tuple[CancelScope, asyncio.Future[CancelReason]]] = []
         self._running: dict[CancelScope, set[asyncio.Task[object]]] = {}
