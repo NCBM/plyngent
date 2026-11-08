@@ -48,7 +48,7 @@ class Submit(Command, tag="submit", frozen=True, kw_only=True):
 
     ``begin_after=None`` starts a new root. The kernel validates that the named entry exists in this
     session and does nothing else with it — which branch a frontend is "on" is the frontend's view
-    state, not the kernel's.
+    state.
     """
 
     begin_after: str | None = None
@@ -71,7 +71,7 @@ class Cancel(Command, tag="cancel", frozen=True, kw_only=True):
 class SetRoute(Command, tag="set-route", frozen=True, kw_only=True):
     """Change which model serves this session.
 
-    It takes effect at each live turn's **next request**, not immediately: a turn that is mid-flight
+    It takes effect at each live turn's **next request**: a turn that is mid-flight
     keeps the route it started the request with, and the attempt records which epoch it used. That is
     why a route change never has to refuse anybody.
     """
@@ -124,5 +124,5 @@ class Export(Command, tag="export", frozen=True, kw_only=True):
     path: str = ""
 
 
-#: The union to decode into: msgspec dispatches on the tag for a union, not for a base class.
+#: The union to decode into: msgspec dispatches on the tag for a union.
 type AnyCommand = Open | Close | Submit | Cancel | SetRoute | Compact | Prune | Resume | ListSessions | Export

@@ -131,7 +131,7 @@ def _hit(
         if len(parts) == 1:
             return DenylistHit(entry=entry, program=name)
         if name != base:
-            # Argument words describe the program that runs, not a wrapper.
+            # Argument words describe the program that runs.
             continue
         keyword = next((word for word in parts[1:] if word.lower() in words), None)
         if keyword is not None:

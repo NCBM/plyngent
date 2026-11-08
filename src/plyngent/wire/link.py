@@ -6,7 +6,7 @@ reads commands, and asks a person something. Neither face can be used for the ot
 that is not enforced by a runtime check but by the type: whoever holds a :class:`KernelLink` cannot
 call ``emit``, and whoever holds a :class:`KernelSide` cannot call ``submit``.
 
-Why two protocols and not one object with a ``flip()``: a direction read from the wrong end is a bug
+Why two protocols: a direction read from the wrong end is a bug
 that still works in one process. ``rx`` / ``tx`` are names relative to a viewpoint, so a value shared
 by both sides would need a second value derived from it — and a ``flip()`` written backwards still
 sends and receives inside one process, so no test would go red. Here the direction lives in the type

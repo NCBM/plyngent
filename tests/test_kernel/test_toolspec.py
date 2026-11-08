@@ -32,7 +32,7 @@ if TYPE_CHECKING:
 
 
 async def _run(ctx: TurnCtx, args: ToolArgs) -> ToolResult:
-    """A handler that does nothing: these tests are about the declaration, not the work."""
+    """A handler that does nothing: these tests are about the declaration."""
     return ToolResult.ok("nothing to do")
 
 

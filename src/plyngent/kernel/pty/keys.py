@@ -4,7 +4,7 @@ A model driving an interactive program has to be able to say "press Ctrl-C" with
 characters it cannot type. So a write may carry markers — ``<enter>``, ``<c-up>``, ``<f5>`` — and this
 module turns them into the sequence xterm would send. Two rules keep that from being a foot-gun:
 
-* **A marker that names nothing is an error, not text.** Typing ``<c-uop>`` into a shell prompt because
+* **A marker that names nothing is an error.** Typing ``<c-uop>`` into a shell prompt because
   of a typo is worse than being told the name does not exist.
 * **A ``<`` that opens nothing stays a ``<``.** ``sort < file`` is ordinary input and must not need
   escaping; only a short, whitespace-free ``<…>`` is read as a marker, and ``<<`` is how a literal one
@@ -219,7 +219,7 @@ def _modified(name: str, base: str, modifiers: set[str]) -> str:
         # xterm's modifier parameter: 1 + shift(1) + alt(2) + ctrl(4).
         return template.format(m=1 + shift * 1 + alt * 2 + ctrl * 4)
     if ctrl and _canonical(base) == "space":
-        return "\x00"  # Ctrl+Space is NUL, not a CSI sequence
+        return "\x00" # Ctrl+Space is NUL
     if len(base) == 1:
         if shift:
             msg = f"<s-{base}> is just {base.upper()!r} — drop the modifier"

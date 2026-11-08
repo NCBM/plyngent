@@ -19,7 +19,7 @@ Three rules the execution obeys:
 * **A child gets a session of its own**, so stopping it kills the process *group*: ``sh -c 'sleep 300
   &'`` must not leave a ``sleep`` behind. That is the one thing about a child the kernel can still
   control after handing it the machine.
-* **A non-zero exit is data, not a failure.** The result is what the program said; only "it never
+* **A non-zero exit is data.** The result is what the program said; only "it never
   started" and "it never finished" are failures, and neither can be swallowed by ``failfast``.
 * **Output is bounded twice**: per command, cut in place and marked; across the call, the call stops —
   a runaway is a runaway, and more of it helps nobody.
@@ -105,7 +105,7 @@ class Execution(Struct, frozen=True, kw_only=True, forbid_unknown_fields=True):
     are the outermost default, so a call that runs one command names nothing twice.
 
     ``pipe`` is either the next command in the chain or a file to write this one's output into — a
-    string is a redirection, not a program. A node reached through a pipe is *fed*, and asking for
+    string is a redirection. A node reached through a pipe is *fed*, and asking for
     another input on top of that is an error rather than a silent winner.
     """
 

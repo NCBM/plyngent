@@ -2,7 +2,7 @@
 
 There is no central table of tools. A module declares the packages and the specs beside the handlers
 that take them, and the group a tool belongs to is the disclosure unit it travels in — so adding a
-tool is one file, and nothing else has to be told about it.
+tool is one file has to be told about it.
 
 The one thing that is shared is what to say when a path escapes the workspace. Every tool that resolves
 a path means the same two answers — ask for a grant, or take a scratch directory the host will remove —

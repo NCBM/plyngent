@@ -24,7 +24,7 @@ class Failure(StrEnum):
     """What went wrong, in kinds that change what the caller should do about it.
 
     ``ARGS`` is the model's mistake — the arguments are not what this tool takes, and ``refused`` is
-    reserved for "you may not", not for "you wrote it wrong". ``DENIED`` is a policy that no grant
+    reserved for "you may not". ``DENIED`` is a policy that no grant
     lifts. ``BLOCKED`` is a missing step — a grant, a parameter, a permission to overwrite — that a
     hint can name. The rest are the world's answers, and they differ only in whether asking again
     could possibly help.

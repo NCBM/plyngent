@@ -1,6 +1,6 @@
 """Resolve the program a command really runs, past wrappers and launchers.
 
-Judging a risky command must look at the program that will really run, not the outermost token:
+Judging a risky command must look at the program that will really run:
 ``env FOO=1 python -c …``, ``nohup pdm run python …`` and ``timeout 5 bash -c …`` all reach the
 interpreter — or the denylisted program — further in.  Pure functions over one argv, so there is
 nothing to bind and nothing to ask.
@@ -122,7 +122,7 @@ _WRAPPERS: dict[str, _Spec] = {
     "command": _Spec(short="pvV"),
     "doas": _Spec(short="C:nsu:", long=("user=",)),
     # ``env -S`` / ``su -c`` carry a *command line*: the value is code the review
-    # must surface (`_Spec.command_opts`), not an argument.
+    # must surface (`_Spec.command_opts`).
     "env": _Spec(
         short="0iC:u:S:v",
         long=("chdir=", "debug", "ignore-environment", "null", "split-string=", "unset="),
@@ -394,7 +394,7 @@ def escalators_in_chain(argv: Sequence[str]) -> tuple[str, ...]:
 
     ``sudo -u root python …`` and ``doas bash`` both count, whatever program they
     finally run. Code an interpreter only carries as text is out of scope here —
-    this reads the command line, not what the text would do.
+    this reads the command line.
     """
     scan = unwrap_command(argv)
     names = (scan.base, *scan.wrappers)
@@ -478,7 +478,7 @@ def _step(name: str, parts: list[str], start: int, *, command_strings: list[Comm
     index = start
     if spec.launcher:
         if index >= len(parts) or parts[index] != "run":
-            return _Step()  # ``npm install``: the launcher is the whole command
+            return _Step() # ``npm install``: the launcher is the whole command
         index += 1
     parsed = _parse_options(parts, index, spec)
     if parsed.unparsed:
@@ -512,10 +512,10 @@ def _skip_prefixes(parts: list[str], index: int, spec: _Spec) -> int:
 def _parse_options(parts: list[str], start: int, spec: _Spec) -> _Parsed:
     """Read a wrapper's own options, stopping at the first token that is not one.
 
-    ``getopt`` (POSIX order — not ``gnu_getopt``, which permutes) consumes the
+    ``getopt`` (POSIX order, which permutes) consumes the
     wrapper's options and leaves the rest, so the length of that remainder is
     where the wrapped program starts. Jammed forms (``-p2222``,
-    ``-oBatchMode=yes``, ``--with=pkg``) are its business, not ours. An option
+    ``-oBatchMode=yes``, ``--with=pkg``) are its business. An option
     the spec does not know is *not* skipped as a flag — that is how a flag ended
     up eating the program — but reported, so the review can ask.
     """

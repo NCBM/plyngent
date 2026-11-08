@@ -8,9 +8,9 @@ description of the same thing.
 
 Three rules the shape enforces:
 
-* **The schema is a function of the tool, not of the run.** Nothing here reads config, limits or the
+* **The schema is a function of the tool.** Nothing here reads config, limits or the
   workspace, because anything that changed with them would silently rewrite the prompt prefix that a
-  provider caches (see ).
+  provider caches.
 * **Argument packages live next to their handler.** There is no central table of tools: a module
   defines ``Args`` and the handler that takes it, and declares the spec beside them.
 * **A tool states what it is, never how this one call should be judged.** Approval is derived from
@@ -36,7 +36,7 @@ if TYPE_CHECKING:
     from plyngent.kernel.session import TurnCtx
     from plyngent.kernel.toolresult import ToolResult
 
-#: How much room a call gets to say why it was made: a sentence, not a place to think out loud.
+#: How much room a call gets to say why it was made: a sentence.
 MAX_INTENTION_CHARS = 280
 
 
@@ -303,7 +303,7 @@ class ToolSpec:
             raise ArgsError("", str(exc)) from exc
         except ValueError as exc:
             # A package that refuses its own values (`Filter.ignore_lists` and its kind) is still
-            # saying the arguments were wrong, which is an argument error and not a bug.
+            # saying the arguments were wrong, which is an argument error.
             raise ArgsError("", str(exc)) from exc
 
     def _declared_fields(self) -> frozenset[str]:
@@ -322,7 +322,7 @@ class ToolSpec:
 def _asked_for(uses: Res, mutates: Mutation) -> Intention:
     """Whether a tool with these declarations has to be told why it is called.
 
-    Derived, not written per tool: forty-odd packages each spelling out the same rule is how the
+    Derived: forty-odd packages each spelling out the same rule is how the
     rule ends up with forty-one spellings. A tool may still say it explicitly.
     """
     if uses & (Res.EXEC | Res.HUMAN) or mutates & (Mutation.OUTSIDE | Mutation.DESTRUCTIVE):

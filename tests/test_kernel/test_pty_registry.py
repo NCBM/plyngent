@@ -213,7 +213,7 @@ async def test_a_second_reader_is_refused(tmp_path) -> None:
     _ = holding.cancel()
     with pytest.raises(asyncio.CancelledError):
         await holding
-    # The flag belongs to the read, not the session: a cancelled read hands the next one its turn.
+    # The flag belongs to the read: a cancelled read hands the next one its turn.
     assert (await a.pty.read(session.session_id, wait_seconds=0.05)).data == ""
 
     done = await assembly.stop(*assembly.keys())
