@@ -1,4 +1,8 @@
-"""Saying things: a typed line, a composed one, and the commands that are about sessions."""
+"""Saying things: a typed line, a composed one, and the commands that are about sessions.
+
+Each story waits for the line it reads: a turn is a background piece of work, and a listing is this
+client's own row, so "the program has answered" is a thing a story says rather than assumes.
+"""
 
 from __future__ import annotations
 
@@ -8,12 +12,12 @@ if TYPE_CHECKING:
     from tests.stories.driver import Story
 
 
-async def test_typing_a_line_is_a_turn_the_kernel_cannot_run_yet(story: Story) -> None:
+async def test_a_typed_line_is_refused_when_no_model_is_installed(story: Story) -> None:
     await story.type("look at the README")
-    await story.until("turn refused: this kernel cannot run turns yet")
+    await story.until("turn refused: this kernel has no model installed")
 
-    assert story.screen() == ("turn refused: this kernel cannot run turns yet",), (
-        "there is no turn runner, and the kernel says so in its own words"
+    assert story.screen() == ("turn refused: this kernel has no model installed, so it cannot run a turn",), (
+        "there is nothing to ask, and the kernel says so in its own words"
     )
 
 
@@ -45,9 +49,9 @@ async def test_a_closed_session_is_gone_from_the_list(story: Story) -> None:
 async def test_a_message_written_in_an_editor_is_sent_like_a_typed_line(story: Story) -> None:
     await story.type("/submit")
     await story.write("a longer thought,\nover two lines")
-    await story.until("turn refused: this kernel cannot run turns yet")
+    await story.until("turn refused: this kernel has no model installed")
 
-    assert story.screen() == ("turn refused: this kernel cannot run turns yet",)
+    assert story.screen() == ("turn refused: this kernel has no model installed, so it cannot run a turn",)
 
 
 async def test_submit_will_not_take_its_text_on_the_line(story: Story) -> None:
