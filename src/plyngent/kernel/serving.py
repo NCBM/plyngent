@@ -64,7 +64,7 @@ class Serving:
     _executor: ToolExecutor
     _turns: set[asyncio.Task[None]]
 
-    def __init__(self, assembly: Assembly, *, host: str, link: KernelSide) -> None:
+    def __init__(self, assembly: Assembly, *, host: str, link: KernelSide, catalog: ToolCatalog | None = None) -> None:
         self.assembly = assembly
         self.host = host
         self.link = link
@@ -73,7 +73,9 @@ class Serving:
         self._stopped = False
         # One table of tools for every session this kernel serves: which of them a session may reach is
         # its own answer (:meth:`ToolCatalog.view`), so what is shared is the registry and not a block.
-        self._catalog = ToolCatalog()
+        # The table itself is handed in when a set of tools depends on what the composition root installed
+        #; nothing else changes, because existence is not a fact a session can move.
+        self._catalog = ToolCatalog() if catalog is None else catalog
         self._executor = ToolExecutor(self._catalog)
         self._turns = set()
 
@@ -125,7 +127,7 @@ class Serving:
             case _:
                 # SetRoute / Compact / Prune / Resume / Export: accepted, and nothing to do until the
                 # route component and the history store exist. Silence is the contract's answer for a
-                # command with no outcome to report (D5), not an oversight.
+                # command with no outcome to report, not an oversight.
                 return
 
     async def _open(self, session: str, seed_from: tuple[str, str] | None) -> None:
@@ -208,8 +210,7 @@ class Serving:
         """Make this connection the one that answers, or leave the host as it was.
 
         A second connection while the first is still attaching is refused by the framework
-        (``KeyInTransitError``) and that is the right answer for *it*: one approval owner, no election
-        (D19). This connection then simply gets no questions, which is what "nobody to ask" already
+        (``KeyInTransitError``) and that is the right answer for *it*: one approval owner, no election. This connection then simply gets no questions, which is what "nobody to ask" already
         means.
         """
         try:
