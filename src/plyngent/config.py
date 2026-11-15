@@ -223,14 +223,24 @@ def _decoded(text: str, path: Path) -> tuple[ConfigFile, TOMLDocument]:
 
 
 def _settings(parsed: ConfigFile, document: TOMLDocument, path: Path, environment: Mapping[str, str]) -> Settings:
-    """One decoded file as the values a kernel is started with, refusing what cannot be one."""
-    routes = _routes(parsed.route, environment)
+    """One decoded file as the values a kernel is started with, once what it got wrong has been said.
+
+    Three steps and no fourth: :func:`_refused` says what cannot be a configuration at all, :func:`_route`
+    and :func:`_resolved` are the two places a value is converted rather than read, and the rest of this
+    function translates. Everything a *declaration* can say is said by a type — a closed set, a field that
+    must be stated — so the sentence about it comes out of the decode that was going to happen anyway, and
+    only what a type cannot express waits for :func:`_refused`.
+    """
+    _refused(parsed, environment)
+    routes = tuple(_route(one, environment) for one in parsed.route)
     skills = parsed.skills or SkillsFile()
     limits = parsed.limits or LimitsFile()
+    agent = parsed.agent or AgentFile()
+    journal = parsed.journal or JournalFile()
     return Settings(
         routes=Routes(routes, default=parsed.default_route),
-        persona=None if parsed.agent is None else parsed.agent.persona,
-        directives=None if parsed.agent is None else parsed.agent.tool_directives,
+        persona=agent.persona,
+        directives=agent.tool_directives,
         skill_paths=tuple(_resolved(one, path) for one in skills.paths),
         discover_skills=skills.discover,
         limits=Limits(
@@ -238,62 +248,61 @@ def _settings(parsed: ConfigFile, document: TOMLDocument, path: Path, environmen
             max_per_session=limits.max_per_session,
             session_output_budget=limits.session_output_budget,
         ),
-        journal=_resolved(parsed.journal.path, path) if parsed.journal is not None and parsed.journal.path else None,
+        journal=_resolved(journal.path, path) if journal.path else None,
         document=document,
     )
 
 
-def _routes(declared: list[RouteFile], environment: Mapping[str, str]) -> tuple[Route, ...]:
-    """Every ``[[route]]`` as a route, with the two things a file cannot spell already resolved.
+def _refused(parsed: ConfigFile, environment: Mapping[str, str]) -> None:
+    """Every way one decoded file is not one this program will start with, said before anything is built.
 
-    Two refusals that are about the table rather than about one entry: a name written twice is a session's
-    setting that could mean either, and a dialect this build does not speak is an endpoint nothing can post
-    to — both answered here rather than at the first request that would have failed.
+    One pass on purpose. What is here is the residue no field can carry — a name written twice, a dialect
+    this build does not speak, a variable the file names and the environment does not hold — and each of
+    them belongs to *two* fields or to the file as a whole, which is why it is stated once, here, with the
+    sentence a person reads.
     """
     seen: set[str] = set()
-    routes: list[Route] = []
-    for one in declared:
-        if one.name in seen:
-            msg = f"two routes are named {one.name!r}; a session's setting could mean either"
+    for one in parsed.route:
+        _once(one.name, seen, f"two routes are named {one.name!r}; a session's setting could mean either")
+        if codec_named(one.dialect) is None:
+            msg = f"route {one.name!r} names the dialect {one.dialect!r}, which this build does not speak"
             raise ConfigError(msg)
-        seen.add(one.name)
-        routes.append(_route(one, environment))
-    return tuple(routes)
+        name = one.secret_from_env.strip()
+        if name and not environment.get(name):
+            msg = f"route {one.name!r} takes its secret from {name}, and that variable is not set"
+            raise ConfigError(msg)
+
+
+def _once(name: str, seen: set[str], said: str) -> None:
+    """Refuse *name* when it is already in *seen*, and remember it: a name is a fact only once.
+
+    The one shape a table of rows cannot state, because it is about the table.
+    """
+    if name in seen:
+        raise ConfigError(said)
+    seen.add(name)
 
 
 def _route(one: RouteFile, environment: Mapping[str, str]) -> Route:
-    """One declared route, as the kernel's own value."""
-    if codec_named(one.dialect) is None:
-        msg = f"route {one.name!r} names the dialect {one.dialect!r}, which this build does not speak"
-        raise ConfigError(msg)
+    """One declared route as the kernel's own value: two fields a file spells differently, and no judgement.
+
+    Both are the point of having a file at all. The credential arrives as *the name of the variable that
+    holds it*, and what that variable holds is read here and nowhere else — a route that went looking would
+    be a second place that decides what this program talks to. And the headers arrive as a
+    table this file's order is read out of, into the tuple a request is sent with.
+    """
     route = Route(
         name=one.name,
         dialect=one.dialect,
         base=one.base,
         model=one.model,
-        secret=_secret(one, environment),
+        secret=environment.get(one.secret_from_env.strip(), ""),
         caps=one.caps,
         attempts=one.attempts,
         timeout=one.timeout,
         headers=tuple(one.headers.items()) if one.headers else (),
     )
     return route if one.auth is None else msgspec.structs.replace(route, auth=one.auth)
-
-
-def _secret(one: RouteFile, environment: Mapping[str, str]) -> str:
-    """The credential, read from the variable the file names — and a refusal when it is not set.
-
-    One file is one profile, and a profile whose credential is missing is not a profile to fall back from:
-    a route that went looking would be a second place that decides what this program talks to.
-    """
-    name = one.secret_from_env.strip()
-    if not name:
-        return ""
-    found = environment.get(name, "")
-    if not found:
-        msg = f"route {one.name!r} takes its secret from {name}, and that variable is not set"
-        raise ConfigError(msg)
-    return found
 
 
 def _resolved(written: str, path: Path) -> Path:
