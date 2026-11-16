@@ -10,10 +10,10 @@ sentence with an exit code when the file cannot be one.
 The one thing it does decide about the frontend is *which* cursor reads a line — a terminal's prompt, or
 the plain lane over a pipe, a redirected file, or a `PLYNGENT_PLAIN` run — and whether the
 lines it writes are painted, and whether an answer is laid out as the markdown it is
-, and where the prompt keeps the session's lines between runs. All four are
-facts about the streams in front of it and about this person's own data directory, not about how a line
-looks, and together they are the whole difference between a program somebody types at and one a script
-drives.
+, and where the prompt keeps the session's lines between runs, and whether a
+change is shown as the difference itself. All five are facts about the streams in front of
+it and about this person's own data directory, and together they are the
+whole difference between a program somebody types at and one a script drives.
 """
 
 from __future__ import annotations
@@ -31,6 +31,7 @@ from plyngent.cli.app import App
 from plyngent.cli.grammar import build
 from plyngent.cli.line import PlainEditor, PromptEditor, history_path
 from plyngent.cli.policy import Policy
+from plyngent.cli.render import workspace_label
 
 if TYPE_CHECKING:
     from typing import TextIO
@@ -68,6 +69,7 @@ INTERRUPTED = 130
     help=f"the file to read settings from; {config.CONFIG_FILE} in the user's data directory by default",
 )
 @click.option("--no-color", "no_color", is_flag=True, help="write plain text, with no color")
+@click.option("--no-diff", "no_diff", is_flag=True, help="say what a call changed, without the difference itself")
 @click.option("--yolo", "yolo", is_flag=True, help="answer the light and ordinary questions with a yes")
 @click.option("--away", "away", is_flag=True, help="answer each question as its own silence would have")
 @click.option(
@@ -82,6 +84,7 @@ def main(
     config_path: Path | None,
     *,
     no_color: bool,
+    no_diff: bool,
     yolo: bool,
     away: bool,
     away_danger: bool,
@@ -101,14 +104,23 @@ def main(
     # code and no traceback.
     try:
         code = asyncio.run(
-            _serve(session=session, root=workspace, settings=settings, no_color=no_color, policy=policy)
+            _serve(
+                session=session,
+                root=workspace,
+                settings=settings,
+                no_color=no_color,
+                no_diff=no_diff,
+                policy=policy,
+            )
         )
     except KeyboardInterrupt:
         sys.exit(INTERRUPTED)
     sys.exit(code)
 
 
-async def _serve(*, session: str, root: Path | None, settings: config.Settings, no_color: bool, policy: Policy) -> int:
+async def _serve(
+    *, session: str, root: Path | None, settings: config.Settings, no_color: bool, no_diff: bool, policy: Policy
+) -> int:
     """Bring the kernel up, talk to it, and take it down — in that order, whatever happened."""
     workspace = Path.cwd() if root is None else root
     # What this kernel is was decided by the file, and it is handed over as one value: which routes exist,
@@ -123,9 +135,11 @@ async def _serve(*, session: str, root: Path | None, settings: config.Settings, 
             editor=_editor(session=session, catalog=catalog, history=history_path(session)),
             out=sys.stdout,
             err=sys.stderr,
+            workspace=workspace_label(str(workspace)),
             policy=policy,
             color=_color(asked=no_color, stream=sys.stdout),
             markdown=_markdown(reading=sys.stdin, written=sys.stdout),
+            diff=not no_diff,
         )
         return await app.run()
     finally:
