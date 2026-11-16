@@ -39,8 +39,9 @@ from plyngent.cli.offers import TERMINAL, ClientTools
 from plyngent.cli.render import question as question_line
 from plyngent.cli.render import workspace_label
 from plyngent.kernel.catalog import BUILTIN
+from plyngent.kernel.channel import InProcChannel
 from plyngent.kernel.host import Host
-from plyngent.kernel.link import InProcLink
+from plyngent.kernel.link import Link
 from plyngent.kernel.serving import Serving
 from plyngent.kernel.session import Session
 from plyngent.wire.command import Offer
@@ -411,7 +412,7 @@ class Story:
         has one approval owner — so what it can be used for is what a client *without* those rights
         can still do, which is exactly the case.
         """
-        link = InProcLink(manifest=KernelManifest(commands=command_specs(), caps=caps))
+        link = Link(InProcChannel(), manifest=KernelManifest(commands=command_specs(), caps=caps))
         serving = Serving(self.kernel.assembly, host=DEFAULT_HOST, link=link, specs=BUILTIN)
         self._others.append(asyncio.create_task(serving.run()))
         return link
@@ -518,12 +519,15 @@ class Story:
         raise AssertionError(unmet)
 
     async def opened(self) -> None:
-        """Wait until this kernel is serving the session this story is in.
+        """Wait until this kernel serves the session this story is in, and has answered what it offers.
 
         A kernel in this process answers from its own assembly: the session object is there or it is
-        not, which is exactly what ``Open`` produces.
+        not, which is exactly what ``Open`` produces. The offer the program sends follows the open on
+        the same lane, so a story that read the tool set before it landed would be one change short of
+        where the program is.
         """
         await self._wait_until(f"the kernel never admitted {self.session!r}", self._admitted)
+        await self._wait_until("this client's own offer was never answered", lambda: self.toolset_epoch > 0)
 
     def _admitted(self) -> bool:
         """Whether the session object exists yet — which is what ``Open`` produces."""
