@@ -10,6 +10,7 @@ from __future__ import annotations
 import re
 from typing import TYPE_CHECKING
 
+from plyngent.kernel.documents import MAX_TEXT_CHARS
 from plyngent.kernel.model import Reply, Result
 from tests.stories.driver import Story
 from tests.stories.model import ScriptedModel, Step, calling, text, told
@@ -367,6 +368,20 @@ async def test_a_kept_document_is_read_back_by_its_handle(story_with: Scripted) 
     )
 
 
+async def test_a_handle_this_session_does_not_have_is_answered_with_the_list(story_with: Scripted) -> None:
+    """A handle that names nothing — made up, or evicted when the store made room — has one answer (§0.6, R10)."""
+    story = await story_with(calling("read", {"document_id": "d99", "limit": 1}), text("fair"))
+
+    await story.require("document")
+
+    await story.type("read the thing from before")
+
+    assert (await _told(story)).splitlines() == [
+        "no document d99 in this session",
+        "hint: documents — see what was kept",
+    ], "the fix is the list, because the list is what says which handles this session has"
+
+
 async def test_documents_says_what_this_conversation_kept(story_with: Scripted) -> None:
     content = _log()
     story = await story_with(
@@ -471,6 +486,20 @@ async def test_a_search_stops_at_its_budget_and_says_what_it_left(story_with: Sc
         "2: x",
         "...[truncated at 2 matches]",
     ], "a list that was cut says how much of how much it is"
+
+
+async def test_a_search_over_a_file_too_big_to_hold_is_refused_with_its_size(story_with: Scripted) -> None:
+    """A search holds one file's text in memory, so what this build will not keep it will not scan (§0.6, R10)."""
+    story = await story_with(calling("search", {"path": "big.log", "pattern": "needle"}), text("shame"))
+    _ = _file(story, "big.log", "x" * (MAX_TEXT_CHARS + 1_000))
+
+    await story.require("document")
+
+    await story.type("find the needle")
+
+    told_ = await _told(story)
+    assert told_.startswith(f"big.log is {MAX_TEXT_CHARS + 1_000} characters, more than this build holds"), told_
+    assert "read it in windows" in told_, "and the answer says what to do instead"
 
 
 async def test_a_search_shows_the_lines_around_a_hit(story_with: Scripted) -> None:
