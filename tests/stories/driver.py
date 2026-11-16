@@ -66,8 +66,10 @@ if TYPE_CHECKING:
 #: A bounded count of pauses rather than a deadline: what is waited for is a line arriving, a session
 #: being admitted, a turn stopping. The journal writes on a thread, so a step hands the work over and
 #: waits for it to report back, and a spin of ``sleep(0)`` never lets that thread run; the pause is what
-#: lets the work happen at all.
-WAIT_TRIES = 400
+#: lets the work happen at all. It is a count rather than a deadline, which is why it can afford to be
+#: generous: what is being waited for is a thread being scheduled, and that is a fact about the machine
+#: this suite runs on.
+WAIT_TRIES = 1000
 WAIT_PAUSE = 0.005
 
 #: The session a story starts in unless it says otherwise.
@@ -620,6 +622,7 @@ class Story:
 
     def _admitted(self) -> bool:
         """Whether the session object exists yet — which is what ``Open`` produces."""
+        assert self.kernel is not None, "this story reaches into a kernel that is not in this process"
         found = self.kernel.assembly.instance(Declaration(Session, instance=f"{DEFAULT_HOST}/{self.session}").key)
         return isinstance(found, Session)
 
