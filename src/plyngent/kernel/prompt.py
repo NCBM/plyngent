@@ -153,7 +153,6 @@ prose in the third person, in the present tense, and say nothing about being a s
 what the conversation becomes."""
 
 
-
 @dataclass(frozen=True, slots=True)
 class PromptPlan:
     """The sections of a prompt that are decided once, and the one call that assembles them with a view.
