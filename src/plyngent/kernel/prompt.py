@@ -166,7 +166,6 @@ Carrying on:
   person is the right answer to a task that needs one."""
 
 
-
 @dataclass(frozen=True, slots=True)
 class PromptPlan:
     """The sections of a prompt that are decided once, and the one call that assembles them with a view.
