@@ -42,6 +42,7 @@ from plyngent.cli.render import workspace_label
 from plyngent.kernel.host import Host
 from plyngent.kernel.session import Session
 from plyngent.wire.command import Offer
+from plyngent.wire.query import Unanswered
 from tests.stories.model import ScriptedModel
 
 if TYPE_CHECKING:
@@ -634,6 +635,26 @@ class Story:
         the kernel's own assembly carries: the session is not there any more.
         """
         await self._wait_until(f"the kernel was still serving {self.session!r}", lambda: not self._admitted())
+
+    async def idle(self) -> None:
+        """Wait until the kernel reports nothing running in this conversation.
+
+        ``Turns`` is the kernel's own answer to "is this conversation working", and it is the one fact a
+        client cannot work out for itself: a turn ends by an event, and events go to the connection that
+        attached last, which on a daemon is not always the one that typed. So a story that typed on one
+        connection and reads on another waits here rather than on a screen it will never be shown.
+        """
+        for _ in range(WAIT_TRIES):
+            try:
+                live = await self.client.turns(self.session)
+            except Unanswered:
+                msg = "the connection ended before this conversation was idle"
+                raise AssertionError(msg) from None
+            if not live:
+                return
+            await asyncio.sleep(WAIT_PAUSE)
+        msg = f"the conversation {self.session!r} never stopped working"
+        raise AssertionError(msg)
 
     async def until(self, *wanted: str) -> None:
         """Wait until every one of these lines is on the screen."""
