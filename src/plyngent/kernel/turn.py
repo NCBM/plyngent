@@ -242,6 +242,11 @@ class TurnRunner:
             _ = await ctx.cancel.settle(ctx.turn_address())
             state = await self._told(state)
             ended = await self._ended(state.cursor, reason=reason, failure=failure)
+            # The turn stops being live before the world is told it ended. A ``TurnFinished`` the world
+            # reads while the kernel still counts the turn would be read by the very next ``Submit`` as
+            # "a turn is already running" (Refusal.BUSY), and a client that waits for the row it can see
+            # would then be refused by the row's own words.
+            ctx.end()
             self._emit(
                 TurnFinished(
                     session=session,
@@ -251,7 +256,6 @@ class TurnRunner:
                     failure="" if failure is None else str(failure),
                 ),
             )
-            ctx.end()
         return TurnEnd(ends_at=ended, acted=self._calls > 0, reason=reason)
 
     async def _told(self, state: TurnState) -> TurnState:
