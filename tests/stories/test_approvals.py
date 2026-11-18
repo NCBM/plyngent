@@ -143,7 +143,7 @@ async def test_a_refused_write_does_not_happen_and_the_model_is_told(story_with:
 
     await story.type("write a note")
     await story.answer("n")
-    await story.until("write_file refused: the human did not allow this call")
+    await story.finished()
 
     assert not (story.workspace / "notes.txt").exists(), "a no means nothing was written"
     assert "write_file refused: the human did not allow this call" in story.screen()

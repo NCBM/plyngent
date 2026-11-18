@@ -627,6 +627,14 @@ class Story:
         found = self.kernel.assembly.instance(Declaration(Session, instance=f"{DEFAULT_HOST}/{self.session}").key)
         return isinstance(found, Session)
 
+    async def closed(self) -> None:
+        """Wait until this kernel stops serving this story's session — which is what ``Close`` produces.
+
+        ``Close`` is one of the commands with no answer of its own, so the fact a story can see is the one
+        the kernel's own assembly carries: the session is not there any more.
+        """
+        await self._wait_until(f"the kernel was still serving {self.session!r}", lambda: not self._admitted())
+
     async def until(self, *wanted: str) -> None:
         """Wait until every one of these lines is on the screen."""
 
