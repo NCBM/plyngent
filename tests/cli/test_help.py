@@ -15,7 +15,7 @@ from plyngent.cli.grammar import Catalog, build, word_help
 from plyngent.wire.manifest import KernelManifest, command_specs
 
 #: Words from inside this program. A person reading help has never seen one, and a line that needs one
-#: is describing the implementation rather than the act.
+#: is describing the implementation.
 INTERNAL = ("SessionsListed", "TurnKind", "CancelScope", "begin_after", "epoch", "scope", "trajectory", "None", "PTY")
 
 #: What opens a clause nobody needs in help: the one thing a person cannot act on.
