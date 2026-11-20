@@ -30,7 +30,9 @@ def test_every_role_has_a_style_and_no_style_is_invented() -> None:
     roles = set(get_args(Role.__value__))
 
     assert set(STYLES) == roles, "the table is keyed by the whole closed set, so a ninth role is a decision"
-    assert len(set(STYLES.values())) < len(roles), "two kinds of bookkeeping may look alike; more colors would be noise"
+    assert len(set(STYLES.values())) < len(roles), (
+        "two kinds of bookkeeping may look alike; more colors would be noise"
+    )
 
 
 async def test_painting_changes_the_style_and_never_the_text() -> None:
