@@ -79,9 +79,11 @@ class PtyFile(Struct, forbid_unknown_fields=True, kw_only=True):
     """``[pty]``: how much of the host its terminals may take.
 
     Named for the thing the three numbers are about rather than for the idea of a ceiling: everything
-    here is a quota on a terminal — how many a host opens, how many one conversation holds, and how many
-    bytes of one are handed over at a time — and the value they turn into is the one a
-    :class:`~plyngent.kernel.pty.registry.PtyRegistry` is given.
+    here is a quota on a terminal — how many a host opens, how many one conversation holds, and how much
+    of one session's output is kept — and the value they turn into is the one a
+    :class:`~plyngent.kernel.pty.registry.PtyRegistry` is given. The last one is a window:
+    the terminal is read while nobody is looking, and this is how much of what
+    it said survives until somebody does.
     """
 
     max_sessions: int = DEFAULT_MAX_SESSIONS
