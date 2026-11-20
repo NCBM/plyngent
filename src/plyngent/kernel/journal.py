@@ -22,7 +22,7 @@ conversation is written down once.
 The log itself is a protocol (:mod:`plyngent.kernel.trail`) with more than one implementation, and a
 component's field can only be annotated with one contract. This is that contract: the host declares
 ``trail: Journal``, and ``boot`` decides which backend is installed inside it — the same move as
-``Host.model`` being a channel over whichever model was installed rather than the model itself.
+``Host.model`` being a channel over whichever model was installed.
 """
 
 from __future__ import annotations
@@ -139,7 +139,7 @@ _COLUMNS = "SELECT id, seq, turn, parent, tag, payload FROM entry"
 #: placeholder list for the one query that names them (:meth:`head`) and the filter a projection applies
 #: — so what a turn may continue and what a model is shown cannot drift.
 #: A notice is a message of its own (``note``) but its row is filed under ``notice``, which is why it is
-#: named here rather than being inside ``MODEL_TAGS``: the tags there are the ones a row *is*, and this
+#: named here: the tags there are the ones a row *is*, and this
 #: one is a record that a projection turns into a message.
 #: A prune belongs here: nothing reads a prune *as a message*, and it must
 #: still be the place a turn grows from — a prune that did not become the head would hide nothing from
@@ -175,7 +175,7 @@ RETURNING id, seq
 #: One entry's chain, from the entry named down to its root.
 #: ``depth`` counts the hops from the entry asked about, so ``ORDER BY depth DESC`` puts the root first —
 #: the order a projection is read in. The recursion walks ``parent``, a row of the same table, so a chain
-#: is a join rather than a look-up per entry. A cycle is impossible by construction: a parent must
+#: is a join, with no look-up per entry. A cycle is impossible by construction: a parent must
 #: already exist when the row that names it is appended, so every parent has a smaller row number and the
 #: walk strictly descends.
 _CHAIN = """
@@ -200,7 +200,7 @@ class SqliteTrail(Trail):
 
     **An id is opaque.** Nothing outside this class reads one, and what this class reads out of one is
     its own business: the row an id was minted from. An id that names no row of this shape is a name for
-    nothing, and is answered as such rather than as a parse error.
+    nothing, and is answered as a name for nothing, which is not a parse error.
     """
 
     _path: Path
@@ -230,7 +230,7 @@ class SqliteTrail(Trail):
         self._db = db
         try:
             # WAL: a reader does not wait for a writer, and a crash leaves a log another process can
-            # recover rather than one that has to be written again from the start.
+            # recover from, with no rewriting from the start.
             _ = await db.execute("PRAGMA journal_mode = WAL")
             _ = await db.execute("PRAGMA busy_timeout = 5000")
             await self._migrate(db)
@@ -288,8 +288,8 @@ class SqliteTrail(Trail):
         One statement, because the three things it does are one fact: the number is read from the log, the
         parent is checked against it, and the row is written — all inside SQLite's own write lock, so no
         reader ever sees an entry whose number was taken or whose parent is missing. The parent check is a
-        ``WHERE`` clause rather than a separate query: a parent that does not exist inserts nothing, and an
-        insert that wrote nothing is the refusal.
+        ``WHERE`` clause: a parent that does not exist inserts nothing, and an insert that wrote nothing is
+        the refusal.
         """
         if begin_after is None:
             parent = None
@@ -376,8 +376,8 @@ class SqliteTrail(Trail):
     async def state_of(self, session: str) -> Mapping[str, str]:
         """Everything this session has written down about itself, folded last-write-wins per key.
 
-        Read as the session's own column rather than along a chain, because a fact about a session is
-        not a fact about a branch of it: a conversation that disclosed a group has disclosed it, and a
+        Read as the session's own column, because a fact about a session is not a fact about a branch of
+        it: a conversation that disclosed a group has disclosed it, and a
         branch that grew from before the disclosure is still part of that conversation.
 
         The fold is a dict built in arrival order, so a later entry overwrites an earlier one and no
@@ -420,7 +420,7 @@ class SqliteTrail(Trail):
     async def sessions(self) -> tuple[str, ...]:
         """Every conversation this file holds, in the order the first entry of each arrived.
 
-        ``MIN(id)`` rather than ``MIN(seq)``: a sequence number is per session — every session's first
+        ``MIN(id)``, because a sequence number is per session — every session's first
         entry is number one — so only the row number is comparable across sessions.
         """
         rows = await self._read_all("SELECT session FROM entry GROUP BY session ORDER BY MIN(id)", ())
@@ -584,8 +584,8 @@ def _encode(payload: AnyRecord) -> str:
 
 
 #: The type each tag is read back as: one row per kind of record, which is what a new kind of row adds.
-#: A table rather than a branch, because the tag is already a column: ``msgspec`` refuses a union whose
-#: members disagree about the name of their tag field, and these do — a message is tagged ``role`` while
+#: A table, because the tag is already a column: ``msgspec`` refuses a union whose members disagree
+#: about the name of their tag field, and these do — a message is tagged ``role`` while
 #: every other kind is tagged ``type`` — so reading one row is a lookup and no JSON guessing. A tag
 #: nothing here knows is read as a message, which is the only other thing a row could be.
 _RECORDS: Mapping[str, type[AnyRecord]] = {
