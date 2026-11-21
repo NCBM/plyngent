@@ -42,7 +42,7 @@ from plyngent.boot import serve as serve_kernel
 from plyngent.kernel.command import DEFAULT_COMMAND_DENYLIST
 from plyngent.kernel.lm import codec_named
 from plyngent.kernel.lm.caps import Caps  # noqa: TC001 — a `Struct` field's annotation is resolved where it is declared
-from plyngent.kernel.lm.route import DEFAULT_TIMEOUT, PrefixCache, Route, Routes, RouteWeb
+from plyngent.kernel.lm.route import DEFAULT_TIMEOUT, ModelEntry, PrefixCache, Route, Routes, RouteWeb
 from plyngent.kernel.lm.thinking import said
 from plyngent.kernel.net.shipped import WEB_PROVIDERS, web_half
 from plyngent.kernel.net.web import DEFAULT_COUNT, Web
@@ -195,6 +195,10 @@ class RouteFile(Struct, forbid_unknown_fields=True, kw_only=True):
     credential arrives as *the name of the variable that holds it*, and ``caps`` is required because a
     budget is a decision a person makes, and this program does not guess it.
 
+    ``models`` is the ids this endpoint answers for, each with its own caps: one gateway serves several
+    models, and what one of them can do is nobody else's fact. The route's own ``caps`` stay as the
+    fallback for a conversation that has not picked one, until a model is always chosen (S4).
+
     ``provider`` is a different axis from ``dialect``: the first says *who* the endpoint is (and so what its
     web half can do), the second how it talks. Empty is a plain compatible endpoint, which is what a
     third-party lookalike is — it needs no provider to be configured.
@@ -207,6 +211,8 @@ class RouteFile(Struct, forbid_unknown_fields=True, kw_only=True):
     secret_from_env: str = ""
     auth: tuple[str, str] | None = None
     caps: Caps
+    #: ``[route.models."<id>"]``: the models this endpoint offers, each as its own caps.
+    models: dict[str, Caps] = msgspec.field(default_factory=dict)
     #: How this endpoint is told to reuse the front of a prompt, which the model does not decide.
     prefix_cache: PrefixCache = PrefixCache.NONE
     attempts: tuple[float, ...] = ()
@@ -396,6 +402,13 @@ def _refused(parsed: ConfigFile, environment: Mapping[str, str]) -> None:
                 f"it speaks {said(codec.spells)}"
             )
             raise ConfigError(msg)
+        for model, caps in one.models.items():
+            if type(caps.thinking) not in codec.spells:
+                msg = (
+                    f"model {model!r} of route {one.name!r} asks to think in a shape {codec.name!r} has no "
+                    f"word for; it speaks {said(codec.spells)}"
+                )
+                raise ConfigError(msg)
         _provider_refused(one)
         name = one.secret_from_env.strip()
         if name and not environment.get(name):
@@ -418,12 +431,13 @@ def _once(name: str, seen: set[str], said: str) -> None:
 
 
 def _route(one: RouteFile, environment: Mapping[str, str]) -> Route:
-    """One declared route as the kernel's own value: two fields a file spells differently, and no judgement.
+    """One declared route as the kernel's own value: three fields a file spells differently, and no judgement.
 
-    Both are the point of having a file at all. The credential arrives as *the name of the variable that
+    All three are the point of having a file at all. The credential arrives as *the name of the variable that
     holds it*, and what that variable holds is read here and nowhere else — a route that went looking would
-    be a second place that decides what this program talks to. And the headers arrive as a
-    table this file's order is read out of, into the tuple a request is sent with.
+    be a second place that decides what this program talks to. The headers arrive as a table
+    this file's order is read out of, into the tuple a request is sent with. And the models arrive as a table
+    of their own, whose order is the order the list is read in.
     """
     route = Route(
         name=one.name,
@@ -432,6 +446,7 @@ def _route(one: RouteFile, environment: Mapping[str, str]) -> Route:
         model=one.model,
         secret=environment.get(one.secret_from_env.strip(), ""),
         caps=one.caps,
+        models=tuple(ModelEntry(name=name, caps=caps) for name, caps in one.models.items()),
         prefix_cache=one.prefix_cache,
         attempts=one.attempts,
         timeout=one.timeout,
