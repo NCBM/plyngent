@@ -563,6 +563,18 @@ class Story:
         """
         return self._session_component().prompt_plan_epoch
 
+    async def chose(self, model: str) -> None:
+        """Wait until this conversation asks for *model* — the setting another connection moved.
+
+        ``SetModel`` is a setting and not a turn, so what it produces is a fact about the session rather
+        than a line in this story's screen: the sentence goes to the connection that asked. The session's
+        own value is what the next request carries, which is why waiting on it is waiting on the choice.
+        """
+        await self._wait_until(
+            f"the conversation never came to ask {model!r}",
+            lambda: self._session_component().model == model,
+        )
+
     async def offered(self) -> None:
         """Wait until the offer this story sent has been answered — the table moved, or it was refused.
 
