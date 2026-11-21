@@ -167,7 +167,7 @@ async def test_a_session_is_asked_by_the_route_it_names(story_with: Scripted) ->
 
     await story.type("a thought")
     await story.finished(1)
-    await story.type("/model --route two")
+    await story.type("/set-route --route two")
     await story.until("route: two (epoch 1)")
     await story.type("another thought")
     await story.finished(2)
@@ -187,7 +187,7 @@ async def test_a_route_that_does_not_exist_is_refused_and_nothing_moves(story_wi
 
     await story.type("a thought")
     await story.finished(1)
-    await story.type("/model --route nowhere")
+    await story.type("/set-route --route nowhere")
     await story.until("route refused: no route named 'nowhere' here")
     await story.type("another thought")
     await story.finished(2)
@@ -232,7 +232,7 @@ async def test_the_route_a_session_chose_outlives_a_restart(tmp_path: Path) -> N
     try:
         await first.type("a thought")
         await first.finished()
-        await first.type("/model --route two")
+        await first.type("/set-route --route two")
         await first.until("route: two")
     finally:
         await first.close()
@@ -283,7 +283,7 @@ async def test_a_failed_attempt_is_a_row_a_restart_can_read(tmp_path: Path) -> N
     try:
         await first.type("a thought")
         await first.until("turn 1 failed")
-        await first.type("/model --route two")
+        await first.type("/set-route --route two")
         await first.until("route: two")
     finally:
         await first.close()
@@ -363,6 +363,43 @@ async def test_a_conversation_tells_the_endpoint_which_of_its_models_it_asks(sto
     assert chosen == [{"name": "small", "epoch": 1}, {"name": "big", "epoch": 2}], (
         "the choice is a setting on the chain, not a turn"
     )
+
+
+async def test_the_model_word_says_what_answers_and_what_could(story_with: Scripted) -> None:
+    """one word, one sentence and one table — and the table is the kernel's answer.
+
+    ``/model`` is what this conversation asks for, ``/model list`` is every id its route offers with the
+    one it is asking for marked, and ``/model use`` moves it, which the next request carries.
+    """
+    route = Route(
+        name="local",
+        dialect="messages",
+        base="http://local.invalid/v1",
+        models=(
+            ModelEntry(name="small", caps=Caps(max_output=64)),
+            ModelEntry(name="big", caps=Caps(max_output=4096)),
+        ),
+    )
+    story = await story_with(text("hello"), text("and again"), routes=[route], route="local")
+
+    await story.type("/model")
+    await story.wrote("local: small")
+
+    before = len(story.notices())
+    await story.type("/model list")
+    await story.wrote("big  answers up to 4096")
+    assert story.notices()[before:] == (
+        "local: small",
+        "  small  answers up to 64  (this conversation)",
+        "  big  answers up to 4096",
+    ), "every id the route offers, and which of them is this conversation's"
+
+    await story.type("/model use big")
+    await story.until("model: big")
+    await story.type("a thought")
+    await story.finished()
+
+    assert story.requests()[-1].model == "big", "and the next request asks for it"
 
 
 async def _read_a_picture(story: Story) -> Result:
