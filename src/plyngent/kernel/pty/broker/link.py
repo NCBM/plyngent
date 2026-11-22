@@ -28,9 +28,10 @@ if TYPE_CHECKING:
 
     from plyngent.kernel.pty.broker.frames import AnyReply, AnyRequest
 
-#: How long the kernel waits for a broker to answer its first frame. A broker that says nothing for this
-#: long is a broker that did not start, and ``open`` says so.
 GREETING_SECONDS = 10.0
+"""How long the kernel waits for a broker to answer its first frame. A broker that says nothing for this
+long is a broker that did not start, and ``open`` says so.
+"""
 
 
 class PipeEnd(Protocol):
@@ -52,8 +53,8 @@ class PipeEnd(Protocol):
 class BrokerLink(Protocol):
     """One channel: frames out, frames in, and one way to stop listening."""
 
-    #: The descriptor the broker can be selected against while a read is parked, when there is one.
     fd: int | None
+    """The descriptor the broker can be selected against while a read is parked, when there is one."""
 
     def start(
         self, loop: asyncio.AbstractEventLoop, on_frame: Callable[[AnyReply], None], on_lost: Callable[[], None]
@@ -170,8 +171,8 @@ class SocketLink:
 class PipeLink:
     """Windows: a named pipe read on a thread, whole frames handed back to the loop."""
 
-    #: There is no descriptor to select on, which is the one thing this transport cannot offer.
     fd: int | None = None
+    """There is no descriptor to select on, which is the one thing this transport cannot offer."""
     _conn: PipeEnd
     _framer: Framer[AnyReply]
     _loop: asyncio.AbstractEventLoop | None

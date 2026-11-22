@@ -47,15 +47,17 @@ if TYPE_CHECKING:
     from plyngent.kernel.lm.codec import Codec
     from plyngent.kernel.model import Reply, Request
 
-#: How long one attempt may take when a route does not say. Long on purpose: a model answering a large
-#: request legitimately takes minutes, and cutting it off at the length of a web page would break the
-#: requests that matter most. What bounds a caller's patience is the turn's own cancellation.
 DEFAULT_TIMEOUT = 600.0
+"""How long one attempt may take when a route does not say. Long on purpose: a model answering a large
+request legitimately takes minutes, and cutting it off at the length of a web page would break the
+requests that matter most. What bounds a caller's patience is the turn's own cancellation.
+"""
 
-#: Where an endpoint says which ids it has, under a route's base. One path for every compatible gateway,
-#: and the one thing about a listing that is not the dialect's: the dialects disagree about how a
-#: conversation is written, and none of them disagrees about this.
 MODELS_PATH = "/models"
+"""Where an endpoint says which ids it has, under a route's base. One path for every compatible gateway,
+and the one thing about a listing that is not the dialect's: the dialects disagree about how a
+conversation is written, and none of them disagrees about this.
+"""
 
 
 class PrefixCache(StrEnum):
@@ -68,12 +70,12 @@ class PrefixCache(StrEnum):
     fact about the endpoint it is sent to.
     """
 
-    #: Nothing is said: the gateway's own implicit behaviour, or none at all.
     NONE = "none"
-    #: A short stable key names the prefix (``prompt_cache_key``); the provider hashes what follows.
+    """Nothing is said: the gateway's own implicit behaviour, or none at all."""
     IMPLICIT = "implicit"
-    #: A marker inside the request says "everything before this never moves" (``cache_control``).
+    """A short stable key names the prefix (``prompt_cache_key``); the provider hashes what follows."""
     BREAKPOINT = "breakpoint"
+    """A marker inside the request says "everything before this never moves" (``cache_control``)."""
 
 
 class RouteWeb(Struct, frozen=True, kw_only=True):
@@ -122,37 +124,43 @@ class Route(Struct, frozen=True, kw_only=True):
     """
 
     name: str = ""
-    #: Which row of :data:`plyngent.kernel.lm.DIALECTS` writes and reads this endpoint's JSON.
     dialect: str = ""
-    #: Where the endpoint lives, without the path: ``https://host/v1`` and the dialect adds its own.
+    """Which row of :data:`plyngent.kernel.lm.DIALECTS` writes and reads this endpoint's JSON."""
     base: str = ""
+    """Where the endpoint lives, without the path: ``https://host/v1`` and the dialect adds its own."""
     secret: str = ""
-    #: The models this endpoint offers, in the order the file listed them. A description and not an
-    #: admission list: an id this tuple does not name is still asked, with :attr:`unlisted`. Empty is the
-    #: ordinary new profile — an endpoint somebody is trying out — and it is what ``--persist`` turns into
-    #: a table by asking the endpoint which ids it has.
     models: tuple[ModelEntry, ...] = ()
-    #: What a model this route does not describe is asked with: the file's ``[agent]`` defaults, which is
-    #: also what every field a described model leaves out falls back to. One value for the whole class of
-    #: undescribed ids, because they are one fact — nothing is known about this one — and a number
-    #: invented here would be a claim about a model nobody described.
+    """The models this endpoint offers, in the order the file listed them. A description and not an
+    admission list: an id this tuple does not name is still asked, with :attr:`unlisted`. Empty is the
+    ordinary new profile — an endpoint somebody is trying out — and it is what ``--persist`` turns into
+    a table by asking the endpoint which ids it has.
+    """
     unlisted: Caps = Caps()
-    #: How this endpoint is told to reuse the front of a prompt. The route's: what a
-    #: request carries is a fact about the endpoint it is sent to.
+    """What a model this route does not describe is asked with: the file's ``[agent]`` defaults, which is
+    also what every field a described model leaves out falls back to. One value for the whole class of
+    undescribed ids, because they are one fact — nothing is known about this one — and a number
+    invented here would be a claim about a model nobody described.
+    """
     prefix_cache: PrefixCache = PrefixCache.NONE
-    #: The header the credential travels in, spelled per route because it is the one thing no compatible
-    #: gateway agrees about: a bearer token, an ``x-api-key``, a vendor's own.
+    """How this endpoint is told to reuse the front of a prompt. The route's: what a
+    request carries is a fact about the endpoint it is sent to.
+    """
     auth: tuple[str, str] = ("Authorization", "Bearer {secret}")
+    """The header the credential travels in, spelled per route because it is the one thing no compatible
+    gateway agrees about: a bearer token, an ``x-api-key``, a vendor's own.
+    """
     attempts: tuple[float, ...] = ()
     timeout: float = DEFAULT_TIMEOUT
     headers: tuple[tuple[str, str], ...] = ()
-    #: Which web implementation this endpoint belongs to, by the name it calls itself — ``deepseek``, and
-    #: nothing for a plain compatible endpoint. It is not a second dialect: it says *who* the endpoint is,
-    #: and the implementation is what turns these routes into one web engine.
     provider: str = ""
-    #: This endpoint's half of the web tools, when it has one: whether other conversations may spend it,
-    #: and the two numbers it overrides. Absent is "nothing is shared".
+    """Which web implementation this endpoint belongs to, by the name it calls itself — ``deepseek``, and
+    nothing for a plain compatible endpoint. It is not a second dialect: it says *who* the endpoint is,
+    and the implementation is what turns these routes into one web engine.
+    """
     web: RouteWeb | None = None
+    """This endpoint's half of the web tools, when it has one: whether other conversations may spend it,
+    and the two numbers it overrides. Absent is "nothing is shared".
+    """
 
     def codec(self) -> Codec | None:
         """The dialect this route says it speaks, or ``None`` when this build does not speak it.
@@ -301,12 +309,12 @@ class Asking(Struct, frozen=True, kw_only=True):
     impossible.
     """
 
-    #: The endpoint, as the route value a request is posted to.
     route: Route
-    #: The id the request asks for, which is what the file's model tables are keyed by.
+    """The endpoint, as the route value a request is posted to."""
     model: str
-    #: What that model can do, as the caps anything downstream obeys.
+    """The id the request asks for, which is what the file's model tables are keyed by."""
     caps: Caps
+    """What that model can do, as the caps anything downstream obeys."""
 
 
 class Posted(Model):

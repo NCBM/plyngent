@@ -77,9 +77,6 @@ class DenialKind(StrEnum):
     NEVER_ALLOWED = "never-allowed"
 
 
-#: What each kind says, with ``{about}`` the thing that was refused and ``{policy}`` the policy's name.
-#: One table because the word and the sentence are the same decision read by two readers: a model reads
-#: the sentence, and a client, a benchmark or a log reads the kind.
 DENIAL_SAYS: Mapping[DenialKind, str] = {
     DenialKind.HUMAN: "the human did not allow {about}",
     DenialKind.POLICY: "this program's {policy} policy did not allow {about}",
@@ -88,6 +85,10 @@ DENIAL_SAYS: Mapping[DenialKind, str] = {
     DenialKind.RULE: "{about} is refused by this build's own rules",
     DenialKind.NEVER_ALLOWED: "{about} is on a list this build never allows",
 }
+"""What each kind says, with ``{about}`` the thing that was refused and ``{policy}`` the policy's name.
+One table because the word and the sentence are the same decision read by two readers: a model reads
+the sentence, and a client, a benchmark or a log reads the kind.
+"""
 
 
 def kind_of(answer: Agreed) -> DenialKind:
@@ -108,10 +109,6 @@ def denial_says(kind: DenialKind, *, about: str, policy: str = "") -> str:
     return DENIAL_SAYS[kind].format(about=about, policy=policy or "approval")
 
 
-#: What a status and a retry are, given the kind of failure — the one place either is decided.
-#: ``ARGS`` fails, because ``refused`` means "you may not", and "you wrote it wrong" is a different
-#: answer. ``BUSY`` and ``TIMEOUT`` are the two the world can fix by itself; everything else asks for
-#: different arguments or for nothing at all.
 OUTCOMES: dict[Failure, tuple[Status, Retry]] = {
     Failure.ARGS: (Status.FAILED, Retry.FIX_ARGS),
     Failure.DENIED: (Status.REFUSED, Retry.NEVER),
@@ -125,6 +122,11 @@ OUTCOMES: dict[Failure, tuple[Status, Retry]] = {
     Failure.CLIENT: (Status.FAILED, Retry.NEVER),
     Failure.BUG: (Status.FAILED, Retry.NEVER),
 }
+"""What a status and a retry are, given the kind of failure — the one place either is decided.
+``ARGS`` fails, because ``refused`` means "you may not", and "you wrote it wrong" is a different
+answer. ``BUSY`` and ``TIMEOUT`` are the two the world can fix by itself; everything else asks for
+different arguments or for nothing at all.
+"""
 
 
 class Part(Struct, frozen=True, kw_only=True, tag_field="part"):
@@ -177,23 +179,25 @@ class ProcessControl(Part, tag="process", frozen=True, kw_only=True):
     depth: int = 0
     via: str = ""
     mix_stderr: bool = False
-    #: Whether the deadline ended this one and something survived the kill — a process that left the group
-    #: and still held the pipes, so this end of them was closed and anything it says from now on goes
-    #: nowhere. Nothing portable can say whether it is still running.
     escaped: bool = False
+    """Whether the deadline ended this one and something survived the kill — a process that left the group
+    and still held the pipes, so this end of them was closed and anything it says from now on goes
+    nowhere. Nothing portable can say whether it is still running.
+    """
     stdout: str = ""
     stderr: str = ""
     errout: str = ""
-    #: How many bytes went into the next program of this command's own chain. Those bytes are not in
-    #: ``stdout`` — they were the next program's input — and the count is bytes rather than characters
-    #: because a pipe carries bytes. A command with no pipe hands nothing on, so it says nothing.
     handed: int | None = None
+    """How many bytes went into the next program of this command's own chain. Those bytes are not in
+    ``stdout`` — they were the next program's input — and the count is bytes rather than characters
+    because a pipe carries bytes. A command with no pipe hands nothing on, so it says nothing.
+    """
 
 
-#: A body is a sequence of parts; one part is a body of length one.
 type Body = tuple[Part, ...]
-#: What a caller may hand over where a body is wanted: one part, or several.
+"""A body is a sequence of parts; one part is a body of length one."""
 type BodyLike = Part | Iterable[Part]
+"""What a caller may hand over where a body is wanted: one part, or several."""
 
 
 def parts(body: BodyLike | None) -> Body:
@@ -239,16 +243,18 @@ class Effects:
     changed: tuple[Path, ...] = ()
     external: tuple[str, ...] = ()
     approvals: tuple[str, ...] = ()
-    #: The version these bytes were kept under, or empty when nothing was kept — a host with no store,
-    #: a call that changed no path, or a store that could not write. It is filled in by
-    #: :class:`~plyngent.kernel.executor.ToolExecutor` once the call has returned, because the version
-    #: has to be taken while the paths are still the ones this call left (the executor's own lock is
-    #: what says so) and a handler cannot know it exists.
     revision: str = ""
-    #: How many files the tree held when this call's own paths could not be found *and* it was too big to
-    #: compare, or ``0`` when nothing was given up on. It is the other half of the empty ``revision``:
-    #: "there was nothing to keep" and "this call was too big to look at" read the same without it.
+    """The version these bytes were kept under, or empty when nothing was kept — a host with no store,
+    a call that changed no path, or a store that could not write. It is filled in by
+    :class:`~plyngent.kernel.executor.ToolExecutor` once the call has returned, because the version
+    has to be taken while the paths are still the ones this call left (the executor's own lock is
+    what says so) and a handler cannot know it exists.
+    """
     unswept: int = 0
+    """How many files the tree held when this call's own paths could not be found *and* it was too big to
+    compare, or ``0`` when nothing was given up on. It is the other half of the empty ``revision``:
+    "there was nothing to keep" and "this call was too big to look at" read the same without it.
+    """
 
 
 @dataclass(frozen=True, slots=True)
@@ -292,10 +298,11 @@ class ToolResult:
     effects: Effects = field(default_factory=Effects)
     meta: Meta = field(default_factory=Meta)
     failure: Failure | None = None
-    #: Why, when the failure is :attr:`~plyngent.kernel.failure.Failure.DENIED` — and never otherwise:
-    #: the two are one fact told to two readers, so a result that has one
-    #: (`__post_init__` refuses it), so nobody classifies it by reading a sentence.
     denial: DenialKind | None = None
+    """Why, when the failure is :attr:`~plyngent.kernel.failure.Failure.DENIED` — and never otherwise:
+    the two are one fact told to two readers, so a result that has one
+    (`__post_init__` refuses it), so nobody classifies it by reading a sentence.
+    """
 
     def __post_init__(self) -> None:
         stopped = self.status in {Status.REFUSED, Status.FAILED}

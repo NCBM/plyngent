@@ -58,9 +58,10 @@ class _Host:
     workspace: Workspace
     locks: Locks = field(default_factory=Locks)
     human: NoSink = field(default_factory=NoSink)
-    #: Where versions are kept. Most of these tests have none: a store is only reached for by a call
-    #: that changed a path, and only one test here changes one on purpose.
     history: History | None = None
+    """Where versions are kept. Most of these tests have none: a store is only reached for by a call
+    that changed a path, and only one test here changes one on purpose.
+    """
 
 
 @dataclass(frozen=True)

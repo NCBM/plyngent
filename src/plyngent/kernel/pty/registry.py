@@ -53,10 +53,11 @@ DEFAULT_MAX_PER_SESSION = 2
 DEFAULT_IDLE_TTL_SECONDS = 600.0
 DEFAULT_SESSION_OUTPUT_BUDGET = 256_000
 DEFAULT_CLOSE_GRACE_SECONDS = 0.5
-#: How long a waiting read sleeps between two looks at what the session has kept. Nothing is being
-#: waited *on* — the broker is reading the terminal either way — so this is latency and no more: a read
-#: that asked for a second spends it in fifty of these, and each one is one round trip over a socket.
 POLL_SECONDS = 0.02
+"""How long a waiting read sleeps between two looks at what the session has kept. Nothing is being
+waited *on* — the broker is reading the terminal either way — so this is latency and no more: a read
+that asked for a second spends it in fifty of these, and each one is one round trip over a socket.
+"""
 
 
 @dataclass(frozen=True, slots=True)
@@ -117,9 +118,10 @@ class PtySession:
     last_activity: float = field(default_factory=time.time)
     command: tuple[str, ...] = ()
     pid: int | None = None
-    #: The session address that opened it (``ws-a/s1``), or empty when nobody owns it. It is what a
-    #: per-session budget can be counted by, and what a session going down takes away with it.
     owner: str = ""
+    """The session address that opened it (``ws-a/s1``), or empty when nobody owns it. It is what a
+    per-session budget can be counted by, and what a session going down takes away with it.
+    """
 
 
 @dataclass(frozen=True)
@@ -128,13 +130,14 @@ class PtyReadResult:
     alive: bool
     exit_code: int | None
     data: str
-    #: The answer is not everything the child said since the last read.
     truncated: bool = False
+    """The answer is not everything the child said since the last read."""
     matched: bool = False
-    #: How many bytes nobody will ever see: what the window overwrote while nobody was reading, plus the
-    #: front of this answer that ``max_bytes`` cut off (only an ``until`` read accumulates that much). It
-    #: is the price of not reading for a while, said as a number.
     dropped: int = 0
+    """How many bytes nobody will ever see: what the window overwrote while nobody was reading, plus the
+    front of this answer that ``max_bytes`` cut off (only an ``until`` read accumulates that much). It
+    is the price of not reading for a while, said as a number.
+    """
 
 
 @dataclass(frozen=True)
@@ -144,9 +147,10 @@ class PtyCloseResult:
     alive: bool
     exit_code: int | None
     message: str = ""
-    #: What the child had said and nobody had read, as the newest window of it — a close is the last
-    #: chance to hand those bytes over before the fd goes.
     data: str = ""
+    """What the child had said and nobody had read, as the newest window of it — a close is the last
+    chance to hand those bytes over before the fd goes.
+    """
 
 
 class PtyRegistry(Component):
@@ -162,9 +166,10 @@ class PtyRegistry(Component):
     somebody will eventually forget to return.
     """
 
-    #: The process-wide fork. A field, so that a replaced generation is
-    #: simply what the next read answers — a broker that died takes its sessions with it.
     broker: PtyBroker = require()
+    """The process-wide fork. A field, so that a replaced generation is
+    simply what the next read answers — a broker that died takes its sessions with it.
+    """
     max_sessions: int
     max_per_session: int
     idle_ttl_seconds: float

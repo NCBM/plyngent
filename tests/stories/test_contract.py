@@ -48,8 +48,8 @@ if TYPE_CHECKING:
     from plyngent.wire.event import AnyEvent
     from plyngent.wire.query import AnyQuery
 
-#: What the stand-in kernel answers with, and what the story waits to see on the screen.
 ANSWER = "a stand-in kernel said this"
+"""What the stand-in kernel answers with, and what the story waits to see on the screen."""
 
 
 # -- a client that is not this program ------------------------------------------------

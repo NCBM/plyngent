@@ -34,25 +34,27 @@ from plyngent.kernel.words import counted
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
-#: Every writer there is, in the order their lines are said.
-#: A tuple, because the order is the answer to "what does the model read first" — and it is
-#: written down here, so that two writers cannot disagree about it by arriving at
-#: different times.
+# Every writer there is, in the order their lines are said.
+# A tuple, because the order is the answer to "what does the model read first" — and it is
+# written down here, so that two writers cannot disagree about it by arriving at
+# different times.
 
-#: The plan's writer: what is left of the todo stack.
 PLAN = "plan"
+"""The plan's writer: what is left of the todo stack."""
 
-#: The cut's writer: the last answer stopped at the output limit, so the model knows it was not finished.
 LIMIT = "limit"
+"""The cut's writer: the last answer stopped at the output limit, so the model knows it was not finished."""
 
-#: The elision's writer: what this conversation no longer shows, and why. First, because it is about the
-#: shape of the history a model is about to read, while the plan is about what to do next with it.
 ELIDED = "elided"
+"""The elision's writer: what this conversation no longer shows, and why. First, because it is about the
+shape of the history a model is about to read, while the plan is about what to do next with it.
+"""
 
-#: The terminal broker's writer: the terminals this conversation had are gone, so the ids it holds are
-#: dead. Before the plan, because it is about what the model can still do at all,
-#: it should do next.
 TERMINALS = "terminals"
+"""The terminal broker's writer: the terminals this conversation had are gone, so the ids it holds are
+dead. Before the plan, because it is about what the model can still do at all,
+it should do next.
+"""
 
 DECLARED: tuple[str, ...] = (ELIDED, TERMINALS, PLAN, LIMIT)
 

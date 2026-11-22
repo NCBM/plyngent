@@ -48,9 +48,10 @@ from plyngent.kernel.lm.thinking import Off as Off
 from plyngent.kernel.lm.thinking import Template as Template
 from plyngent.kernel.lm.thinking import ThinkingSpec as ThinkingSpec
 
-#: The dialects this build speaks, one row each. A route names one by its ``name`` in
-#: the tree names a dialect at all.
 DIALECTS: tuple[Codec, ...] = (Messages(), Chat(), Chat(legacy=True), Responses())
+"""The dialects this build speaks, one row each. A route names one by its ``name`` in
+the tree names a dialect at all.
+"""
 
 
 def codec_named(name: str) -> Codec | None:

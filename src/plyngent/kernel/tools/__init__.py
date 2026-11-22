@@ -22,15 +22,16 @@ if TYPE_CHECKING:
     from plyngent.kernel.toolresult import Hint, ToolResult
     from plyngent.kernel.workspace import PathRefused
 
-#: What can lift a path that escaped the workspace: a grant for this session, or a directory the host
-#: makes and later removes. Anything else is a denial, and nothing lifts one of those.
-#: Each entry names the arguments a refusal can fill in for that tool. A refusal knows the mode the
-#: call needed, so the tool that takes a ``mode`` is told it and the tool that takes none is told
-#: nothing — a hint carrying an argument a tool does not have is a call the model cannot make.
 LIFTS_PATH: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("request_directory_access", ("mode",)),
     ("new_temporary_workspace", ()),
 )
+"""What can lift a path that escaped the workspace: a grant for this session, or a directory the host
+makes and later removes. Anything else is a denial, and nothing lifts one of those.
+Each entry names the arguments a refusal can fill in for that tool. A refusal knows the mode the
+call needed, so the tool that takes a ``mode`` is told it and the tool that takes none is told
+nothing — a hint carrying an argument a tool does not have is a call the model cannot make.
+"""
 
 
 def lifted(exc: PathRefused) -> ToolResult:

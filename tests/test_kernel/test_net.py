@@ -39,8 +39,8 @@ from plyngent.kernel.net.web import EngineFailed
 
 LOOPBACK = (ipaddress.ip_network("127.0.0.0/8"),)
 
-#: What a range is, as the policy takes one.
 type Network = ipaddress.IPv4Network | ipaddress.IPv6Network
+"""What a range is, as the policy takes one."""
 
 
 def test_a_url_is_read_into_the_pieces_a_request_needs() -> None:

@@ -57,18 +57,18 @@ from plyngent.kernel.trail import NOTICE_MARKER
 if TYPE_CHECKING:
     from typing import Any
 
-#: A conversation with one of everything: a person's line, a call, and what the call came back with.
 CONVERSATION: tuple[User | Assistant | Result, ...] = (
     User(text="what is in this directory?"),
     Assistant(text="looking", calls=(Call(id="c1", tool="listdir", arguments='{"path":"."}'),)),
     Result(call="c1", tool="listdir", text="a.txt\nb.txt", documents=("d1",)),
 )
+"""A conversation with one of everything: a person's line, a call, and what the call came back with."""
 
-#: The prompt that is not the conversation — one line, which is all this build assembles so far.
 SYSTEM = "you may not reach: net"
+"""The prompt that is not the conversation — one line, which is all this build assembles so far."""
 
-#: One tool declaration, as the canonical model keeps it: the schema is JSON text.
 TOOL = ToolDecl(name="listdir", schema=json.dumps({"type": "object", "properties": {"path": {"type": "string"}}}))
+"""One tool declaration, as the canonical model keeps it: the schema is JSON text."""
 
 
 def _request(*, messages: tuple[User | Assistant | Result, ...] = CONVERSATION, system: str = SYSTEM) -> Request:
@@ -255,13 +255,13 @@ def test_thinking_is_written_in_the_shape_the_endpoint_was_told_about() -> None:
     }
 
 
-#: One value of each shape that asks for something, for the rows that declare it.
 SPOKEN: dict[type, object] = {
     Budget: Budget(tokens=1),
     Adaptive: Adaptive(),
     Effort: Effort(level=Level.MEDIUM),
     Template: Template(enabled=True),
 }
+"""One value of each shape that asks for something, for the rows that declare it."""
 
 
 def test_each_row_speaks_the_shapes_this_build_has_words_for() -> None:

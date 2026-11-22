@@ -30,14 +30,15 @@ from msgspec import Struct
 
 from plyngent.kernel.lm.thinking import Off, ThinkingSpec
 
-#: How much room an answer gets when nobody said: the program's own number, which a file states once and
-#: a model's table overrides. It sits here rather than in the configuration because it is what a
-#: :class:`Caps` is when its owner wrote nothing, and the kernel is handed caps and never a file.
-#:
-#: It is also what makes a discovered id writable: an endpoint answers *which ids it has* and never *how
-#: much room they get*, so a table written back from one has ids with nothing stated about them, and a
-#: cap with no default would make that table unreadable.
 DEFAULT_MAX_OUTPUT = 1024
+"""How much room an answer gets when nobody said: the program's own number, which a file states once and
+a model's table overrides. It sits here rather than in the configuration because it is what a
+:class:`Caps` is when its owner wrote nothing, and the kernel is handed caps and never a file.
+
+It is also what makes a discovered id writable: an endpoint answers *which ids it has* and never *how
+much room they get*, so a table written back from one has ids with nothing stated about them, and a
+cap with no default would make that table unreadable.
+"""
 
 
 class ToolCalls(StrEnum):
@@ -48,38 +49,44 @@ class ToolCalls(StrEnum):
     says. A third word has a place to go here the day somebody needs it.
     """
 
-    #: One call per answer: the model is asked to take them one at a time, which costs rounds.
     ONE = "one"
-    #: One answer may ask for several, and the turn runs them together.
+    """One call per answer: the model is asked to take them one at a time, which costs rounds."""
     PARALLEL = "parallel"
+    """One answer may ask for several, and the turn runs them together."""
 
 
 class Caps(Struct, frozen=True, kw_only=True):
     """One route's model, as the things anything downstream has to know about it."""
 
-    #: Whether a picture reaches the model at all. False is "send the words, which is
-    #: what a tool's handle already says in prose. The dialect's own ``pictures`` is the second gate: both
-    #: have to be open, and the route's is a claim about the model.
     pictures: bool = False
-    #: How many calls one answer may ask for. ``ONE`` asks the model to take them one at a time — which
-    #: costs rounds and buys a gateway that would have refused the batch.
+    """Whether a picture reaches the model at all. False is "send the words, which is
+    what a tool's handle already says in prose. The dialect's own ``pictures`` is the second gate: both
+    have to be open, and the route's is a claim about the model.
+    """
     tools: ToolCalls = ToolCalls.ONE
-    #: Whether this model is asked to think, and in which of the shapes the wires have for it. The shape
-    #: is the fact a request carries, and which shapes a dialect can write is that dialect's declaration
-    #: (:attr:`plyngent.kernel.lm.codec.Codec.spells`).
+    """How many calls one answer may ask for. ``ONE`` asks the model to take them one at a time — which
+    costs rounds and buys a gateway that would have refused the batch.
+    """
     thinking: ThinkingSpec = Off()
-    #: How many tokens an answer may take. It has a default because a file states it once for a program
-    #: and overrides it where a model needs more: the number somebody wrote is what a route carries, and
-    #: :data:`DEFAULT_MAX_OUTPUT` is what nobody wrote.
+    """Whether this model is asked to think, and in which of the shapes the wires have for it. The shape
+    is the fact a request carries, and which shapes a dialect can write is that dialect's declaration
+    (:attr:`plyngent.kernel.lm.codec.Codec.spells`).
+    """
     max_output: int = DEFAULT_MAX_OUTPUT
-    #: How many tokens this model can hold at once, counting what it was asked and what it answers. Zero
-    #: is "this route never said" — a third-party endpoint's window is a fact its provider knows and this
-    #: file might not, and a denominator nobody stated must not read as a small one. Nothing a request
-    #: carries depends on it: it is the number a frontend divides by when it says how full the context is.
+    """How many tokens an answer may take. It has a default because a file states it once for a program
+    and overrides it where a model needs more: the number somebody wrote is what a route carries, and
+    :data:`DEFAULT_MAX_OUTPUT` is what nobody wrote.
+    """
     context_window: int = 0
-    #: Whether an answer may arrive in pieces. It is one bit: a fragment of an *argument* is
-    #: not a thing anything here acts on, so a route that streams its tool arguments into one answer is
-    #: just a route that streams. True is "read it as it comes", which is what every dialect here can do
-    #: (:attr:`plyngent.kernel.lm.codec.Codec.sse` says which); a route over a wire that cannot is asked
-    #: without a stream rather than refused.
+    """How many tokens this model can hold at once, counting what it was asked and what it answers. Zero
+    is "this route never said" — a third-party endpoint's window is a fact its provider knows and this
+    file might not, and a denominator nobody stated must not read as a small one. Nothing a request
+    carries depends on it: it is the number a frontend divides by when it says how full the context is.
+    """
     stream: bool = True
+    """Whether an answer may arrive in pieces. It is one bit: a fragment of an *argument* is
+    not a thing anything here acts on, so a route that streams its tool arguments into one answer is
+    just a route that streams. True is "read it as it comes", which is what every dialect here can do
+    (:attr:`plyngent.kernel.lm.codec.Codec.sse` says which); a route over a wire that cannot is asked
+    without a stream rather than refused.
+    """

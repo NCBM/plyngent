@@ -266,9 +266,10 @@ class HumanChannel(Component, Human):
     client disappearing is a refusal.
     """
 
-    #: Everybody watching this host, in the order they joined: a dict because one connection joins once
-    #: and the order is what makes "the first watcher answers" a stable answer.
     watchers: dict[Human, None]
+    """Everybody watching this host, in the order they joined: a dict because one connection joins once
+    and the order is what makes "the first watcher answers" a stable answer.
+    """
 
     def __init__(self) -> None:
         super().__init__()

@@ -78,11 +78,11 @@ class _Ctx:
         return await self.host.human.put(question, site=self.site(*(part for part in (call, at) if part)))
 
 
-#: Everything a call may reach: these tests are about what a tool does.
 _EVERYTHING = Res.PATHS | Res.EXEC | Res.PTY | Res.NET | Res.HUMAN | Res.HISTORY | Res.DOCUMENT | Res.CLIENT | Res.TOOLS
+"""Everything a call may reach: these tests are about what a tool does."""
 
-#: The tool set a call may look at here: nothing, because none of these tests asks.
 _VIEW = ToolCatalog().view(())
+"""The tool set a call may look at here: nothing, because none of these tests asks."""
 
 
 def _env(root: Path, registry: PtyRegistry, *, human: Human | None = None) -> Env:

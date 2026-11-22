@@ -15,5 +15,5 @@ from plyngent.kernel.tools.process import execution, pty
 if TYPE_CHECKING:
     from plyngent.kernel.toolspec import ToolSpec
 
-#: The group's tools, as the modules beside this one declare them.
 SPECS: tuple[ToolSpec, ...] = (*execution.SPECS, *pty.SPECS)
+"""The group's tools, as the modules beside this one declare them."""

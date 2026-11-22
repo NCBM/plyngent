@@ -46,49 +46,57 @@ if TYPE_CHECKING:
     from plyngent.kernel.events import Human
     from plyngent.wire.ask import AnyAnswer, AnyAsk
 
-#: The key a session's tool disclosure is written under. One key in the journal's state vocabulary, and
-#: the first one written: what a session has been shown, and the epoch that says which tool set it is.
 DISCLOSURE = "disclosure"
+"""The key a session's tool disclosure is written under. One key in the journal's state vocabulary, and
+the first one written: what a session has been shown, and the epoch that says which tool set it is.
+"""
 
-#: The key the todo stack is written under. A second key in the same vocabulary, because it is the same
-#: kind of thing: something true about this conversation that no model is sent and that comes back when
-#: the conversation is opened again.
 TODOS = "todos"
+"""The key the todo stack is written under. A second key in the same vocabulary, because it is the same
+kind of thing: something true about this conversation that no model is sent and that comes back when
+the conversation is opened again.
+"""
 
-#: The key the compaction ledger is written under: how many times a summary changed the shape of what
-#: the next prompt holds. A third key in the same vocabulary, and the second of the two numbers a
-#: provider cache keys on: the tools move, and the plan moves, and neither has to move for the
-#: other to.
 PROMPT_PLAN = "prompt-plan"
+"""The key the compaction ledger is written under: how many times a summary changed the shape of what
+the next prompt holds. A third key in the same vocabulary, and the second of the two numbers a
+provider cache keys on: the tools move, and the plan moves, and neither has to move for the
+other to.
+"""
 
-#: The key the goal switch is written under: whether an unfinished plan keeps this conversation going.
-#: A setting like the plan itself, and beside it for the same reason — it is something this conversation
-#: is doing.
 GOAL = "goal"
+"""The key the goal switch is written under: whether an unfinished plan keeps this conversation going.
+A setting like the plan itself, and beside it for the same reason — it is something this conversation
+is doing.
+"""
 
-#: The key the session's route is written under: which of the host's endpoints answers it, and the epoch
-#: that says when that changed. A fourth key in the same vocabulary, and the first one whose value is a
-#: *choice* — which is why the epoch is written
-#: beside the name: an attempt records the epoch it ran under, so "which model answered this" is answerable
-#: after the fact.
 ROUTE = "route"
+"""The key the session's route is written under: which of the host's endpoints answers it, and the epoch
+that says when that changed. A fourth key in the same vocabulary, and the first one whose value is a
+*choice* — which is why the epoch is written
+beside the name: an attempt records the epoch it ran under, so "which model answered this" is answerable
+after the fact.
+"""
 
-#: The key the session's model is written under: which id of its route's table answers, and the epoch
-#: beside it for the same reason the route's has one. A second setting,
-#: because they move for different reasons: a route is an address and a bill, a model is what answers the
-#: words.
 MODEL = "model"
+"""The key the session's model is written under: which id of its route's table answers, and the epoch
+beside it for the same reason the route's has one. A second setting,
+because they move for different reasons: a route is an address and a bill, a model is what answers the
+words.
+"""
 
-#: The key the session's own name is written under: what a person called this conversation, read back in
-#: the listing and nowhere else. One value, folded last-write-wins like the rest, so renaming twice
-#: leaves the second name and a cleared name is an empty value.
 NAME = "name"
+"""The key the session's own name is written under: what a person called this conversation, read back in
+the listing and nowhere else. One value, folded last-write-wins like the rest, so renaming twice
+leaves the second name and a cleared name is an empty value.
+"""
 
-#: The key the session's own path grants are written under: which paths outside the workspace this
-#: conversation may reach, and how far. A fifth key, and the only one whose subject is the world outside
-#: this conversation — it is written because a person said yes once, and it has to outlive the
-#: process for that to mean anything.
 GRANTS = "grants"
+"""The key the session's own path grants are written under: which paths outside the workspace this
+conversation may reach, and how far. A fifth key, and the only one whose subject is the world outside
+this conversation — it is written because a person said yes once, and it has to outlive the
+process for that to mean anything.
+"""
 
 
 @dataclass(frozen=True, slots=True)
@@ -109,18 +117,20 @@ class TurnCtx:
     turn_id: int
     round_id: int
     cancel: CancelToken
-    #: Where this turn's questions go: the connection that started it, so a frontend is asked by the
-    #: turns it began and by no other. Carried, because a host may be
-    #: serving several connections at once, and "whoever is attached" is not an answer to "who is
-    #: waiting for this".
     asker: Human
+    """Where this turn's questions go: the connection that started it, so a frontend is asked by the
+    turns it began and by no other. Carried, because a host may be
+    serving several connections at once, and "whoever is attached" is not an answer to "who is
+    waiting for this".
+    """
     kind: TurnKind = TurnKind.CHAT
     begin_after: str | None = None
     since: float = 0.0
-    #: What this turn has shown with line numbers, so ``edit_lineno`` can tell a range it may change
-    #: from a range nobody read. It is mutable and shared by every round of the turn — the rounds are
-    #: one turn, and "read in round one" is not unread in round two.
     reads: Reads = field(default_factory=Reads)
+    """What this turn has shown with line numbers, so ``edit_lineno`` can tell a range it may change
+    from a range nobody read. It is mutable and shared by every round of the turn — the rounds are
+    one turn, and "read in round one" is not unread in round two.
+    """
 
     def turn_address(self) -> CancelScope:
         """Where a whole turn is cancelled — the first segment every other address here shares."""
@@ -228,19 +238,22 @@ class Session(Component):
 
     host: Host = require()
     session_id: str
-    #: What this conversation still owes the model: the sentences fired since the last line was written,
-    #: and the order they are said in (:class:`~plyngent.kernel.notices.Notices`).
     notices: Notices
-    #: What this conversation has already been told it may do, and at which level. In memory
-    #: setting: a yes is a convenience for the conversation that gave it, so a reopened conversation asks
-    #: again — the safe direction — and only a compaction that says so carries the answers over.
+    """What this conversation still owes the model: the sentences fired since the last line was written,
+    and the order they are said in (:class:`~plyngent.kernel.notices.Notices`).
+    """
     approvals: Approvals
-    #: The last answered request, counted twice: what this build estimated it at, and what the provider
-    #: charged for it. The ratio between them is what turns a character estimate into a number a budget can
-    #: act on (:meth:`plyngent.kernel.budget.calibrated`), and it is *this process's* measurement, which
-    #: a setting could not be: a reopened conversation re-learns it in one request. ``None`` until it has
-    #: asked.
+    """What this conversation has already been told it may do, and at which level. In memory
+    setting: a yes is a convenience for the conversation that gave it, so a reopened conversation asks
+    again — the safe direction — and only a compaction that says so carries the answers over.
+    """
     calibration: tuple[int, int] | None
+    """The last answered request, counted twice: what this build estimated it at, and what the provider
+    charged for it. The ratio between them is what turns a character estimate into a number a budget can
+    act on (:meth:`plyngent.kernel.budget.calibrated`), and it is *this process's* measurement, which
+    a setting could not be: a reopened conversation re-learns it in one request. ``None`` until it has
+    asked.
+    """
     _turns: dict[int, TurnCtx]
     _state: dict[str, str]
     _lock: asyncio.Lock

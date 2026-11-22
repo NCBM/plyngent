@@ -48,12 +48,13 @@ if TYPE_CHECKING:
     from plyngent.cli.line import LineEditor
     from plyngent.wire.ask import AnyAnswer
 
-#: The names this terminal answers, and how to run one: the answer is one line of prose, either way,
-#: and ``None`` from the editor means "nobody answered", where an empty line is an answer.
 type Handler = Callable[[LineEditor, Invocation], Awaitable[Returned]]
+"""The names this terminal answers, and how to run one: the answer is one line of prose, either way,
+and ``None`` from the editor means "nobody answered", where an empty line is an answer.
+"""
 
-#: Ask the person at the terminal: one question, or several as one array.
 ASK = "ask_user"
+"""Ask the person at the terminal: one question, or several as one array."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -196,9 +197,10 @@ def _items(value: object) -> list[object]:
     return cast("list[object]", value) if isinstance(value, list) else []
 
 
-#: What the terminal offers: the one question it can put in front of a person, always there — a model
-#: that may ask has to be able to ask before it has been shown anything.
 TERMINAL = ClientTools(
     offer=(OfferedTool(name=ASK, resident=True),),
     handlers={ASK: _ask},
 )
+"""What the terminal offers: the one question it can put in front of a person, always there — a model
+that may ask has to be able to ask before it has been shown anything.
+"""

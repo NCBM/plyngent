@@ -91,13 +91,14 @@ class Failing:
     says: str
 
 
-#: One step of a script: a reply, a reply that waits, a reply in pieces, a request that cannot be
-#: answered, or a reply chosen by what the model was told.
-#: The last kind is there for the values a story cannot write down in advance. A call can hand back a
-#: name or a handle that the next call has to carry — a terminal's session, a document to continue — so
-#: the next reply is decided from the request the moment it arrives, which is the only place that value
-#: exists. The step answers a reply, so a decided reply can still be a :class:`Held` one.
 type Step = Reply | Held | Streamed | Failing | Callable[[Request], Reply | Held]
+"""One step of a script: a reply, a reply that waits, a reply in pieces, a request that cannot be
+answered, or a reply chosen by what the model was told.
+The last kind is there for the values a story cannot write down in advance. A call can hand back a
+name or a handle that the next call has to carry — a terminal's session, a document to continue — so
+the next reply is decided from the request the moment it arrives, which is the only place that value
+exists. The step answers a reply, so a decided reply can still be a :class:`Held` one.
+"""
 
 
 def told(request: Request) -> str:

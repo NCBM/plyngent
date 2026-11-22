@@ -24,11 +24,11 @@ from __future__ import annotations
 from rich.console import Console
 from rich.markdown import Markdown
 
-#: The two ways a fence opens, and the only lines that can close one — a fence's own marker, again.
 FENCES = ("```", "~~~")
+"""The two ways a fence opens, and the only lines that can close one — a fence's own marker, again."""
 
-#: The narrowest screen this will lay out for: a terminal that reports nothing is not a zero-wide one.
 MIN_WIDTH = 20
+"""The narrowest screen this will lay out for: a terminal that reports nothing is not a zero-wide one."""
 
 
 def chunks(text: str) -> tuple[tuple[str, ...], str]:

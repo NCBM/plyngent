@@ -99,8 +99,8 @@ class Preempted:
     buffer: str
 
 
-#: What one read of the cursor came back with. Four cells, four different things to do.
 type Line = Typed | EndOfInput | Cancelled | Preempted
+"""What one read of the cursor came back with. Four cells, four different things to do."""
 
 
 class LineEditor(Protocol):
@@ -192,14 +192,14 @@ def _picked(
     return Picked(id=question, values=tuple(listed), by=By.HUMAN)
 
 
-#: The directory one session's history lives in, under the same root as the journal.
 HISTORY = "history"
+"""The directory one session's history lives in, under the same root as the journal."""
 
-#: The directory of reading marks: how far a client had read, beside the lines a person typed.
 MARKS = "marks"
+"""The directory of reading marks: how far a client had read, beside the lines a person typed."""
 
-#: What a directory or a file name may keep of a session's own: lowercase words, one dash between them.
 _NOT_A_SLUG = re.compile(r"[^a-z0-9]+")
+"""What a directory or a file name may keep of a session's own: lowercase words, one dash between them."""
 
 
 def history_path(session: str) -> Path:
@@ -269,8 +269,8 @@ class _Spoken(History):
 
     _path: Path | None
 
-    #: Whether what is being read now is something to keep. One cursor, so one answer.
     quiet: bool = False
+    """Whether what is being read now is something to keep. One cursor, so one answer."""
 
     def __init__(self, path: Path | None = None) -> None:
         super().__init__()
@@ -296,11 +296,12 @@ class _Spoken(History):
             super().append_string(string)
 
 
-#: The one key this lane adds to prompt_toolkit's: ``Enter`` sends, **Alt+Enter** starts another line.
-#: ``multiline`` is on as well, so a message being typed is *drawn* as the several lines it is instead
-#: of one row that scrolls sideways — the buffer would hold the newline either way, but only the
-#: several-row layout shows the person what they are about to send.
 KEYS = KeyBindings()
+"""The one key this lane adds to prompt_toolkit's: ``Enter`` sends, **Alt+Enter** starts another line.
+``multiline`` is on as well, so a message being typed is *drawn* as the several lines it is instead
+of one row that scrolls sideways — the buffer would hold the newline either way, but only the
+several-row layout shows the person what they are about to send.
+"""
 
 
 @KEYS.add("enter")

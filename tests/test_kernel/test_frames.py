@@ -21,7 +21,6 @@ from plyngent.wire.flow import Ack, Mark
 from plyngent.wire.frame import FrameError, Framer, Wire, encode
 from plyngent.wire.manifest import KernelManifest, WorkspaceRow
 
-#: One value per lane: the union each lane carries, as the smallest value it can be.
 SAMPLES: tuple[tuple[Wire, object], ...] = (
     (Wire.HELLO, KernelManifest(workspaces=(WorkspaceRow(path="/w", label="w"),))),
     (Wire.BIND, Bind(workspace="/w")),
@@ -33,6 +32,7 @@ SAMPLES: tuple[tuple[Wire, object], ...] = (
     (Wire.QUESTION, FreeText(prompt="what next?")),
     (Wire.INVOCATION, Invocation(tool="lookup", arguments="{}")),
 )
+"""One value per lane: the union each lane carries, as the smallest value it can be."""
 
 
 def test_every_lane_carries_its_own_value_down_to_the_bytes() -> None:

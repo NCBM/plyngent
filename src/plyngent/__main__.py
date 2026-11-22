@@ -52,22 +52,24 @@ if TYPE_CHECKING:
     from plyngent.wire.link import KernelLink
     from plyngent.wire.manifest import WorkspaceRow
 
-#: The session a run starts in: one frontend, one conversation, unless it is told otherwise.
 DEFAULT_SESSION = "main"
+"""The session a run starts in: one frontend, one conversation, unless it is told otherwise."""
 
-#: The variable that asks for the plain lane on a terminal — what a daemon's supervisor sets.
 PLAIN = "PLYNGENT_PLAIN"
+"""The variable that asks for the plain lane on a terminal — what a daemon's supervisor sets."""
 
-#: The convention a terminal program honours when somebody wants no color, whoever asks.
 NO_COLOR = "NO_COLOR"
+"""The convention a terminal program honours when somebody wants no color, whoever asks."""
 
-#: What a program returns when an interrupting signal had nowhere to go: the shell's own answer for one
-#: (128 + SIGINT). A frontend whose loop can be told does not come here — it stops a turn instead.
 INTERRUPTED = 130
+"""What a program returns when an interrupting signal had nowhere to go: the shell's own answer for one
+(128 + SIGINT). A frontend whose loop can be told does not come here — it stops a turn instead.
+"""
 
-#: What a question about trees offers when the answer is "none of them": the run then stops, and no
-#: connection is made to something it has no tree to say about.
 _NOTHING = "nothing"
+"""What a question about trees offers when the answer is "none of them": the run then stops, and no
+connection is made to something it has no tree to say about.
+"""
 
 
 @click.command()

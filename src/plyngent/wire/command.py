@@ -303,7 +303,6 @@ class Offer(Command, tag="offer", frozen=True, kw_only=True):
     tools: tuple[OfferedTool, ...] = ()
 
 
-#: The union to decode into: msgspec dispatches on the tag for a union.
 type AnyCommand = (
     Open
     | Close
@@ -325,3 +324,4 @@ type AnyCommand = (
     | Rename
     | Delete
 )
+"""The union to decode into: msgspec dispatches on the tag for a union."""

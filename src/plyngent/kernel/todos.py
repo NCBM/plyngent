@@ -34,12 +34,13 @@ from plyngent.kernel.words import counted
 if TYPE_CHECKING:
     from collections.abc import Collection, Iterable
 
-#: What a listing says when the stack holds nothing, which is a state.
 EMPTY = "(todo stack empty — no groups)"
+"""What a listing says when the stack holds nothing, which is a state."""
 
-#: How many open tasks a reminder names by title before it counts the rest: enough to work from, short
-#: enough that a line written once does not sit in every later request at full length.
 NAMED = 3
+"""How many open tasks a reminder names by title before it counts the rest: enough to work from, short
+enough that a line written once does not sit in every later request at full length.
+"""
 
 
 class TodoStatus(StrEnum):
@@ -56,16 +57,16 @@ class TodoStatus(StrEnum):
     PENDING = "pending"
 
 
-#: The statuses that are still work: an item is open until somebody finishes it or gives it up.
 OPEN: frozenset[TodoStatus] = frozenset({TodoStatus.PENDING, TodoStatus.IN_PROGRESS})
+"""The statuses that are still work: an item is open until somebody finishes it or gives it up."""
 
-#: What a listing writes in front of an item, by status — the marks a checklist uses.
 MARKS: dict[TodoStatus, str] = {
     TodoStatus.CANCELLED: "[-]",
     TodoStatus.DONE: "[x]",
     TodoStatus.IN_PROGRESS: "[~]",
     TodoStatus.PENDING: "[ ]",
 }
+"""What a listing writes in front of an item, by status — the marks a checklist uses."""
 
 
 class TodoItem(Struct, kw_only=True):
@@ -102,8 +103,8 @@ class Todos(Struct, kw_only=True):
     """
 
     groups: list[TodoGroup] = field(default_factory=list)
-    #: The id the next item gets. Stored with the stack so that a restart cannot hand out an id twice.
     next_id: int = 1
+    """The id the next item gets. Stored with the stack so that a restart cannot hand out an id twice."""
 
     def depth(self) -> int:
         """How many groups the stack holds — 0 for an empty stack, which is also how deep it is."""

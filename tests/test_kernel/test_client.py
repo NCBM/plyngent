@@ -26,8 +26,6 @@ if TYPE_CHECKING:
 
     from plyngent.kernel.toolspec import ToolSpec
 
-#: Somebody else's tool, as a client sends one: a schema of its own, written the way an MCP server
-#: writes one.
 SEARCH = json.dumps(
     {
         "type": "object",
@@ -35,6 +33,9 @@ SEARCH = json.dumps(
         "required": ["query"],
     }
 )
+"""Somebody else's tool, as a client sends one: a schema of its own, written the way an MCP server
+writes one.
+"""
 
 
 def _one(tool: OfferedTool, *, taken: tuple[str, ...] = ()) -> tuple[ToolSpec | None, tuple[tuple[str, str], ...]]:

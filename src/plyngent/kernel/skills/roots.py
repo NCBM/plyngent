@@ -21,23 +21,25 @@ if TYPE_CHECKING:
 
     from plyngent.kernel.resources import Root
 
-#: The file that makes a directory a skill.
 SKILL_FILE = "SKILL.md"
+"""The file that makes a directory a skill."""
 
-#: What a skill may be called. One string, so the schema the model is shown and the check the handler
-#: makes cannot disagree about what a name is: a name that passes one and fails the other is a call
-#: whose refusal depends on which of the two ran first.
 NAME_PATTERN = r"^[a-z0-9][a-z0-9-]{0,63}$"
+"""What a skill may be called. One string, so the schema the model is shown and the check the handler
+makes cannot disagree about what a name is: a name that passes one and fails the other is a call
+whose refusal depends on which of the two ran first.
+"""
 
-#: The same rule, compiled, for a handler that has the name in hand.
 NAME = re.compile(NAME_PATTERN)
+"""The same rule, compiled, for a handler that has the name in hand."""
 
-#: How much of a ``SKILL.md`` a listing reads. The metadata is at the top, and the body is read by
-#: ``skill_read`` when somebody actually wants it.
 _HEAD_BYTES = 64 * 1024
+"""How much of a ``SKILL.md`` a listing reads. The metadata is at the top, and the body is read by
+``skill_read`` when somebody actually wants it.
+"""
 
-#: How much of a description a listing shows — one line.
 _DESCRIPTION_CHARS = 200
+"""How much of a description a listing shows — one line."""
 
 _FRONTMATTER_NAME = "name"
 _FRONTMATTER_DESCRIPTION = "description"

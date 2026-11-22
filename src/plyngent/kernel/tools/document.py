@@ -44,15 +44,16 @@ if TYPE_CHECKING:
     from plyngent.kernel.env import Env
     from plyngent.kernel.reads import Reads
 
-#: How wide a line number is written: ``    12|text``. The width is fixed so that a file read twice
-#: lines up, and so that the number sits in a column of its own at the head of the line.
 _LINENO_WIDTH = 6
+"""How wide a line number is written: ``    12|text``. The width is fixed so that a file read twice
+lines up, and so that the number sits in a column of its own at the head of the line.
+"""
 
-#: How many unread line numbers a refusal quotes before it says how many there are in all.
 _UNREAD_PREVIEW = 8
+"""How many unread line numbers a refusal quotes before it says how many there are in all."""
 
-#: How much of a matching line a search shows: enough to recognise it,.
 _LINE_PREVIEW = 200
+"""How much of a matching line a search shows: enough to recognise it,."""
 
 
 class ReadArgs(ToolArgs, kw_only=True):

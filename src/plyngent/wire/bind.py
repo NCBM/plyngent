@@ -29,9 +29,10 @@ class Bind(Struct, frozen=True, kw_only=True):
     """
 
     protocol_version: int = PROTOCOL_VERSION
-    #: The tree this connection means when a command or a read names none, spelled the way the greeting
-    #: spelled it; empty is *no default* — a client that names a tree on every command may say that, and a
-    #: kernel that serves one tree answers such a connection with that one.
-    #: It is a choice: a kernel is where a tree is resolved, so a name this kernel does not
-    #: serve is answered by the command that named it.
     workspace: str = ""
+    """The tree this connection means when a command or a read names none, spelled the way the greeting
+    spelled it; empty is *no default* — a client that names a tree on every command may say that, and a
+    kernel that serves one tree answers such a connection with that one.
+    It is a choice: a kernel is where a tree is resolved, so a name this kernel does not
+    serve is answered by the command that named it.
+    """

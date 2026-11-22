@@ -23,13 +23,13 @@ if TYPE_CHECKING:
 
     from plyngent.kernel.lm.route import Route
 
-#: What this build can do on somebody else's network, by the name a file writes down.
 WEB_PROVIDERS = Providers(
     (
         Provider(name=deepseek.NAME, dialects=deepseek.DIALECTS, engine=deepseek.engine),
         Provider(name=bing.NAME, dialects=(), engine=bing.engine, routed=False),
     )
 )
+"""What this build can do on somebody else's network, by the name a file writes down."""
 
 
 def accounts_of(name: str, routes: Sequence[Route]) -> tuple[str, ...]:

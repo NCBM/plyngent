@@ -57,8 +57,8 @@ class Call(Struct, frozen=True, kw_only=True):
 
     id: str = ""
     tool: str = ""
-    #: The arguments as the model spelled them: JSON text.
     arguments: str = ""
+    """The arguments as the model spelled them: JSON text."""
 
 
 class Message(Struct, frozen=True, kw_only=True, tag_field="role"):
@@ -165,13 +165,14 @@ class Note(Message, tag="note", frozen=True, kw_only=True):
     text: str = ""
 
 
-#: What a history is made of, as one type a tuple can be — for a reader that switches on the kind.
 type AnyMessage = User | Assistant | Result | Note
+"""What a history is made of, as one type a tuple can be — for a reader that switches on the kind."""
 
-#: The tags a model reads, which is what a projection keeps. A stored entry carrying anything else is
-#: bookkeeping — a prune, a state change — and the projector skips it unread, so the vocabulary a log may
-#: hold is wider than the one a model is sent.
 MODEL_TAGS: frozenset[str] = frozenset({"user", "assistant", "tool-result"})
+"""The tags a model reads, which is what a projection keeps. A stored entry carrying anything else is
+bookkeeping — a prune, a state change — and the projector skips it unread, so the vocabulary a log may
+hold is wider than the one a model is sent.
+"""
 
 
 class ToolDecl(Struct, frozen=True, kw_only=True):
@@ -205,17 +206,20 @@ class Request(Struct, frozen=True, kw_only=True):
     system: str = ""
     messages: tuple[AnyMessage, ...] = ()
     tools: tuple[ToolDecl, ...] = ()
-    #: Which route answers: the name a session's setting resolves to, never a provider's own name.
-    #: A model reads it to know where to send the request, and everything else — the tool block that
-    #: was built, the caps that gated a picture — is already decided by the time it is here.
     route: str = ""
-    #: Which model, as an id of that route's table. Empty is "this conversation never picked one", which
-    #: the route answers with its own fallback until a model is always chosen.
+    """Which route answers: the name a session's setting resolves to, never a provider's own name.
+    A model reads it to know where to send the request, and everything else — the tool block that
+    was built, the caps that gated a picture — is already decided by the time it is here.
+    """
     model: str = ""
-    #: The short stable key a provider's prefix cache is keyed on: the session, and the two
-    #: counters that say when its prompt moved. Built where the prompt is assembled,
-    #: because the numbers are facts about a session and a second place computing them could disagree.
+    """Which model, as an id of that route's table. Empty is "this conversation never picked one", which
+    the route answers with its own fallback until a model is always chosen.
+    """
     cache_key: str = ""
+    """The short stable key a provider's prefix cache is keyed on: the session, and the two
+    counters that say when its prompt moved. Built where the prompt is assembled,
+    because the numbers are facts about a session and a second place computing them could disagree.
+    """
 
 
 class Usage(Struct, frozen=True, kw_only=True):

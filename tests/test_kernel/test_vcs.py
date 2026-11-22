@@ -70,11 +70,11 @@ class _Ctx:
         return AskSite(session="s1", turn=1, scope="/".join(("1", "r0", *segments)))
 
 
-#: Everything a call may reach: these tests are about what a tool does.
 _EVERYTHING = Res.PATHS | Res.EXEC | Res.PTY | Res.NET | Res.HUMAN | Res.HISTORY | Res.DOCUMENT | Res.CLIENT | Res.TOOLS
+"""Everything a call may reach: these tests are about what a tool does."""
 
-#: The tool set a call may look at here: nothing, because none of these tests asks.
 _VIEW = ToolCatalog().view(())
+"""The tool set a call may look at here: nothing, because none of these tests asks."""
 
 
 def _env(root: Path) -> Env:

@@ -25,9 +25,10 @@ if TYPE_CHECKING:
 
     type Scripted = Callable[..., Awaitable[Story]]
 
-#: The line a written summary earns on the screen: the entry it went to, and how much text stands in
-#: for what it replaced. The id is the journal's to allocate, so it is matched.
 WRITTEN = re.compile(r"summary e\d+ written \((\d+) chars\)")
+"""The line a written summary earns on the screen: the entry it went to, and how much text stands in
+for what it replaced. The id is the journal's to allocate, so it is matched.
+"""
 
 
 async def test_compacting_writes_one_entry_and_no_turn(story_with: Scripted) -> None:

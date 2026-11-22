@@ -81,9 +81,10 @@ if TYPE_CHECKING:
     from plyngent.wire.flow import Ack
     from plyngent.wire.link import KernelSide
 
-#: How many messages may sit on the outgoing lane before it is folded, and how many items one folded
-#: message may carry. Both are transport budgets: neither is visible in the contract.
 DEFAULT_BACKLOG = 64
+"""How many messages may sit on the outgoing lane before it is folded, and how many items one folded
+message may carry. Both are transport budgets: neither is visible in the contract.
+"""
 DEFAULT_BATCH_ITEMS = 8
 
 
@@ -315,8 +316,8 @@ class Link:
     """
 
     manifest: KernelManifest
-    #: The tree a value with no workspace means: what the client declared, and settable while it lives.
     bound: str
+    """The tree a value with no workspace means: what the client declared, and settable while it lives."""
     _channel: Channel
     _ledger: Ledger
     _ledgers: Mapping[str, Ledger]

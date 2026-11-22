@@ -43,29 +43,34 @@ if TYPE_CHECKING:
 
     from plyngent.wire.event import AnyEvent
 
-#: Whether this platform has the address this transport is made of. A build without one has one
-#: transport, and no transport that fails when it is used.
 AVAILABLE = hasattr(socket, "AF_UNIX")
+"""Whether this platform has the address this transport is made of. A build without one has one
+transport, and no transport that fails when it is used.
+"""
 
-#: How many values may wait to be written on one lane before this connection is dropped. It is a
-#: transport budget: the kernel keeps saying what happened, and a client that
-#: is that far behind is one this socket cannot serve.
 MAX_BACKLOG = 1024
+"""How many values may wait to be written on one lane before this connection is dropped. It is a
+transport budget: the kernel keeps saying what happened, and a client that
+is that far behind is one this socket cannot serve.
+"""
 
-#: How much one read takes off the stream. A read is a syscall, so it is worth asking for more than a
-#: frame: what arrives together is framed apart again by :class:`~plyngent.wire.frame.Framer`.
 CHUNK = 64 * 1024
+"""How much one read takes off the stream. A read is a syscall, so it is worth asking for more than a
+frame: what arrives together is framed apart again by :class:`~plyngent.wire.frame.Framer`.
+"""
 
-#: How many connections a listening socket lets a client leave waiting for it. It is the kernel's own
-#: backlog: what arrives is accepted when somebody asks for it.
 CONNECTIONS_WAITING = 16
+"""How many connections a listening socket lets a client leave waiting for it. It is the kernel's own
+backlog: what arrives is accepted when somebody asks for it.
+"""
 
-#: A socket's own timeout when the loop owns its reads and writes: zero is "never wait here", which is
-#: the only setting an event loop can work with.
 NON_BLOCKING = 0
+"""A socket's own timeout when the loop owns its reads and writes: zero is "never wait here", which is
+the only setting an event loop can work with.
+"""
 
-#: The numbers a socket's name gets when nobody named it, one per call in this process.
 _serial = itertools.count(1)
+"""The numbers a socket's name gets when nobody named it, one per call in this process."""
 
 
 class EndpointTakenError(OSError):

@@ -81,12 +81,13 @@ if TYPE_CHECKING:
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
-#: The path that asks for a journal which lasts only as long as the process: a conversation nobody meant
-#: to keep. Every other path is a file this program opens and migrates.
 MEMORY_JOURNAL = ":memory:"
+"""The path that asks for a journal which lasts only as long as the process: a conversation nobody meant
+to keep. Every other path is a file this program opens and migrates.
+"""
 
-#: How one statement is given its values: in order, or by the names its SQL spells out.
 type _Params = Sequence[object] | Mapping[str, object]
+"""How one statement is given its values: in order, or by the names its SQL spells out."""
 
 
 def journal_path(root: Path | str) -> Path:
@@ -103,8 +104,8 @@ def journal_path(root: Path | str) -> Path:
     return user_data_path("plyngent") / "workspaces" / f"{_slug(resolved.name)}-{digest}" / "journal.db"
 
 
-#: What a directory name may keep of the workspace's own: lowercase words, one dash between them.
 _NOT_A_SLUG = re.compile(r"[^a-z0-9]+")
+"""What a directory name may keep of the workspace's own: lowercase words, one dash between them."""
 
 
 def _slug(name: str) -> str:
@@ -113,12 +114,6 @@ def _slug(name: str) -> str:
     return slug or "workspace"
 
 
-#: Schema version 1: one row per entry, one counter per session for turn ids.
-#: ``id`` is the row number and the only thing an entry id is made of (``'e' || id``); ``parent`` is a
-#: row of this same table, because a parent is a row and nothing needs to read
-#: one out of the other. Every object is created only if it is absent, which is what makes a step that
-#: was interrupted halfway re-runnable: a script that created half its indexes is a script that can run
-#: again.
 _SCHEMA_1 = """
 CREATE TABLE IF NOT EXISTS entry (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -136,11 +131,14 @@ CREATE TABLE IF NOT EXISTS turn_no (
     next INTEGER NOT NULL
 );
 """
+"""Schema version 1: one row per entry, one counter per session for turn ids.
+``id`` is the row number and the only thing an entry id is made of (``'e' || id``); ``parent`` is a
+row of this same table, because a parent is a row and nothing needs to read
+one out of the other. Every object is created only if it is absent, which is what makes a step that
+was interrupted halfway re-runnable: a script that created half its indexes is a script that can run
+again.
+"""
 
-#: Schema version 2: one table for a session's snapshots, beside the log they are derived from.
-#: A snapshot is not an entry and is not in the chain: nothing continues from it, it moves no id and no
-#: cursor, and dropping the whole table changes no answer. The primary key is ``(session, seq)``
-#: because a fold that reached a row is one fold — a second snapshot of the same row replaces it.
 _SCHEMA_2 = """
 CREATE TABLE IF NOT EXISTS checkpoint (
     session TEXT NOT NULL,
@@ -150,61 +148,74 @@ CREATE TABLE IF NOT EXISTS checkpoint (
     PRIMARY KEY (session, seq)
 );
 """
+"""Schema version 2: one table for a session's snapshots, beside the log they are derived from.
+A snapshot is not an entry and is not in the chain: nothing continues from it, it moves no id and no
+cursor, and dropping the whole table changes no answer. The primary key is ``(session, seq)``
+because a fold that reached a row is one fold — a second snapshot of the same row replaces it.
+"""
 
-#: The schema versions, in order. Step *n* is the answer to "how does the log look at version *n*", and
-#: the list is append-only: a change to a released step is a new step.
 MIGRATIONS: tuple[str, ...] = (_SCHEMA_1, _SCHEMA_2)
+"""The schema versions, in order. Step *n* is the answer to "how does the log look at version *n*", and
+the list is append-only: a change to a released step is a new step.
+"""
 
-#: Which snapshot shape this build writes. It is stored in every checkpoint row, so raising it makes
-#: every stored snapshot unreachable at once — the same invalidation story as :data:`PROJECTOR`, and the
-#: reason a snapshot is safe to keep in a file a later build opens.
 CHECKPOINTS = 1
+"""Which snapshot shape this build writes. It is stored in every checkpoint row, so raising it makes
+every stored snapshot unreachable at once — the same invalidation story as :data:`PROJECTOR`, and the
+reason a snapshot is safe to keep in a file a later build opens.
+"""
 
-#: How many snapshots of one session are kept. Nothing reads more than the newest; the rest are there
-#: for a person comparing what a fold reached, and one is the number a bug would be found with.
 KEEP_CHECKPOINTS = 3
+"""How many snapshots of one session are kept. Nothing reads more than the newest; the rest are there
+for a person comparing what a fold reached, and one is the number a bug would be found with.
+"""
 
-#: Which fold this build writes into a snapshot: the settings, the forest, and the row it reached.
-#: It is recorded inside every snapshot, so raising it makes the stored ones unreadable at once — the
-#: same invalidation story as :data:`CHECKPOINTS`, and the reason a snapshot is safe to keep in a file a
-#: later build opens.
+DEFAULT_CHECKPOINT_ROWS = 64
+"""How many rows one conversation may gather before its fold is kept, when the program was not told.
+A number rather than "every row", because the write is not free and the fold it saves is a walk that
+has to happen anyway; ``[journal] checkpoint_rows`` is where a program says otherwise.
+"""
+
 PROJECTOR = 1
+"""Which fold this build writes into a snapshot: the settings, the forest, and the row it reached.
+It is recorded inside every snapshot, so raising it makes the stored ones unreadable at once — the
+same invalidation story as :data:`CHECKPOINTS`, and the reason a snapshot is safe to keep in a file a
+later build opens.
+"""
+
 _COLUMNS = "SELECT id, seq, turn, parent, tag, payload FROM entry"
 
-#: The tags a conversation continues from: what a model reads, plus the records that sit *in* a chain
-#: without being messages — the summary that stands in for what a model read before, the prune that says
-#: what of it is not shown, and the effect that says what one call left behind. One set, two uses — the
-#: placeholder list for the one query that names them (:meth:`head`) and the filter a projection applies
-#: — so what a turn may continue and what a model is shown cannot drift.
-#: A notice is a message of its own (``note``) but its row is filed under ``notice``, which is why it is
-#: named here: the tags there are the ones a row *is*, and this
-#: one is a record that a projection turns into a message.
-#: A prune belongs here: nothing reads a prune *as a message*, and it must
-#: still be the place a turn grows from — a prune that did not become the head would hide nothing from
-#: the next turn, which is the same bug a summary that did not become the head has. An effect is
-#: the same shape for a different reason: it is written below the result it belongs to, so a turn that
-#: stopped right after it would otherwise grow from the result *above* it and leave the effect on a
-#: branch of its own. Projecting from one is unchanged — an effect is not a message
-#: (:func:`~plyngent.kernel.trail.as_message`) — so continuing from it says the same thing.
 _CONVERSATION_TAGS: frozenset[str] = frozenset(MODEL_TAGS) | {
     SUMMARY_TAG,
     NOTICE_TAG,
     WITHHELD_TAG,
     EFFECT_TAG,
 }
+"""The tags a conversation continues from: what a model reads, plus the records that sit *in* a chain
+without being messages — the summary that stands in for what a model read before, the prune that says
+what of it is not shown, and the effect that says what one call left behind. One set, two uses — the
+placeholder list for the one query that names them (:meth:`head`) and the filter a projection applies
+— so what a turn may continue and what a model is shown cannot drift.
+A notice is a message of its own (``note``) but its row is filed under ``notice``, which is why it is
+named here: the tags there are the ones a row *is*, and this
+one is a record that a projection turns into a message.
+A prune belongs here: nothing reads a prune *as a message*, and it must
+still be the place a turn grows from — a prune that did not become the head would hide nothing from
+the next turn, which is the same bug a summary that did not become the head has. An effect is
+the same shape for a different reason: it is written below the result it belongs to, so a turn that
+stopped right after it would otherwise grow from the result *above* it and leave the effect on a
+branch of its own. Projecting from one is unchanged — an effect is not a message
+(:func:`~plyngent.kernel.trail.as_message`) — so continuing from it says the same thing.
+"""
 _CONVERSATION = tuple(sorted(_CONVERSATION_TAGS))
 _CONVERSATION_IN = ", ".join("?" for _ in _CONVERSATION)
 
-#: The tags a projection reads without handing over: the row that says which kind of turn a stretch
-#: belongs to, and the row that says a person kept it. Neither is a message, and neither is a
-#: conversation tag — a turn does not grow from them, so they are read here.
 _KEEPING_TAGS: frozenset[str] = frozenset({TURN_ENDED_TAG, PROMOTED_TAG})
+"""The tags a projection reads without handing over: the row that says which kind of turn a stretch
+belongs to, and the row that says a person kept it. Neither is a message, and neither is a
+conversation tag — a turn does not grow from them, so they are read here.
+"""
 
-#: One append: the number, the parent check and the row, as one statement.
-#: The number comes from this session's own log, and the parent check is the ``WHERE``: a parent that
-#: does not exist inserts nothing, and an insert that wrote nothing is the refusal. Doing it this way
-#: means the whole append is one transaction SQLite takes the write lock for, so two writers cannot read
-#: the same number and one of them lose.
 _APPEND = """
 INSERT INTO entry (session, seq, turn, parent, tag, payload)
 SELECT :session,
@@ -214,13 +225,13 @@ SELECT :session,
     OR EXISTS (SELECT 1 FROM entry WHERE session = :session AND id = :parent)
 RETURNING id, seq
 """
+"""One append: the number, the parent check and the row, as one statement.
+The number comes from this session's own log, and the parent check is the ``WHERE``: a parent that
+does not exist inserts nothing, and an insert that wrote nothing is the refusal. Doing it this way
+means the whole append is one transaction SQLite takes the write lock for, so two writers cannot read
+the same number and one of them lose.
+"""
 
-#: One entry's chain, from the entry named down to its root.
-#: ``depth`` counts the hops from the entry asked about, so ``ORDER BY depth DESC`` puts the root first —
-#: the order a projection is read in. The recursion walks ``parent``, a row of the same table, so a chain
-#: is a join, with no look-up per entry. A cycle is impossible by construction: a parent must
-#: already exist when the row that names it is appended, so every parent has a smaller row number and the
-#: walk strictly descends.
 _CHAIN = """
 WITH RECURSIVE chain(id, parent, tag, payload, turn, depth) AS (
     SELECT id, parent, tag, payload, turn, 0 FROM entry WHERE session = ? AND id = ?
@@ -230,16 +241,24 @@ WITH RECURSIVE chain(id, parent, tag, payload, turn, depth) AS (
 )
 SELECT id, tag, payload, turn FROM chain ORDER BY depth DESC
 """
+"""One entry's chain, from the entry named down to its root.
+``depth`` counts the hops from the entry asked about, so ``ORDER BY depth DESC`` puts the root first —
+the order a projection is read in. The recursion walks ``parent``, a row of the same table, so a chain
+is a join, with no look-up per entry. A cycle is impossible by construction: a parent must
+already exist when the row that names it is appended, so every parent has a smaller row number and the
+walk strictly descends.
+"""
 
-#: One snapshot, written in place of one that reached the same row.
 _PUT_CHECKPOINT = "INSERT OR REPLACE INTO checkpoint (session, seq, version, payload) VALUES (?, ?, ?, ?)"
+"""One snapshot, written in place of one that reached the same row."""
 
-#: What one session keeps of them: the newest few by the row they reached, and the older ones dropped.
-#: A snapshot is derived, so dropping one loses a shortcut.
 _TRIM_CHECKPOINTS = f"""
 DELETE FROM checkpoint
  WHERE session = ?
    AND seq NOT IN (SELECT seq FROM checkpoint WHERE session = ? ORDER BY seq DESC LIMIT {KEEP_CHECKPOINTS})
+"""
+"""What one session keeps of them: the newest few by the row they reached, and the older ones dropped.
+A snapshot is derived, so dropping one loses a shortcut.
 """
 
 
@@ -260,11 +279,18 @@ class SqliteTrail(Trail):
     _path: Path
     _db: aiosqlite.Connection | None
     _lock: asyncio.Lock
+    _checkpoint_rows: int
+    _since: dict[str, int]
 
-    def __init__(self, path: Path | str) -> None:
+    def __init__(self, path: Path | str, *, checkpoint_rows: int | None = None) -> None:
         self._path = Path(path)
         self._db = None
         self._lock = asyncio.Lock()
+        # How many rows one conversation may gather before its fold is kept, and how many each has
+        # gathered since the last one. The count is this process's — a reopened conversation folds once
+        # when it is opened and then counts from there.
+        self._checkpoint_rows = DEFAULT_CHECKPOINT_ROWS if checkpoint_rows is None else checkpoint_rows
+        self._since = {}
 
     # -- the file ------------------------------------------------------------------
 
@@ -295,9 +321,21 @@ class SqliteTrail(Trail):
 
     @override
     async def close(self) -> None:
-        """Give the file back; a journal already closed answers this by doing nothing."""
-        db, self._db = self._db, None
-        if db is not None:
+        """Keep the fold of every conversation this process wrote to, then give the file back.
+
+        Closing is the last boundary where the log is still open, so it is where a conversation that
+        nobody finished is folded: the rows since its last snapshot are the ones this process appended,
+        which is the cheapest fold there is. A journal already closed answers this by doing
+        nothing, and a fold that fails still closes the file.
+        """
+        db = self._db
+        if db is None:
+            return
+        try:
+            for session in sorted(self._since):
+                _ = await self._snapshot(session)
+        finally:
+            self._db = None
             await db.close()
 
     @property
@@ -366,6 +404,10 @@ class SqliteTrail(Trail):
             # parent this session does not have.
             assert begin_after is not None
             raise ValueError(_no_such_entry(begin_after, session))
+        self._since[session] = self._since.get(session, 0) + 1
+        if self._since[session] >= self._checkpoint_rows or isinstance(payload, Withheld):
+            _ = await self._snapshot(session)
+            self._since[session] = 0
         return Entry(
             id=f"e{row[0]}",
             session=session,
@@ -457,8 +499,14 @@ class SqliteTrail(Trail):
         reader has to know that a key was written twice. What a setting *means* is the writer's
         business: this answers text, and a caller that wants a value parses it.
         """
-        snapshot = await self.latest(session)
-        rows = await self._read_all(
+        async with self._lock:
+            return await self._folded_state(self._connection(), session)
+
+    async def _folded_state(self, db: aiosqlite.Connection, session: str) -> dict[str, str]:
+        """The settings fold, on a connection the caller already holds."""
+        snapshot = await self._latest(db, session)
+        rows = await self._all(
+            db,
             "SELECT payload FROM entry WHERE session = ? AND tag = ? AND seq > ? ORDER BY seq",
             (session, STATE_CHANGE_TAG, 0 if snapshot is None else snapshot.seq),
         )
@@ -476,10 +524,16 @@ class SqliteTrail(Trail):
         is a head, and the entry it continues stops being one — so the fold is a walk over the new rows
         and never a walk over the whole session.
         """
-        snapshot = await self.latest(session)
+        async with self._lock:
+            return await self._folded_shape(self._connection(), session)
+
+    async def _folded_shape(self, db: aiosqlite.Connection, session: str) -> Shape:
+        """The forest fold, on a connection the caller already holds."""
+        snapshot = await self._latest(db, session)
         heads: list[str] = [] if snapshot is None else list(snapshot.heads)
         roots: list[str] = [] if snapshot is None else list(snapshot.roots)
-        rows = await self._read_all(
+        rows = await self._all(
+            db,
             "SELECT id, parent FROM entry WHERE session = ? AND seq > ? ORDER BY seq",
             (session, 0 if snapshot is None else snapshot.seq),
         )
@@ -549,7 +603,13 @@ class SqliteTrail(Trail):
         "there is no snapshot here" — the fold then starts from the root, which is slower and the same
         answer.
         """
-        row = await self._read(
+        async with self._lock:
+            return await self._latest(self._connection(), session)
+
+    async def _latest(self, db: aiosqlite.Connection, session: str) -> Snapshot | None:
+        """The newest readable snapshot, on a connection the caller already holds."""
+        row = await self._one(
+            db,
             "SELECT payload FROM checkpoint WHERE session = ? AND version = ? ORDER BY seq DESC LIMIT 1",
             (session, CHECKPOINTS),
         )
@@ -564,11 +624,38 @@ class SqliteTrail(Trail):
     @override
     async def put(self, session: str, snapshot: Snapshot) -> None:
         """Keep this snapshot, and let the oldest ones of this session go beyond the handful kept."""
-        _ = await self._execute(
-            _PUT_CHECKPOINT,
-            (session, snapshot.seq, CHECKPOINTS, msgspec.json.encode(snapshot).decode()),
+        async with self._lock:
+            await self._keep(self._connection(), session, snapshot)
+
+    async def _keep(self, db: aiosqlite.Connection, session: str, snapshot: Snapshot) -> None:
+        """Write one snapshot and trim the row, on a connection the caller already holds."""
+        await self._run(
+            db, _PUT_CHECKPOINT, (session, snapshot.seq, CHECKPOINTS, msgspec.json.encode(snapshot).decode())
         )
-        _ = await self._execute(_TRIM_CHECKPOINTS, (session, session))
+        await self._run(db, _TRIM_CHECKPOINTS, (session, session))
+
+    async def _snapshot(self, session: str) -> Snapshot:
+        """Fold this conversation and keep the fold, with no append able to interleave.
+
+        The whole thing is one turn of the lock, because that is what makes the recorded row the row the
+        fold reached: a row appended between the fold and the write would be in the fold and before the
+        ``seq``, and the next fold would apply it twice — which settings survive and a forest does not.
+        """
+        async with self._lock:
+            db = self._connection()
+            settings = await self._folded_state(db, session)
+            shape = await self._folded_shape(db, session)
+            top = await self._one(db, "SELECT MAX(seq) FROM entry WHERE session = ?", (session,))
+            snapshot = Snapshot(
+                seq=0 if top is None or top[0] is None else int(top[0]),
+                projector=PROJECTOR,
+                settings=settings,
+                heads=shape.heads,
+                roots=shape.roots,
+            )
+            if snapshot.seq:
+                await self._keep(db, session, snapshot)
+            return snapshot
 
     # -- the connection ------------------------------------------------------------
 
@@ -590,6 +677,11 @@ class SqliteTrail(Trail):
         """One row of a query on a connection the caller already holds, or ``None``."""
         rows = await self._all(db, sql, params)
         return rows[0] if rows else None
+
+    @staticmethod
+    async def _run(db: aiosqlite.Connection, sql: str, params: _Params) -> None:
+        """Run one statement whose rows nobody wants, on a connection the caller already holds."""
+        _ = await db.execute(sql, params)
 
     async def _read(self, sql: str, params: _Params) -> tuple[Any, ...] | None:
         """One row of a query, under the lock that keeps this connection's statements in order."""
@@ -723,11 +815,6 @@ def _encode(payload: AnyRecord) -> str:
     return msgspec.json.encode(payload).decode()
 
 
-#: The type each tag is read back as: one row per kind of record, which is what a new kind of row adds.
-#: A table, because the tag is already a column: ``msgspec`` refuses a union whose members disagree
-#: about the name of their tag field, and these do — a message is tagged ``role`` while
-#: every other kind is tagged ``type`` — so reading one row is a lookup and no JSON guessing. A tag
-#: nothing here knows is read as a message, which is the only other thing a row could be.
 _RECORDS: Mapping[str, type[AnyRecord]] = {
     STATE_CHANGE_TAG: StateChange,
     SUMMARY_TAG: Summary,
@@ -741,6 +828,12 @@ _RECORDS: Mapping[str, type[AnyRecord]] = {
     PROMOTED_TAG: Promoted,
     DELETED_TAG: Deleted,
 }
+"""The type each tag is read back as: one row per kind of record, which is what a new kind of row adds.
+A table, because the tag is already a column: ``msgspec`` refuses a union whose members disagree
+about the name of their tag field, and these do — a message is tagged ``role`` while
+every other kind is tagged ``type`` — so reading one row is a lookup and no JSON guessing. A tag
+nothing here knows is read as a message, which is the only other thing a row could be.
+"""
 
 
 def _decode(tag: str, payload: str) -> AnyRecord:

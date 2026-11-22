@@ -46,14 +46,16 @@ if TYPE_CHECKING:
     from plyngent.wire.command import OfferedTool
     from plyngent.wire.link import KernelSide
 
-#: The group a client's own tools travel in, named ``client:<id>`` — an offer belongs to one
-#: connection, so what it offers is one group that arrives and leaves with it.
 CLIENT = "client"
+"""The group a client's own tools travel in, named ``client:<id>`` — an offer belongs to one
+connection, so what it offers is one group that arrives and leaves with it.
+"""
 
-#: The name the kernel answers a person through. It has a shape, because the set is about *whose* the
-#: name is — a client offers this one by name and never by schema — and what a question looks like is the
-#: kernel's answer, so that a block of questions reads the same whichever frontend puts it.
 ASKING_NAMES: frozenset[str] = frozenset({"ask_user"})
+"""The name the kernel answers a person through. It has a shape, because the set is about *whose* the
+name is — a client offers this one by name and never by schema — and what a question looks like is the
+kernel's answer, so that a block of questions reads the same whichever frontend puts it.
+"""
 
 
 class AskUser(ToolArgs, kw_only=True):
@@ -81,11 +83,11 @@ class AskUser(ToolArgs, kw_only=True):
     questions: Annotated[list[Confirmation | Selection | FreeText], msgspec.Meta(min_length=1, max_length=16)]
 
 
-#: The asking name and the shape the kernel puts to a person through it.
 SHAPES: dict[str, type[ToolArgs]] = {"ask_user": AskUser}
+"""The asking name and the shape the kernel puts to a person through it."""
 
-#: How much of a call's arguments one declaration carries: a journal line.
 DECLARED_ARGUMENT_CHARS = 60
+"""How much of a call's arguments one declaration carries: a journal line."""
 
 
 class Client(Protocol):
@@ -114,9 +116,10 @@ class ClientOffers:
     id: str
     tools: tuple[ToolSpec, ...]
     resident: frozenset[str]
-    #: The connection the tools run over. A live object, like the human channel's attached client, for
-    #: the same reason: this value *is* this connection's share of the host.
     link: KernelSide
+    """The connection the tools run over. A live object, like the human channel's attached client, for
+    the same reason: this value *is* this connection's share of the host.
+    """
 
     @property
     def group(self) -> str:
@@ -147,8 +150,8 @@ class Gone:
         return ToolResult.of(Failure.CLIENT, f"no client is attached, so {tool} cannot run")
 
 
-#: The one value to hand a handler when no client is attached.
 NO_CLIENT: Client = Gone()
+"""The one value to hand a handler when no client is attached."""
 
 
 class Offers(Component):

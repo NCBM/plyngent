@@ -35,12 +35,12 @@ if TYPE_CHECKING:
 
     from plyngent.kernel.env import Env
 
-#: How many bytes a size is written in, at the two steps the summary reads in: ``1.2 KB``, ``3.4 MB``.
 _KILO = 1000
+"""How many bytes a size is written in, at the two steps the summary reads in: ``1.2 KB``, ``3.4 MB``."""
 _MEGA = 1_000_000
 
-#: How many hits a search shows by default: enough to choose from,.
 DEFAULT_MAX_HITS = 8
+"""How many hits a search shows by default: enough to choose from,."""
 
 
 class ClientFetchArgs(ToolArgs, kw_only=True):
@@ -437,14 +437,14 @@ WEB_FETCH = ToolSpec(
     mutates=Mutation.NONE,
 )
 
-#: The net tools a kernel with no engine installed serves.
 SPECS: tuple[ToolSpec, ...] = (CLIENT_FETCH,)
+"""The net tools a kernel with no engine installed serves."""
 
-#: The net tools an engine enables; which of them a kernel has is :func:`net_specs`'s answer.
 CONDITIONAL: tuple[ToolSpec, ...] = (WEB_SEARCH, WEB_FETCH)
+"""The net tools an engine enables; which of them a kernel has is :func:`net_specs`'s answer."""
 
-#: Every tool in this module, installed or not: what a structural check walks and a table may hold.
 ALL: tuple[ToolSpec, ...] = (*SPECS, *CONDITIONAL)
+"""Every tool in this module, installed or not: what a structural check walks and a table may hold."""
 
 
 def net_specs(engines: web.Engines | None) -> tuple[ToolSpec, ...]:

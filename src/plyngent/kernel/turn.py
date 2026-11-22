@@ -88,22 +88,25 @@ if TYPE_CHECKING:
     from plyngent.kernel.trail import AnyRecord, Entry
     from plyngent.wire.event import AnyEvent
 
-#: Why a turn that ended without being cancelled did not run to its own end.
 FAILED = "the turn failed"
+"""Why a turn that ended without being cancelled did not run to its own end."""
 
-#: The reason written on a checkpoint the budget asked for, so a reader of the log can tell it from a
-#: person's prune without decoding who asked (:data:`plyngent.kernel.trail.BY_BUDGET` says that).
 OUTGREW = "the conversation outgrew what this route can hold"
+"""The reason written on a checkpoint the budget asked for, so a reader of the log can tell it from a
+person's prune without decoding who asked (:data:`plyngent.kernel.trail.BY_BUDGET` says that).
+"""
 
-#: How many times a turn may ask the model before it stops, unless `[turn] rounds` says otherwise.
-#: Zero is "this program never said", the reading ``Caps.context_window`` gets: a turn ends when the
-#: model has nothing more to ask for, and nothing here counts them.
 DEFAULT_ROUNDS = 0
+"""How many times a turn may ask the model before it stops, unless `[turn] rounds` says otherwise.
+Zero is "this program never said", the reading ``Caps.context_window`` gets: a turn ends when the
+model has nothing more to ask for, and nothing here counts them.
+"""
 
-#: The two of the three answers to the round wall's question that are not another window: a person
-#: saying "this turn, no more counting" and a person saying "not any more". The words are the question's
-#: own options, so the screen and the answer cannot disagree about them.
 NO_MORE_ROUNDS = "no more limit for this turn"
+"""The two of the three answers to the round wall's question that are not another window: a person
+saying "this turn, no more counting" and a person saying "not any more". The words are the question's
+own options, so the screen and the answer cannot disagree about them.
+"""
 STOP_ROUNDS = "stop here"
 
 
@@ -196,13 +199,14 @@ class TurnRunner:
     _catalog: ToolCatalog
     _executor: ToolExecutor
     _calls: int
-    #: How many rounds this turn has run, and how many it may before the wall — ``None`` for a turn with
-    #: no wall at all. Both are this runner's alone: a window is a fact about one turn, so it is not a
-    #: setting, and a goal turn started afterwards begins with a fresh one.
     _ran: int
+    """How many rounds this turn has run, and how many it may before the wall — ``None`` for a turn with
+    no wall at all. Both are this runner's alone: a window is a fact about one turn, so it is not a
+    setting, and a goal turn started afterwards begins with a fresh one.
+    """
     _allowed: int | None
-    #: Whether this round's thinking has already been said in pieces, so dispatch does not say it twice.
     _thought_said: bool
+    """Whether this round's thinking has already been said in pieces, so dispatch does not say it twice."""
 
     def __init__(self, ctx: TurnCtx, *, catalog: ToolCatalog, executor: ToolExecutor) -> None:
         self._ctx = ctx

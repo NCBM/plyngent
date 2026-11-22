@@ -61,31 +61,32 @@ if TYPE_CHECKING:
     from plyngent.kernel.lm.thinking import ThinkingSpec
     from plyngent.kernel.model import Request
 
-#: The word a route names the newer of the two rows by.
 CHAT = "chat-completions"
+"""The word a route names the newer of the two rows by."""
 
-#: The word a route names the older family by, where a notice's line says ``system``.
 CHAT_LEGACY = "chat-completions-legacy"
+"""The word a route names the older family by, where a notice's line says ``system``."""
 
-#: The word the last frame of a stream carries: the endpoint's own full stop, and no answer.
 DONE = "[DONE]"
+"""The word the last frame of a stream carries: the endpoint's own full stop, and no answer."""
 
-#: What a ``finish_reason`` means when it is not "it ended on its own".
-#: ``tool_calls`` is deliberately absent: asking for a tool is not being cut off, and an answer that
-#: asked for one is complete. ``content_filter`` is ``DENIED`` because the provider decided not to
-#: answer, which no retry lifts.
 _CUT: dict[str, Failure] = {"length": Failure.LIMIT, "content_filter": Failure.DENIED}
+"""What a ``finish_reason`` means when it is not "it ended on its own".
+``tool_calls`` is deliberately absent: asking for a tool is not being cut off, and an answer that
+asked for one is complete. ``content_filter`` is ``DENIED`` because the provider decided not to
+answer, which no retry lifts.
+"""
 
 
 class Chat(Codec):
     """``POST {base}/chat/completions``: messages, tools, and one choice per answer."""
 
-    #: Which of the two rows this instance is: the newer family by default, the older one on request.
     name: str = CHAT
+    """Which of the two rows this instance is: the newer family by default, the older one on request."""
     endpoint: str = "/chat/completions"
     sse: bool = True
-    #: The role this row puts a notice's line in, and the one thing the two rows differ by.
     notice: str = ""
+    """The role this row puts a notice's line in, and the one thing the two rows differ by."""
     spells: frozenset[type] = frozenset({Off, Effort, Template})
 
     def __init__(self, *, legacy: bool = False) -> None:

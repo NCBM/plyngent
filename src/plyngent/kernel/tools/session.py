@@ -103,9 +103,10 @@ class ClearArgs(ToolArgs, kw_only=True):
 # -- waiting for a person -------------------------------------------------------------------------
 
 
-#: The longest a ``wait`` may sleep. In the schema, so a call that asks for an hour is one the model can
-#: see is wrong before it makes it, and bounded because past this a wait is a turn that never finishes.
 MAX_WAIT_SECONDS = 600.0
+"""The longest a ``wait`` may sleep. In the schema, so a call that asks for an hour is one the model can
+see is wrong before it makes it, and bounded because past this a wait is a turn that never finishes.
+"""
 
 
 class WaitArgs(ToolArgs, kw_only=True):
@@ -361,9 +362,6 @@ TODO_CLEAR = ToolSpec(
     mutates=Mutation.SESSION,
 )
 
-#: The kernel's own waiting: a person's line with a deadline. ``TOOLS`` is declared beside ``HUMAN``
-#: because a wait has to know whether anybody is there at all — ``env.tools.asks`` is that answer, and a
-#: run with no terminal sleeps, and never asks a no-sink that answers at once.
 WAIT = ToolSpec(
     name="wait",
     group=Group.SESSION,
@@ -371,5 +369,9 @@ WAIT = ToolSpec(
     run=wait,
     uses=Res.HUMAN | Res.TOOLS,
 )
+"""The kernel's own waiting: a person's line with a deadline. ``TOOLS`` is declared beside ``HUMAN``
+because a wait has to know whether anybody is there at all — ``env.tools.asks`` is that answer, and a
+run with no terminal sleeps, and never asks a no-sink that answers at once.
+"""
 
 SPECS: tuple[ToolSpec, ...] = (TODO_LIST, TODO_PUSH, TODO_UPDATE, TODO_POP, TODO_CLEAR, WAIT)

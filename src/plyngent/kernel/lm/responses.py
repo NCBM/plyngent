@@ -37,13 +37,14 @@ if TYPE_CHECKING:
     from plyngent.kernel.lm.codec import Body
     from plyngent.kernel.model import AnyMessage, Request
 
-#: The word a route names this dialect by.
 RESPONSES = "responses"
+"""The word a route names this dialect by."""
 
-#: What an ``incomplete_details.reason`` means when the answer did not simply end.
-#: ``content_filter`` is ``DENIED`` for the same reason ``refusal`` is in ``messages``: the provider
-#: decided not to answer, and no retry lifts that.
 _CUT: dict[str, Failure] = {"max_output_tokens": Failure.LIMIT, "content_filter": Failure.DENIED}
+"""What an ``incomplete_details.reason`` means when the answer did not simply end.
+``content_filter`` is ``DENIED`` for the same reason ``refusal`` is in ``messages``: the provider
+decided not to answer, and no retry lifts that.
+"""
 
 
 class Responses(Codec):

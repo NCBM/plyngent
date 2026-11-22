@@ -37,25 +37,29 @@ if TYPE_CHECKING:
 
     type IpNetwork = ipaddress.IPv4Network | ipaddress.IPv6Network
 
-#: The schemes a request may name. A closed set, with no check to run, because ``file://`` is not a
-#: request this tool has an opinion about — it is not an HTTP request at all.
 ALLOWED_SCHEMES: tuple[str, ...] = ("http", "https")
+"""The schemes a request may name. A closed set, with no check to run, because ``file://`` is not a
+request this tool has an opinion about — it is not an HTTP request at all.
+"""
 
-#: The methods a call may name, **written in name order**.
-#: The literal is the schema the model is shown, and ``msgspec`` emits an enum in the order it was
-#: written — ``test_structure`` asserts every closed set is sorted, so the order here is load-bearing
-#: and the tuple is derived from it, never spelled a second time.
 type Method = Literal["DELETE", "GET", "HEAD", "POST", "PUT"]
+"""The methods a call may name, **written in name order**.
+The literal is the schema the model is shown, and ``msgspec`` emits an enum in the order it was
+written — ``test_structure`` asserts every closed set is sorted, so the order here is load-bearing
+and the tuple is derived from it, never spelled a second time.
+"""
 
 ALLOWED_METHODS: tuple[str, ...] = get_args(Method.__value__)
 
-#: The methods that change nothing on the other end: the only ones a request may carry no agreement for
-#: on the axes of verb and body.
 READ_ONLY: frozenset[str] = frozenset({"GET", "HEAD"})
+"""The methods that change nothing on the other end: the only ones a request may carry no agreement for
+on the axes of verb and body.
+"""
 
-#: How many characters of request body a call may carry. A body is the call's own words — it is not a
-#: download, and a megabyte of it is a call that meant to write a file.
 MAX_BODY_CHARS = 256_000
+"""How many characters of request body a call may carry. A body is the call's own words — it is not a
+download, and a megabyte of it is a call that meant to write a file.
+"""
 
 DEFAULT_USER_AGENT = "plyngent-client-fetch/1.0"
 DEFAULT_TIMEOUT_SECONDS = 30.0
@@ -63,9 +67,6 @@ DEFAULT_MAX_REDIRECTS = 5
 DEFAULT_MAX_BYTES = 1_000_000
 DEFAULT_PORTS: dict[str, int] = {"http": 80, "https": 443}
 
-#: Headers a call may not set: each one changes what the request *is* (who it is from, how the body is
-#: framed, whether it is proxied), whatever it asks for. ``User-Agent`` is deliberately absent —
-#: it is the one identity a call may state, and the tool has an argument for it.
 FORBIDDEN_HEADERS: frozenset[str] = frozenset(
     {
         "connection",
@@ -80,14 +81,19 @@ FORBIDDEN_HEADERS: frozenset[str] = frozenset(
         "upgrade",
     }
 )
+"""Headers a call may not set: each one changes what the request *is* (who it is from, how the body is
+framed, whether it is proxied), whatever it asks for. ``User-Agent`` is deliberately absent —
+it is the one identity a call may state, and the tool has an argument for it.
+"""
 
-#: The addresses this build never contacts, whatever a person would agree to: the cloud metadata
-#: endpoints, which answer about the machine itself and say nothing about the web. They are not "private"
-#: — a grant lifts that — so they are a class of their own.
 NEVER_ALLOWED: tuple[IpNetwork, ...] = (
     ipaddress.ip_network("169.254.169.254/32"),
     ipaddress.ip_network("fd00:ec2::254/128"),
 )
+"""The addresses this build never contacts, whatever a person would agree to: the cloud metadata
+endpoints, which answer about the machine itself and say nothing about the web. They are not "private"
+— a grant lifts that — so they are a class of their own.
+"""
 
 
 class HostClass(StrEnum):
@@ -116,19 +122,20 @@ class ReasonKind(StrEnum):
     PAYLOAD = "payload"
 
 
-#: One reason: its kind, and the sentence a person is shown beside the others.
 type Reason = tuple[ReasonKind, str]
+"""One reason: its kind, and the sentence a person is shown beside the others."""
 
-#: How heavy each kind of reason makes the question.
-#: Two of them are about where the request goes and cannot be taken back: reaching the machine's own
-#: network is the SSRF side of this policy, and a cleartext request has already left by the time anybody
-#: could regret it. The third is about this request alone — a body can be sent again, differently — so it
-#: is the ordinary "is this the one you meant".
 WEIGHT: Mapping[ReasonKind, Severity] = {
     ReasonKind.PRIVATE_HOST: Severity.DANGER,
     ReasonKind.CLEARTEXT: Severity.DANGER,
     ReasonKind.PAYLOAD: Severity.CONFIRM,
 }
+"""How heavy each kind of reason makes the question.
+Two of them are about where the request goes and cannot be taken back: reaching the machine's own
+network is the SSRF side of this policy, and a cleartext request has already left by the time anybody
+could regret it. The third is about this request alone — a body can be sent again, differently — so it
+is the ordinary "is this the one you meant".
+"""
 
 
 def weight(reasons: tuple[Reason, ...]) -> Severity:
@@ -186,10 +193,11 @@ class NetPolicy:
     """
 
     grants: set[str]
-    #: Address ranges treated as public, for a resolver that answers with synthetic addresses (a proxy's
-    #: fake-IP pool). Empty by default; the composition root installs whatever a config names, and a
-    #: story installs one so that "public" is a thing it can observe without reaching the internet.
     assume_public: tuple[IpNetwork, ...]
+    """Address ranges treated as public, for a resolver that answers with synthetic addresses (a proxy's
+    fake-IP pool). Empty by default; the composition root installs whatever a config names, and a
+    story installs one so that "public" is a thing it can observe without reaching the internet.
+    """
 
     def __init__(self, *, assume_public: Sequence[IpNetwork] = ()) -> None:
         self.grants = set()

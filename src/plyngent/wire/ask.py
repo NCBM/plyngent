@@ -53,8 +53,8 @@ from msgspec import Meta, Struct
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
-#: How long a question waits before it counts as refused — the same budget the denylist confirm has.
 DEFAULT_ASK_TIMEOUT_SECONDS = 30.0
+"""How long a question waits before it counts as refused — the same budget the denylist confirm has."""
 
 
 class Severity(StrEnum):
@@ -76,19 +76,21 @@ class Severity(StrEnum):
     DANGER = "danger"
 
 
-#: The three levels from the lightest to the heaviest, which is the one thing this file fixes about
-#: them: a policy may raise a level and never lower it, and "raise" means this direction.
 SEVERITIES: tuple[Severity, ...] = (Severity.ROUTINE, Severity.CONFIRM, Severity.DANGER)
+"""The three levels from the lightest to the heaviest, which is the one thing this file fixes about
+them: a policy may raise a level and never lower it, and "raise" means this direction.
+"""
 
-#: What each level's yes-or-no question answers when the deadline arrives and nobody spoke: the light
-#: question falls back to yes, and the two heavier ones never do. It is a table because the client
-#: shows it ("nobody answers ⇒ …") before the deadline and the kernel acts on it after: both read
-#: this, so the two cannot say different things.
 SILENCE: Mapping[Severity, bool] = {
     Severity.ROUTINE: True,
     Severity.CONFIRM: False,
     Severity.DANGER: False,
 }
+"""What each level's yes-or-no question answers when the deadline arrives and nobody spoke: the light
+question falls back to yes, and the two heavier ones never do. It is a table because the client
+shows it ("nobody answers ⇒ …") before the deadline and the kernel acts on it after: both read
+this, so the two cannot say different things.
+"""
 
 
 class By(StrEnum):
@@ -145,9 +147,10 @@ class AskSite(Struct, frozen=True, kw_only=True):
 
     session: str = ""
     turn: int = 0
-    #: The cancel address the question is asked under, as :class:`~plyngent.wire.scope.CancelScope`
-    #: renders it. Empty when the question is not under a turn (a handshake, a session-level approval).
     scope: str = ""
+    """The cancel address the question is asked under, as :class:`~plyngent.wire.scope.CancelScope`
+    renders it. Empty when the question is not under a turn (a handshake, a session-level approval).
+    """
 
 
 class Ask(Struct, frozen=True, kw_only=True, tag_field="ask"):
@@ -175,22 +178,25 @@ class Ask(Struct, frozen=True, kw_only=True, tag_field="ask"):
 
     session: str = ""
     turn: int = 0
-    #: The cancel address the question was asked under, as :class:`~plyngent.wire.scope.CancelScope`
-    #: renders it. Empty when the question is not under a turn (a handshake, a session-level approval).
     scope: str = ""
+    """The cancel address the question was asked under, as :class:`~plyngent.wire.scope.CancelScope`
+    renders it. Empty when the question is not under a turn (a handshake, a session-level approval).
+    """
     id: int = 0
     prompt: Annotated[str, Meta(min_length=1, max_length=1000)] = ""
     timeout: float | None = None
     severity: Severity = Severity.CONFIRM
-    #: What this question answers when the deadline arrives unanswered, where that can be said as one
-    #: word: a yes-or-no question falls back to whatever its level says, and the other three answer
-    #: "nothing" whatever it is (see :func:`unanswered`).
     timeout_default: bool = False
-    #: What this answer is *called*, when several are gathered at once: the kernel's asking tool is one
-    #: array of questions, and a form's answer is one line per question — this is the word that line
-    #: starts with. Empty is "this answer has no name of its own", which is what a single question put on
-    #: its own has: the person is looking at one question and a prefix would be noise.
+    """What this question answers when the deadline arrives unanswered, where that can be said as one
+    word: a yes-or-no question falls back to whatever its level says, and the other three answer
+    "nothing" whatever it is (see :func:`unanswered`).
+    """
     label: str = ""
+    """What this answer is *called*, when several are gathered at once: the kernel's asking tool is one
+    array of questions, and a form's answer is one line per question — this is the word that line
+    starts with. Empty is "this answer has no name of its own", which is what a single question put on
+    its own has: the person is looking at one question and a prefix would be noise.
+    """
 
 
 class Confirmation(Ask, tag="confirmation", frozen=True, kw_only=True):
@@ -221,9 +227,10 @@ class Selection(Ask, tag="selection", frozen=True, kw_only=True):
 
     options: tuple[str, ...] = ()
     default: str | None = None
-    #: Whether more than one option may be picked. A question that can only be answered once is the
-    #: ordinary case, so this is off unless somebody says so.
     multiple: bool = False
+    """Whether more than one option may be picked. A question that can only be answered once is the
+    ordinary case, so this is off unless somebody says so.
+    """
 
 
 class FreeText(Ask, tag="free-text", frozen=True, kw_only=True):
@@ -288,11 +295,11 @@ class Written(Answer, tag="written", frozen=True, kw_only=True):
     text: str | None = None
 
 
-#: The union to decode into: msgspec dispatches on the tag for a union.
 type AnyAsk = Confirmation | Selection | FreeText | Secret
+"""The union to decode into: msgspec dispatches on the tag for a union."""
 
-#: The three answers those four questions can produce.
 type AnyAnswer = Agreed | Picked | Written
+"""The three answers those four questions can produce."""
 
 
 def answer_kind(ask: AnyAsk) -> type[AnyAnswer]:

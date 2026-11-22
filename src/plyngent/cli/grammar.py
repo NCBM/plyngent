@@ -51,82 +51,91 @@ if TYPE_CHECKING:
 
     from plyngent.wire.manifest import CommandSpec, KernelManifest
 
-#: The words a person reaches for first, and the tags they mean. Every alias must name a tag that
-#: exists, and every tag must be reachable — by itself, through an alias, or by being withheld with a
-#: reason; ``tests/test_structure.py`` holds those rules together.
 ALIASES: dict[str, str] = {"new": "open", "sessions": "list-sessions"}
+"""The words a person reaches for first, and the tags they mean. Every alias must name a tag that
+exists, and every tag must be reachable — by itself, through an alias, or by being withheld with a
+reason; ``tests/test_structure.py`` holds those rules together.
+"""
 
-#: The word that says which model answers, in three shapes: what this conversation asks for, every id its
-#: route offers, and a new choice. One word because they are one question, and no alias for it,
-#: since ``/set-route`` is the *route's* word and stays reachable by its own name.
 MODELS = "model"
+"""The word that says which model answers, in three shapes: what this conversation asks for, every id its
+route offers, and a new choice. One word because they are one question, and no alias for it,
+since ``/set-route`` is the *route's* word and stays reachable by its own name.
+"""
 
-#: The three shapes, as the listing spells them.
 MODEL_USAGE = "[list [--persist] | use <id>]"
+"""The three shapes, as the listing spells them."""
 
-#: What that word is for, in the words a person reads.
 MODEL_NOTE = "Say which model answers this conversation, list the ones the route offers, or choose another."
+"""What that word is for, in the words a person reads."""
 
-#: The words that *read*, and ask for nothing to be done: each names one query, and none is in the manifest.
-#: A manifest lists what a client may ask the kernel to **do**; these ask it to say something and travel
-#: on their own lane, so the table is this adapter's — the word is the query's tag the same way
-#: a command's word is its tag, and ``tests/test_structure.py`` holds the two tables to one shape.
-#: Every read so far is about one session, which is why the table says so: a read that was about nothing
-#: in particular would be a second shape here, and naming it today would be a dict of ``Query`` that no
-#: read could be built from.
 READS: dict[str, type[AnyQuery]] = {
     "grants": Grants,
     "history": Trajectory,
     "running": Turns,
     "skills": Skills,
 }
+"""The words that *read*, and ask for nothing to be done: each names one query, and none is in the manifest.
+A manifest lists what a client may ask the kernel to **do**; these ask it to say something and travel
+on their own lane, so the table is this adapter's — the word is the query's tag the same way
+a command's word is its tag, and ``tests/test_structure.py`` holds the two tables to one shape.
+Every read so far is about one session, which is why the table says so: a read that was about nothing
+in particular would be a second shape here, and naming it today would be a dict of ``Query`` that no
+read could be built from.
+"""
 
-#: The one word whose text is written in an editor, and never on the line.
 COMPOSED = "submit"
+"""The one word whose text is written in an editor, and never on the line."""
 
-#: What that word does, said in its own terms: the wire's summary describes a ``submit`` whose text is
-#: an argument, and this client withholds that argument in favour of an editor.
 COMPOSE_NOTE = "Write the message in your editor, then send it."
+"""What that word does, said in its own terms: the wire's summary describes a ``submit`` whose text is
+an argument, and this client withholds that argument in favour of an editor.
+"""
 
-#: The word that moves where this client stands in the forest. It is the adapter's and has no command
-#: behind it at all: which branch a frontend is reading is the frontend's own state, so there is nothing
-#: to ask the kernel — the entry becomes the next message's ``begin_after``, and the kernel validates it
-#: when that message arrives.
 TRAVELLED = "travel"
+"""The word that moves where this client stands in the forest. It is the adapter's and has no command
+behind it at all: which branch a frontend is reading is the frontend's own state, so there is nothing
+to ask the kernel — the entry becomes the next message's ``begin_after``, and the kernel validates it
+when that message arrives.
+"""
 
-#: What standing somewhere means, in the words a person reads: nothing about this program, and nothing
-#: about what it avoids.
 TRAVEL_NOTE = "Continue this conversation from an earlier entry."
+"""What standing somewhere means, in the words a person reads: nothing about this program, and nothing
+about what it avoids.
+"""
 
-#: The only argument that word takes: which entry to stand at.
 TRAVEL_USAGE = "--entry ENTRY"
+"""The only argument that word takes: which entry to stand at."""
 
-#: The word that asks what the words are. It is the adapter's, like the two above: the manifest lists the
-#: commands, and the sentence about them is this client's.
 HELP = "help"
+"""The word that asks what the words are. It is the adapter's, like the two above: the manifest lists the
+commands, and the sentence about them is this client's.
+"""
 
-#: How a slash line is spelled.
 SLASH = "/"
+"""How a slash line is spelled."""
 
-#: The character a line may put before a file name to point the model at it. It stays in the text as
-#: typed: the model reads ``@src/x.py`` and decides what to do with it, so this client resolves nothing
-#: and checks nothing — completion offers the names the tree holds, and a name that is not there is left
-#: as the word somebody wrote.
 MENTION = "@"
+"""The character a line may put before a file name to point the model at it. It stays in the text as
+typed: the model reads ``@src/x.py`` and decides what to do with it, so this client resolves nothing
+and checks nothing — completion offers the names the tree holds, and a name that is not there is left
+as the word somebody wrote.
+"""
 
-#: The word that asks something beside the conversation. Its text goes as a ``Submit`` of the aside
-#: kind: the kernel runs that turn with the tools that write nothing, and leaves its rows out of the
-#: model's history until somebody keeps them.
 ASIDE = "btw"
+"""The word that asks something beside the conversation. Its text goes as a ``Submit`` of the aside
+kind: the kernel runs that turn with the tools that write nothing, and leaves its rows out of the
+model's history until somebody keeps them.
+"""
 
-#: What that word is for, in the words a person reads.
 ASIDE_NOTE = "Ask something beside the conversation; the answer joins it only if you say to keep it."
+"""What that word is for, in the words a person reads."""
 
-#: The only argument that word takes: the question itself, spelled as it was typed.
 ASIDE_USAGE = "<question>"
+"""The only argument that word takes: the question itself, spelled as it was typed."""
 
-#: The only argument a read word takes: which conversation to ask about.
 READ_USAGE = "[--session TEXT]"
+"""The only argument a read word takes: which conversation to ask about."""
 
 
 def _scoped(kind: type[Query]) -> bool:
@@ -147,23 +156,23 @@ def _asks_about(kind: type[AnyQuery], session: str) -> AnyQuery:
     return _ASKS[kind](session)
 
 
-#: How each read word becomes its query, keyed by the query it names.
 _ASKS: dict[type[AnyQuery], Callable[[str], AnyQuery]] = {
     Grants: lambda session: Grants(session=session),
     Trajectory: lambda session: Trajectory(session=session),
     Turns: lambda session: Turns(session=session),
     Skills: lambda _session: Skills(),
 }
+"""How each read word becomes its query, keyed by the query it names."""
 
 
-#: How many entries an option that stands for a tuple takes, when the schema fixes its length.
 PAIR_LENGTH = 2
+"""How many entries an option that stands for a tuple takes, when the schema fixes its length."""
 
-#: The plain JSON Schema types this client can put on a line.
 _BY_TYPE: dict[str, type] = {"string": str, "integer": int}
+"""The plain JSON Schema types this client can put on a line."""
 
-#: One object out of a JSON Schema: read by shape, never trusted to be there.
 type _Object = dict[str, object]
+"""One object out of a JSON Schema: read by shape, never trusted to be there."""
 
 
 @dataclass(frozen=True)
@@ -172,10 +181,10 @@ class Entry:
 
     tag: str
     command: click.Command
-    #: Options that must be given zero or twice — a tuple the wire carries as a fixed-length pair.
     pairs: list[str] = field(default_factory=list)
-    #: Whether this word opens an editor, taking no arguments from the line.
+    """Options that must be given zero or twice — a tuple the wire carries as a fixed-length pair."""
     composes: bool = False
+    """Whether this word opens an editor, taking no arguments from the line."""
 
     @property
     def summary(self) -> str:
@@ -255,8 +264,8 @@ class Travels:
     entry: str
 
 
-#: What one line came to. Six outcomes, six different things for the loop to do.
 type Intent = Runs | Composes | Reads | Travels | Help | Wrong
+"""What one line came to. Six outcomes, six different things for the loop to do."""
 
 
 def build(manifest: KernelManifest, *, session: str) -> Catalog:

@@ -33,13 +33,14 @@ class Level(StrEnum):
     LOW = "low"
     MEDIUM = "medium"
     HIGH = "high"
-    #: Above ``high``, and only an endpoint that says so takes it; see this module's docstring.
     XHIGH = "xhigh"
+    """Above ``high``, and only an endpoint that says so takes it; see this module's docstring."""
 
 
-#: The word each shape goes by, in a configuration file and in a sentence about a dialect. One constant
-#: per shape, because the tag a file is read by is also what a refusal says, and two spellings drift.
 OFF = "off"
+"""The word each shape goes by, in a configuration file and in a sentence about a dialect. One constant
+per shape, because the tag a file is read by is also what a refusal says, and two spellings drift.
+"""
 BUDGET = "budget"
 ADAPTIVE = "adaptive"
 EFFORT = "effort"
@@ -76,12 +77,13 @@ class Template(Struct, tag=TEMPLATE, tag_field="shape", frozen=True, kw_only=Tru
     enabled: bool = True
 
 
-#: Every shape a route may name, in one closed set — the union is what a configuration file is read into.
 type ThinkingSpec = Off | Budget | Adaptive | Effort | Template
+"""Every shape a route may name, in one closed set — the union is what a configuration file is read into."""
 
-#: Each shape and its word, in the order a sentence lists them: what a dialect declares it can spell is a
-#: set, and a set has no order of its own to put in a message.
 WORDS: dict[type, str] = {Off: OFF, Budget: BUDGET, Adaptive: ADAPTIVE, Effort: EFFORT, Template: TEMPLATE}
+"""Each shape and its word, in the order a sentence lists them: what a dialect declares it can spell is a
+set, and a set has no order of its own to put in a message.
+"""
 
 
 def said(shapes: frozenset[type]) -> str:

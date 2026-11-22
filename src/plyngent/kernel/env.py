@@ -39,16 +39,17 @@ if TYPE_CHECKING:
     from plyngent.kernel.workspace import Workspace
     from plyngent.wire.ask import AnyAnswer, AnyAsk, AskSite
 
-#: The resources that may put a question to a person, and why each of them does.
-#: ``HUMAN`` is the tool that *is* the question. ``EXEC`` is a command whose danger only the command
-#: policy can judge, so the tool has to be able to ask about the one program it is about to start.
-#: ``PTY`` is a live process, where a write cannot be taken back and asking first is the only way to
-#: have agreed to it. ``NET`` is a request that leaves this machine: whether it may be made is a judgement
-#: about a destination nobody can see from the arguments alone. Those four are not four spellings
-#: of one thing: they are the reasons a tool legitimately asks a person, and a tool with none cannot.
-#: They grant one verb (:meth:`Env.ask`) because the reason is about *whether* a tool may ask
-#: which of the four questions it has.
 ASKING: Res = Res.HUMAN | Res.EXEC | Res.PTY | Res.NET
+"""The resources that may put a question to a person, and why each of them does.
+``HUMAN`` is the tool that *is* the question. ``EXEC`` is a command whose danger only the command
+policy can judge, so the tool has to be able to ask about the one program it is about to start.
+``PTY`` is a live process, where a write cannot be taken back and asking first is the only way to
+have agreed to it. ``NET`` is a request that leaves this machine: whether it may be made is a judgement
+about a destination nobody can see from the arguments alone. Those four are not four spellings
+of one thing: they are the reasons a tool legitimately asks a person, and a tool with none cannot.
+They grant one verb (:meth:`Env.ask`) because the reason is about *whether* a tool may ask
+which of the four questions it has.
+"""
 
 
 @final
@@ -64,13 +65,13 @@ class Env:
     def __init__(self, ctx: TurnCtx, uses: Res, call: str, *, tool: str, tools: ToolView) -> None:
         self._ctx = ctx
         self._uses = uses
-        #: This call's segment of the turn's address — ``tool-1`` in ``3/r0/tool-1/proc-0``.
+        # This call's segment of the turn's address — ``tool-1`` in ``3/r0/tool-1/proc-0``.
         self._call = call
-        #: The tool being run, which is what a question asked from here is recorded under: "somebody
-        #: asked" is not an audit until it says who.
+        # The tool being run, which is what a question asked from here is recorded under: "somebody
+        # asked" is not an audit until it says who.
         self._tool = tool
-        #: What this session can reach, as the round it runs in saw it. Handed in, because the answer
-        #: belongs to one round's request and nothing here may ask twice.
+        # What this session can reach, as the round it runs in saw it. Handed in, because the answer
+        # belongs to one round's request and nothing here may ask twice.
         self._tools = tools
 
     # -- the address, which is not a resource --------------------------------------

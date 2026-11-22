@@ -34,9 +34,10 @@ if TYPE_CHECKING:
     from plyngent.boot import Daemon
     from plyngent.wire.link import KernelLink
 
-#: How long a lane this module reads directly is given to hand over what the kernel already said. Not a
-#: story about a clock: a client with no screen has no ``until`` to wait on.
 LANE_SECONDS = 5.0
+"""How long a lane this module reads directly is given to hand over what the kernel already said. Not a
+story about a clock: a client with no screen has no ``until`` to wait on.
+"""
 
 
 async def _listed(link: KernelLink, *, wanted: int = 1) -> list[SessionsListed]:

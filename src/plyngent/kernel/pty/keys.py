@@ -18,7 +18,6 @@ from __future__ import annotations
 
 import re
 
-#: ``<name>`` markers: the keys a terminal understands, and the bytes each sends.
 _KEY_NAMES: dict[str, str] = {
     "esc": "\x1b",
     "enter": "\r",
@@ -49,8 +48,8 @@ _KEY_NAMES: dict[str, str] = {
     "f11": "\x1b[23~",
     "f12": "\x1b[24~",
 }
+"""``<name>`` markers: the keys a terminal understands, and the bytes each sends."""
 
-#: The longer spellings, so a marker can be written the way it is usually named.
 _KEY_ALIASES: dict[str, str] = {
     "escape": "esc",
     "return": "enter",
@@ -60,8 +59,8 @@ _KEY_ALIASES: dict[str, str] = {
     "pageup": "pgup",
     "pagedown": "pgdn",
 }
+"""The longer spellings, so a marker can be written the way it is usually named."""
 
-#: Keys a modifier applies to, as the xterm sequence with the modifier slot left open.
 _MODIFIED: dict[str, str] = {
     "up": "\x1b[1;{m}A",
     "down": "\x1b[1;{m}B",
@@ -86,15 +85,16 @@ _MODIFIED: dict[str, str] = {
     "f11": "\x1b[23;{m}~",
     "f12": "\x1b[24;{m}~",
 }
+"""Keys a modifier applies to, as the xterm sequence with the modifier slot left open."""
 
-#: Modifier prefixes a marker may carry: Ctrl, Alt (either spelling), Shift.
 _MODIFIERS = frozenset({"c", "a", "m", "s"})
+"""Modifier prefixes a marker may carry: Ctrl, Alt (either spelling), Shift."""
 
-#: What a Ctrl may be combined with beyond A-Z: the rest of the C0 controls.
 _CONTROL_CHARS = "@[\\]^_"
+"""What a Ctrl may be combined with beyond A-Z: the rest of the C0 controls."""
 
-#: The longest marker content to look for, so a stray ``<`` stays a literal ``<``.
 _MAX_MARKER = 32
+"""The longest marker content to look for, so a stray ``<`` stays a literal ``<``."""
 
 _HEX_BYTE = re.compile(r"\\x([0-9A-Fa-f]{2})")
 _HEX_CODE_POINT = re.compile(r"\\u([0-9A-Fa-f]{4})")

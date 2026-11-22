@@ -29,18 +29,18 @@ pty = pytest.importorskip("pty", reason="a pty is a POSIX device; Windows would 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-#: How long the program may take to answer a keystroke before this test calls it a hang.
 PATIENCE = 20.0
+"""How long the program may take to answer a keystroke before this test calls it a hang."""
 
-#: What a terminal is asked, and what it answers: where the cursor is (``CSI 6n`` / ``CSI r ; c R``).
 _ASKS_WHERE_THE_CURSOR_IS = "\x1b[6n"
+"""What a terminal is asked, and what it answers: where the cursor is (``CSI 6n`` / ``CSI r ; c R``)."""
 _CURSOR_IS_HERE = b"\x1b[1;1R"
 
-#: Everything a terminal is told to do— read as instructions, it says nothing.
 _NOT_A_DISPLAY = re.compile(r"\x1b\[[0-9;?]*[a-zA-Z]")
+"""Everything a terminal is told to do— read as instructions, it says nothing."""
 
-#: A message of two rows, the second one drawn under the prompt the first one was typed at.
 _SECOND_ROW = re.compile(r"a first line\n +a second one")
+"""A message of two rows, the second one drawn under the prompt the first one was typed at."""
 
 
 def _visible(shown: str) -> str:
@@ -48,11 +48,6 @@ def _visible(shown: str) -> str:
     return _NOT_A_DISPLAY.sub("", shown).replace("\r\n", "\n")
 
 
-#: The program on the far end of the pty: two lines, a question, and a record of what came back.
-#: It says what it is about to read *before* it draws a prompt, so the test has a place to start looking
-#: from — the prompt itself is what says "the terminal is mine now", because prompt_toolkit puts it into
-#: raw mode before it draws. Keys sent before that go to the terminal's line discipline, which turns
-#: ``\\r`` into ``\\n`` and swallows an escape a row at a time.
 CHILD = """
 import asyncio
 import json
@@ -79,6 +74,12 @@ async def main(history: str, results: str) -> None:
 
 
 asyncio.run(main(sys.argv[1], sys.argv[2]))
+"""
+"""The program on the far end of the pty: two lines, a question, and a record of what came back.
+It says what it is about to read *before* it draws a prompt, so the test has a place to start looking
+from — the prompt itself is what says "the terminal is mine now", because prompt_toolkit puts it into
+raw mode before it draws. Keys sent before that go to the terminal's line discipline, which turns
+``\\\\r`` into ``\\\\n`` and swallows an escape a row at a time.
 """
 
 

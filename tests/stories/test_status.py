@@ -28,8 +28,8 @@ if TYPE_CHECKING:
 
     type Scripted = Callable[..., Awaitable[Story]]
 
-#: The characters a decorated lane draws with, and the ones a plain lane must never produce.
 DRAWN = ("│", "╰", "╭", "┌", "└")
+"""The characters a decorated lane draws with, and the ones a plain lane must never produce."""
 
 
 def _route(name: str, *, window: int = 0) -> Route:

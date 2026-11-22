@@ -76,16 +76,17 @@ if TYPE_CHECKING:
     from plyngent.wire.event import AnyEvent
     from plyngent.wire.link import KernelLink
 
-#: What a normal goodbye returns.
 LEFT = 0
+"""What a normal goodbye returns."""
 
-#: The one code for "this run did not work". Two ways of earning it — a connection that was already gone
-#: while a command was still being sent, and a turn that ended in a failure — because a script reading the
-#: number needs one answer.
 FAILED = 1
+"""The one code for "this run did not work". Two ways of earning it — a connection that was already gone
+while a command was still being sent, and a turn that ended in a failure — because a script reading the
+number needs one answer.
+"""
 
-#: What a goodbye through a connection that is already gone returns.
 GONE = FAILED
+"""What a goodbye through a connection that is already gone returns."""
 
 
 class Mark(Struct, frozen=True, kw_only=True):
@@ -694,7 +695,7 @@ class App:
             return None
         if not self.interactive:
             said = f"no model chosen for {table.route}: say /model use <id>, and it offers {', '.join(names)}"
-            await self._screen.tell(notice(said))
+            await self._terminal.tell(notice(said))
             self._failed = True
             return None
         chosen = await self._asked(table)
@@ -749,10 +750,10 @@ class App:
         except Unanswered:
             return GONE
         if not any(row.id == entry for row in rows):
-            await self._screen.tell(notice(f"no entry {entry} in this conversation; /history lists the ones there are"))
+            await self._terminal.tell(notice(f"no entry {entry} in this conversation; /history lists the ones there are"))
             return None
         self._cursor = entry
-        await self._screen.tell(notice(f"continuing from {entry}"))
+        await self._terminal.tell(notice(f"continuing from {entry}"))
         return None
 
     async def _next_line(self) -> Line | None:

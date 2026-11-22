@@ -32,10 +32,9 @@ if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable, Mapping
     from typing import Any
 
-#: The statuses that send a request somewhere else.
 REDIRECT_STATUS: frozenset[int] = frozenset({301, 302, 303, 307, 308})
+"""The statuses that send a request somewhere else."""
 
-#: Content types that are text whatever the bytes look like, and ones that are not whatever they do.
 _TEXT_HINTS: tuple[str, ...] = (
     "+json",
     "+xml",
@@ -49,13 +48,14 @@ _TEXT_HINTS: tuple[str, ...] = (
     "application/xml",
     "text/",
 )
+"""Content types that are text whatever the bytes look like, and ones that are not whatever they do."""
 _BINARY_HINTS: tuple[str, ...] = ("audio/", "image/", "octet-stream", "video/")
 
-#: How much of a body decides whether it is text at all: enough to meet the first NUL byte.
 _SNIFF_BYTES = 512
+"""How much of a body decides whether it is text at all: enough to meet the first NUL byte."""
 
-#: How much of a body is read at a time, so that a cap applies before the whole page is in memory.
 _CHUNK_BYTES = 65_536
+"""How much of a body is read at a time, so that a cap applies before the whole page is in memory."""
 
 
 class BodyKind(StrEnum):
@@ -109,9 +109,10 @@ class Stopped:
     failure: Failure
     message: str
     fix: Fix | None = None
-    #: Why, machine-readably, when the failure is a denial — the same reason
-    #: :class:`~plyngent.kernel.process.Refused` carries one.
     denial: DenialKind | None = None
+    """Why, machine-readably, when the failure is a denial — the same reason
+    :class:`~plyngent.kernel.process.Refused` carries one.
+    """
 
 
 @dataclass(frozen=True, slots=True)
@@ -153,8 +154,8 @@ class Fetched:
         return decode_text(self.body, self.content_type)
 
 
-#: One hop, asked whether it may be made: ``None`` is "go on", and a :class:`Stopped` is the answer.
 type Gate = Callable[[Leg], Awaitable[Stopped | None]]
+"""One hop, asked whether it may be made: ``None`` is "go on", and a :class:`Stopped` is the answer."""
 
 
 async def fetch(request: Request, *, gate: Gate) -> Fetched | Stopped:

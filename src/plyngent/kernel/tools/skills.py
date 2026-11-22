@@ -38,16 +38,18 @@ if TYPE_CHECKING:
     from plyngent.kernel.cancel import Scope
     from plyngent.kernel.env import Env
 
-#: How many notes a listing prints before it says how many it is not printing. A third-party root can
-#: hold a pile of skills, and the table stays small enough to read.
 _MAX_LISTED_NOTES = 8
+"""How many notes a listing prints before it says how many it is not printing. A third-party root can
+hold a pile of skills, and the table stays small enough to read.
+"""
 
-#: How big a file a search will read. Skills bundle scripts and references, and a search is a search:
-#: a megabyte of somebody's generated data is not a place a pattern is being looked for.
 _MAX_FILE_BYTES = 1_000_000
+"""How big a file a search will read. Skills bundle scripts and references, and a search is a search:
+a megabyte of somebody's generated data is not a place a pattern is being looked for.
+"""
 
-#: How much of a file is looked at to decide whether it is text at all — the head.
 _BINARY_SNIFF_BYTES = 8 * 1024
+"""How much of a file is looked at to decide whether it is text at all — the head."""
 
 
 class SkillListArgs(ToolArgs, kw_only=True):

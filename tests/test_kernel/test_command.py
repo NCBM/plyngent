@@ -160,9 +160,6 @@ def _encoded(script: str) -> str:
     return base64.b64encode(script.encode("utf-16-le")).decode("ascii")
 
 
-#: What every shape of argv is judged to be, in one table: the programme this section is about.
-#: ``allowed`` — nothing to ask. ``ask:<program>`` — that program is on the denylist, and its yes is kept.
-#: ``review:<kind>`` — this build will not answer for it, so a person decides this call and no other.
 _CORPUS: tuple[tuple[list[str], str], ...] = (
     (["echo", "ok"], "allowed"),
     (["git", "-c", "k=v", "status"], "allowed"),
@@ -208,6 +205,10 @@ _CORPUS: tuple[tuple[list[str], str], ...] = (
     (["git", "branch", "-a"], "allowed"),
     (["git", "reset", "--soft", "HEAD~1"], "allowed"),
 )
+"""What every shape of argv is judged to be, in one table: the programme this section is about.
+``allowed`` — nothing to ask. ``ask:<program>`` — that program is on the denylist, and its yes is kept.
+``review:<kind>`` — this build will not answer for it, so a person decides this call and no other.
+"""
 
 
 def test_every_shape_of_argv_gets_the_answer_the_table_says() -> None:

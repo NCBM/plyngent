@@ -66,12 +66,13 @@ class _Ctx:
         return CancelToken().at(*segments)
 
 
-#: What these tests let a call reach: everything, because each test is about a tool's behaviour rather
-#: than about what it declared. The gate itself is asserted once, by name.
 _EVERYTHING = Res.PATHS | Res.EXEC | Res.PTY | Res.NET | Res.HUMAN | Res.HISTORY | Res.DOCUMENT | Res.CLIENT | Res.TOOLS
+"""What these tests let a call reach: everything, because each test is about a tool's behaviour rather
+than about what it declared. The gate itself is asserted once, by name.
+"""
 
-#: The tool set a call may look at here: nothing, because none of these tests asks.
 _VIEW = ToolCatalog().view(())
+"""The tool set a call may look at here: nothing, because none of these tests asks."""
 
 
 def _env(root: Path, *, trash_enabled: bool = True) -> Env:

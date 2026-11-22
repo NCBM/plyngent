@@ -30,31 +30,34 @@ if TYPE_CHECKING:
 
     type Scripted = Callable[..., Awaitable[Story]]
 
-#: The checkpoint on the screen: the row, and how many entries it put aside.
 WRITTEN = re.compile(r"prune e\d+ written \((\d+) withheld\)")
+"""The checkpoint on the screen: the row, and how many entries it put aside."""
 
-#: And the line the model is owed about it, said at the boundary where it can be read.
 NOTICED = re.compile(r"notice e\d+ written: \d+ earlier entries put aside to fit the window")
+"""And the line the model is owed about it, said at the boundary where it can be read."""
 
-#: The three lines the model reads in place of the stretch. The handle's id is the store's to make, so it
-#: is matched; the wording around it is model-visible and pinned.
 HIDDEN = (
     "Hidden from you: 2 earlier entries of this conversation, put aside because it outgrew the room this "
     "route gives it. They are kept, not gone:"
 )
+"""The three lines the model reads in place of the stretch. The handle's id is the store's to make, so it
+is matched; the wording around it is model-visible and pinned.
+"""
 KEPT = re.compile(r"\[d\d+\] 2 earlier entries put aside \(\d+ chars\)")
 TAIL = (
     "Read that with `read(document_id=…)` when it matters. What you read below is not the whole "
     "conversation, so do not assume that a decision or a result you cannot see did not happen."
 )
 
-#: An answer long enough that keeping it would not leave room for another one: twenty thousand characters
-#: is five thousand tokens, which is most of a seven thousand token window.
 LONG = "x" * 20_000
+"""An answer long enough that keeping it would not leave room for another one: twenty thousand characters
+is five thousand tokens, which is most of a seven thousand token window.
+"""
 
-#: An answer no summary of it could be sent whole: thirty thousand characters is seven and a half thousand
-#: tokens, which is more than the room a compaction has once its own instruction is counted.
 HUGE = "y" * 30_000
+"""An answer no summary of it could be sent whole: thirty thousand characters is seven and a half thousand
+tokens, which is more than the room a compaction has once its own instruction is counted.
+"""
 
 
 def _route(name: str, *, window: int) -> Route:

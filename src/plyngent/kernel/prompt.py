@@ -47,14 +47,11 @@ if TYPE_CHECKING:
     from plyngent.kernel.catalog import ToolView
     from plyngent.kernel.skills import Skills
 
-#: Who the model is, and the first section. A program may install its own (``boot.install(prompt=…)``),
-#: and an empty one is a program saying it has no persona — the section disappears, like every empty one.
 PERSONA = "You are a professional coding agent in a workspace-bound tool environment."
+"""Who the model is, and the first section. A program may install its own (``boot.install(prompt=…)``),
+and an empty one is a program saying it has no persona — the section disappears, like every empty one.
+"""
 
-#: The tool playbook that is always there: how to use the tools a session starts with, compressed to what
-#: a call gets wrong. The groups' own sections arrive with their groups, so this is the part
-#: that has to stand on its own for a conversation that has asked for nothing yet. It is also the default
-#: for :attr:`PromptPlan.directives` — a program that says how its tools are to be used says it there.
 CORE = """\
 How to work here:
 - Paths are inside the workspace unless a tool says otherwise, and a refusal says which call would lift
@@ -69,14 +66,20 @@ How to work here:
   things happened. Use it when the next step needs somebody to have read something, not to pass a moment.
 - When one answer needs several calls that do not touch each other, ask for them together. A result too
   long to send is kept whole and handed back as a handle; read it rather than running the call again."""
+"""The tool playbook that is always there: how to use the tools a session starts with, compressed to what
+a call gets wrong. The groups' own sections arrive with their groups, so this is the part
+that has to stand on its own for a conversation that has asked for nothing yet. It is also the default
+for :attr:`PromptPlan.directives` — a program that says how its tools are to be used says it there.
+"""
 
-#: The network section, written for the tools a kernel actually serves: a tool nobody has is not
-#: described, and a name a model cannot read is a name it cannot use. ``engines`` is therefore both a
-#: description and the value domain of ``web_search``'s argument — the only place a model learns them.
 NETWORK_CLOSE = (
     "A denial is a decision rather than a transient failure — answer it by changing what you ask for, not "
     "by asking again."
 )
+"""The network section, written for the tools a kernel actually serves: a tool nobody has is not
+described, and a name a model cannot read is a name it cannot use. ``engines`` is therefore both a
+description and the value domain of ``web_search``'s argument — the only place a model learns them.
+"""
 
 
 def _network(served: Collection[str], engines: Sequence[str]) -> str:
@@ -101,10 +104,6 @@ def _network(served: Collection[str], engines: Sequence[str]) -> str:
     return f"{said} {NETWORK_CLOSE}"
 
 
-#: What each group's tools add, and the mistake each one invites. Filled for every :class:`Group`: a
-#: group is a disclosure unit, so its playbook is a unit too — the section arrives when the group is shown
-#: and with the tools it describes, which is what keeps the standing prompt at one compressed block, and
-#: not 1.5k of instructions for calls a session cannot make yet.
 GROUP_PLAYBOOK: Mapping[Group, str] = {
     Group.DOCUMENT: """\
 The rest of a document: a body too long for an answer is kept rather than cut, and `documents` lists what
@@ -146,21 +145,23 @@ Version control: ask the repository instead of a shell running the same program.
 the checkout is, what its state and history are, and what changed, in a shape this conversation can read,
 and none of its calls writes.""",
 }
+"""What each group's tools add, and the mistake each one invites. Filled for every :class:`Group`: a
+group is a disclosure unit, so its playbook is a unit too — the section arrives when the group is shown
+and with the tools it describes, which is what keeps the standing prompt at one compressed block, and
+not 1.5k of instructions for calls a session cannot make yet.
+"""
 
-#: What a compaction is asked for, when the program did not install its own instruction. It says what the
-#: summary is *for*: the row it becomes stands in for the stretch below it, so a summary that leaves out a
-#: decision or a path makes that turn worse.
 COMPACT = """\
 Write a summary of the conversation above, which later turns will be given instead of it. Keep what a
 later reader needs to continue the work: what was asked for, what was decided and why, which paths and
 files it touched, what is still open, and anything the next turn must not repeat or undo. Write it as
 prose in the third person, in the present tense, and say nothing about being a summary — this text is
 what the conversation becomes."""
+"""What a compaction is asked for, when the program did not install its own instruction. It says what the
+summary is *for*: the row it becomes stands in for the stretch below it, so a summary that leaves out a
+decision or a path makes that turn worse.
+"""
 
-#: What the harness says when it starts a turn nobody asked for, and the plan is not finished.
-#: It is a *directive*: nothing new was said, so a row saying "carry on" would be words
-#: the person did not say and the harness cannot pretend to. It goes in the prompt of that one request,
-#: which is also what keeps the conversation itself untouched by a mode that only decides when to ask.
 CONTINUING = """\
 Carrying on:
 - Nothing new was said. The plan below is not finished, so take the next step of it yourself — the same
@@ -168,14 +169,20 @@ Carrying on:
 - What is left of the plan: {left}
 - If there is nothing you can do about what is left, say so plainly and stop; a turn that waits for the
   person is the right answer to a task that needs one."""
+"""What the harness says when it starts a turn nobody asked for, and the plan is not finished.
+It is a *directive*: nothing new was said, so a row saying "carry on" would be words
+the person did not say and the harness cannot pretend to. It goes in the prompt of that one request,
+which is also what keeps the conversation itself untouched by a mode that only decides when to ask.
+"""
 
-#: What a compaction is told when its own input had to be cut to fit the route it is being sent to. The
-#: summary then stands for a conversation whose beginning nobody read, so it has to say so — a summary that
-#: describes words that were never sent is worse than a short one.
 DROPPED = """\
 {dropped} of this conversation did not fit what this route can hold, so they are not in what you were
 given: it begins partway through. Say so where it matters in the summary, and do not write about them as if
 you had read them."""
+"""What a compaction is told when its own input had to be cut to fit the route it is being sent to. The
+summary then stands for a conversation whose beginning nobody read, so it has to say so — a summary that
+describes words that were never sent is worse than a short one.
+"""
 
 
 @dataclass(frozen=True, slots=True)
@@ -200,12 +207,14 @@ class PromptPlan:
     persona: str = PERSONA
     directives: str = CORE
     skills: str = ""
-    #: What a compaction asks the model for. Replaced by a program the same way ``directives`` is: what a
-    #: summary is worth keeping is a question about the product.
     compact: str = COMPACT
-    #: The engines this program can search with, in the order it asks them — the value domain of
-    #: ``web_search``'s ``engine`` argument, and the order leaving it out falls back through.
+    """What a compaction asks the model for. Replaced by a program the same way ``directives`` is: what a
+    summary is worth keeping is a question about the product.
+    """
     engines: tuple[str, ...] = ()
+    """The engines this program can search with, in the order it asks them — the value domain of
+    ``web_search``'s ``engine`` argument, and the order leaving it out falls back through.
+    """
 
     @classmethod
     def of(cls, skills: Skills | None, *, engines: Sequence[str] = ()) -> PromptPlan:

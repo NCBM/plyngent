@@ -42,6 +42,7 @@ from plyngent.boot import engines_for
 from plyngent.boot import install as install_kernel
 from plyngent.boot import serve as serve_kernel
 from plyngent.kernel.command import DEFAULT_COMMAND_DENYLIST
+from plyngent.kernel.journal import DEFAULT_CHECKPOINT_ROWS
 from plyngent.kernel.lm import codec_named
 from plyngent.kernel.lm.caps import Caps
 from plyngent.kernel.lm.route import DEFAULT_TIMEOUT, ModelEntry, PrefixCache, Route, Routes, RouteWeb
@@ -74,8 +75,8 @@ if TYPE_CHECKING:
     from plyngent.boot import Daemon, Installed
     from plyngent.kernel.model import Model
 
-#: What the file is called under the user's data directory — the same root the journals live in.
 CONFIG_FILE = "config.toml"
+"""What the file is called under the user's data directory — the same root the journals live in."""
 
 
 class ConfigError(Exception):
@@ -142,9 +143,15 @@ class TurnFile(Struct, forbid_unknown_fields=True, kw_only=True):
 
 
 class JournalFile(Struct, forbid_unknown_fields=True, kw_only=True):
-    """``[journal]``: where the conversation is kept, as one file for the whole workspace."""
+    """``[journal]``: where the conversation is kept, as one file for the whole workspace.
+
+    ``checkpoint_rows`` is how many rows one conversation may gather before the fold of it is written
+    beside the log. It is a cadence: a smaller number makes opening a long conversation
+    cheaper and writes more often, and ``64`` is what a program nobody configured gets.
+    """
 
     path: str = ""
+    checkpoint_rows: Annotated[int, msgspec.Meta(ge=1)] = DEFAULT_CHECKPOINT_ROWS
 
 
 class SkillsFile(Struct, forbid_unknown_fields=True, kw_only=True):
@@ -215,10 +222,10 @@ class RouteFile(Struct, forbid_unknown_fields=True, kw_only=True):
     base: str
     secret_from_env: str = ""
     auth: tuple[str, str] | None = None
-    #: ``[route.models."<id>"]``: the models this endpoint offers, each as its own caps.
     models: dict[str, Caps] = msgspec.field(default_factory=dict)
-    #: How this endpoint is told to reuse the front of a prompt, which the model does not decide.
+    """``[route.models."<id>"]``: the models this endpoint offers, each as its own caps."""
     prefix_cache: PrefixCache = PrefixCache.NONE
+    """How this endpoint is told to reuse the front of a prompt, which the model does not decide."""
     attempts: tuple[float, ...] = ()
     timeout: float = DEFAULT_TIMEOUT
     headers: dict[str, str] | None = None
@@ -267,19 +274,26 @@ class Settings:
     sandbox: WorkspaceConfig = field(default_factory=WorkspaceConfig)
     trash: bool = True
     journal: Path | None = None
-    #: The caps a model gets when its own table states nothing: one value, resolved once, so a write-back
-    #: can tell "the file chose this" from "nobody wrote anything and this is the program's number".
     defaults: Caps = field(default_factory=Caps)
-    #: The document this value was read from, kept as the parser built it — comments, order and spacing
-    #: included — so a later write-back can edit it, and never reflow somebody's file.
-    #: ``None`` for a program nobody configured. It takes no part in equality: two settings values are the
-    #: same when they say the same thing, and a document is how they came to say it.
+    """The caps a model gets when its own table states nothing: one value, resolved once, so a write-back
+    can tell "the file chose this" from "nobody wrote anything and this is the program's number".
+    """
+    checkpoint_rows: int = DEFAULT_CHECKPOINT_ROWS
+    """How many rows one conversation may gather before its fold is kept beside the log: the cadence
+    ``[journal] checkpoint_rows`` sets, and the number a program nobody configured ships with.
+    """
     document: TOMLDocument | None = field(default=None, compare=False, repr=False)
-    #: Where that document was read from, and the text it was read as. The pair is what a write-back
-    #: compares against: a file somebody edited since this process read it is not one to overwrite, and
-    #: the text is the only way to notice (a file's mtime is a guess, and its content is not). Both take
-    #: no part in equality, for the document's reason.
+    """The document this value was read from, kept as the parser built it — comments, order and spacing
+    included — so a later write-back can edit it, and never reflow somebody's file.
+    ``None`` for a program nobody configured. It takes no part in equality: two settings values are the
+    same when they say the same thing, and a document is how they came to say it.
+    """
     source: Path | None = field(default=None, compare=False, repr=False)
+    """Where that document was read from, and the text it was read as. The pair is what a write-back
+    compares against: a file somebody edited since this process read it is not one to overwrite, and
+    the text is the only way to notice (a file's mtime is a guess, and its content is not). Both take
+    no part in equality, for the document's reason.
+    """
     text: str = field(default="", compare=False, repr=False)
 
     def skills(self, workspace: Path | str | None = None) -> Skills:
@@ -346,9 +360,10 @@ class Writer:
 
     path: Path
     _text: str
-    #: What a model gets when nobody states anything. A write-back compares against it, so a value the
-    #: program would have supplied anyway never reaches the file.
     _defaults: Caps
+    """What a model gets when nobody states anything. A write-back compares against it, so a value the
+    program would have supplied anyway never reaches the file.
+    """
 
     def __init__(self, path: Path, text: str, defaults: Caps) -> None:
         self.path = path
@@ -520,6 +535,7 @@ def _settings(
     journal = parsed.journal or JournalFile()
     web = parsed.web or WebFile()
     sandbox = parsed.sandbox or SandboxFile()
+    journal = parsed.journal or JournalFile()
     return Settings(
         routes=Routes(routes, default=parsed.default_route),
         web=web_half(routes, engines=web.engines or None, count=web.count, timeout=web.timeout),
@@ -542,6 +558,7 @@ def _settings(
         trash=(parsed.trash or TrashFile()).enabled,
         journal=_resolved(journal.path, path) if journal.path else None,
         defaults=defaults,
+        checkpoint_rows=journal.checkpoint_rows,
         document=document,
         source=path,
         text=text,
@@ -734,6 +751,7 @@ def _from_the_file(*, root: Path | str | None, settings: Settings) -> dict[str, 
         "skills": skills,
         "prompt": plan,
         "journal": settings.journal,
+        "checkpoint_rows": settings.checkpoint_rows,
         "pty": settings.pty,
         "running": settings.running,
         "rounds": settings.rounds,

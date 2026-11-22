@@ -87,20 +87,23 @@ from tests.stories import driver
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-#: What a terminal library looks like from the outside: the kernel may not import one, because
-#: width, color, keystrokes and the cursor are the adapter's whole reason to exist.
 TERMINAL_LIBRARIES = frozenset(
     {"blessed", "click", "curses", "msvcrt", "prompt_toolkit", "readline", "rich", "termios"}
 )
+"""What a terminal library looks like from the outside: the kernel may not import one, because
+width, color, keystrokes and the cursor are the adapter's whole reason to exist.
+"""
 
-#: The one module that may touch `termios`, because a pty *device* is not the user's terminal: there
-#: it configures the slave a tool talks to, which is the kernel's own job. Anywhere else, a
-#: terminal library would mean the display had leaked out of the CLI.
 _DEVICE = pathlib.Path("kernel") / "pty" / "backend.py"
+"""The one module that may touch `termios`, because a pty *device* is not the user's terminal: there
+it configures the slave a tool talks to, which is the kernel's own job. Anywhere else, a
+terminal library would mean the display had leaked out of the CLI.
+"""
 
-#: The words that name a provider or one of its endpoints. They belong to ``kernel/lm`` and nowhere else,
-#: because a loop that compares one of them is a loop that has to be edited to add a provider.
 DIALECT_WORDS = frozenset({"openai", "anthropic", "deepseek", "chat-completions", "chat/completions", "/v1/messages"})
+"""The words that name a provider or one of its endpoints. They belong to ``kernel/lm`` and nowhere else,
+because a loop that compares one of them is a loop that has to be edited to add a provider.
+"""
 
 
 def _ours(name: str) -> bool:
@@ -337,8 +340,8 @@ def test_every_read_is_a_row_a_frontend_can_offer() -> None:
     assert all('"id"' not in spec.args for spec in specs), "the reply's number is the link's, not a client's"
 
 
-#: The contract as a stranger reads it: in the package, because `docs/` is not in git.
 SPEC = pathlib.Path(wire.__file__).parent / "SPEC.md"
+"""The contract as a stranger reads it: in the package, because `docs/` is not in git."""
 
 
 def test_the_spec_names_exactly_the_words_this_build_answers() -> None:
@@ -397,8 +400,8 @@ def test_the_stories_run_over_every_transport() -> None:
 # over the tools a kernel only serves with a backend too: a schema is a promise to a model whether or not
 # this particular kernel has the backend behind it.
 
-#: What makes a property a description: the keywords one of which says what a value may be.
 _TYPED = frozenset({"type", "$ref", "enum", "const", "anyOf", "oneOf", "allOf"})
+"""What makes a property a description: the keywords one of which says what a value may be."""
 
 
 @pytest.mark.parametrize("spec", EVERY, ids=lambda spec: spec.name)

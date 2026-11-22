@@ -33,15 +33,17 @@ from plyngent.wire.ask import SILENCE, Agreed, AnyAsk, By, Confirmation, Picked,
 if TYPE_CHECKING:
     from plyngent.wire.ask import AnyAnswer
 
-#: What each flag is called in the record: the answer carries one of these, so "which policy said yes
-#: to a ``danger`` question?" is answered by the record, and needs no inference.
 YOLO = "yolo"
+"""What each flag is called in the record: the answer carries one of these, so "which policy said yes
+to a ``danger`` question?" is answered by the record, and needs no inference.
+"""
 AWAY = "away"
 
-#: The second away switch is a *mode*, and what it answers is still ``away``: a question it answers is
-#: answered by ``away``, but a run that was started with it is a different run to be in, and the status
-#: line says which one this is.
 AWAY_DANGER = "away-danger"
+"""The second away switch is a *mode*, and what it answers is still ``away``: a question it answers is
+answered by ``away``, but a run that was started with it is a different run to be in, and the status
+line says which one this is.
+"""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

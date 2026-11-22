@@ -36,10 +36,10 @@ if TYPE_CHECKING:
 
     from plyngent.kernel.toolresult import Part, ToolResult
 
-#: C0 controls that stay as they are: they are how output is shaped.
 _KEPT_CONTROLS = frozenset({"\t", "\n", "\r"})
-#: Everything else in C0, plus DEL — the bytes a terminal would act on.
+"""C0 controls that stay as they are: they are how output is shaped."""
 _UNSAFE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
+"""Everything else in C0, plus DEL — the bytes a terminal would act on."""
 
 
 def visible(text: str) -> str:

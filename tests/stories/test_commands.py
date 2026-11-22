@@ -8,8 +8,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-#: What the kernel says when there is no model to ask: nothing installed, or nothing chosen.
 NOTHING_TO_ASK = "turn refused: this conversation has no model to ask: none is installed, or none was chosen"
+"""What the kernel says when there is no model to ask: nothing installed, or nothing chosen."""
 
 if TYPE_CHECKING:
     from tests.stories.driver import Story

@@ -147,10 +147,11 @@ class Engines:
         return f"Engines({', '.join(self.names())})"
 
 
-#: What an engine asks for when nothing says otherwise: how many hits one search asks for, and how long
-#: one request may take. A program's ``[web]`` replaces these, and a route's own ``[route.web]`` may
-#: replace them again for the one account that needs it.
 DEFAULT_COUNT = 10
+"""What an engine asks for when nothing says otherwise: how many hits one search asks for, and how long
+one request may take. A program's ``[web]`` replaces these, and a route's own ``[route.web]`` may
+replace them again for the one account that needs it.
+"""
 DEFAULT_TIMEOUT = 30.0
 
 

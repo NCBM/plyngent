@@ -32,13 +32,14 @@ if TYPE_CHECKING:
     from collections.abc import Iterable
     from pathlib import Path
 
-#: Sources a walk reads in every directory it descends into, in precedence order (later wins).
 DEFAULT_IGNORE_FILES: tuple[str, ...] = (".gitignore", ".ignore", ".rgignore")
+"""Sources a walk reads in every directory it descends into, in precedence order (later wins)."""
 
-#: Directory names hidden like a dot directory: the ones that are version-control metadata without
-#: starting with a dot. ``.git``, ``.hg``, ``.svn`` and their kind need no entry — being a dot
-#: directory already says it, and one rule ("what is hidden is a directory") is easier to hold on to.
 HIDDEN_DIRS: frozenset[str] = frozenset({"CVS", "_darcs"})
+"""Directory names hidden like a dot directory: the ones that are version-control metadata without
+starting with a dot. ``.git``, ``.hg``, ``.svn`` and their kind need no entry — being a dot
+directory already says it, and one rule ("what is hidden is a directory") is easier to hold on to.
+"""
 
 
 @dataclass(frozen=True, slots=True)

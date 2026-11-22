@@ -46,40 +46,41 @@ class Wire(StrEnum):
     reason: a greeting names the kernel, so it has to reach the far end before anything the kernel says.
     """
 
-    #: Kernel to client, once, at the head of the stream: what this kernel says it is. A stream needs it
-    #: because there is no other way to hand a value over before the connection is in use; one process
-    #: does not, because the two faces are one object and the manifest is already theirs.
     HELLO = "hello"
-    #: Client to kernel, once, at the head of the stream: which version of the contract it speaks. It
-    #: travels on a lane of its own for the reason the greeting does — it has to be readable before
-    #: either end may read anything else, and a value a kernel cannot read must not arrive as a command.
+    """Kernel to client, once, at the head of the stream: what this kernel says it is. A stream needs it
+    because there is no other way to hand a value over before the connection is in use; one process
+    does not, because the two faces are one object and the manifest is already theirs.
+    """
     BIND = "bind"
-    #: Client to kernel, never dropped and never reordered.
+    """Client to kernel, once, at the head of the stream: which version of the contract it speaks. It
+    travels on a lane of its own for the reason the greeting does — it has to be readable before
+    either end may read anything else, and a value a kernel cannot read must not arrive as a command.
+    """
     COMMAND = "command"
-    #: Client to kernel: how far this client has rendered, and the heartbeat in one number.
+    """Client to kernel, never dropped and never reordered."""
     ACK = "ack"
-    #: Client to kernel, in answer to one question: the other half of :attr:`QUESTION`.
+    """Client to kernel: how far this client has rendered, and the heartbeat in one number."""
     ANSWER = "answer"
-    #: Client to kernel, in answer to one call: the other half of :attr:`INVOCATION`.
+    """Client to kernel, in answer to one question: the other half of :attr:`QUESTION`."""
     RETURNED = "returned"
-    #: Kernel to client, in emission order, and the one lane that may be folded.
+    """Client to kernel, in answer to one call: the other half of :attr:`INVOCATION`."""
     EVENT = "event"
-    #: Kernel to client, one at a time, and never folded: a question nobody can see is a hang.
+    """Kernel to client, in emission order, and the one lane that may be folded."""
     QUESTION = "question"
-    #: Kernel to client, the other kind of asking: one of *this* client's tools to run.
+    """Kernel to client, one at a time, and never folded: a question nobody can see is a hang."""
     INVOCATION = "invocation"
-    #: Client to kernel: a question it is waiting for an answer to. Not a command — nothing here changes
-    #: the world, and the answer cannot be folded or dropped the way an event may be.
+    """Kernel to client, the other kind of asking: one of *this* client's tools to run."""
     QUERY = "query"
-    #: Kernel to client: the answer to one :attr:`QUERY`, carrying that query's number.
+    """Client to kernel: a question it is waiting for an answer to. Not a command — nothing here changes
+    the world, and the answer cannot be folded or dropped the way an event may be.
+    """
     REPLY = "reply"
+    """Kernel to client: the answer to one :attr:`QUERY`, carrying that query's number."""
 
 
-#: The width of the length in front, in bytes.
 LENGTH_BYTES = 4
+"""The width of the length in front, in bytes."""
 
-#: The byte that names a lane. Written out, so adding a lane cannot quietly change what an old frame
-#: means at the other end of a socket.
 KINDS: dict[Wire, int] = {
     Wire.HELLO: 0,
     Wire.COMMAND: 1,
@@ -93,13 +94,14 @@ KINDS: dict[Wire, int] = {
     Wire.REPLY: 9,
     Wire.BIND: 10,
 }
+"""The byte that names a lane. Written out, so adding a lane cannot quietly change what an old frame
+means at the other end of a socket.
+"""
 
 _LANES: dict[int, Wire] = {kind: wire for wire, kind in KINDS.items()}
 
 _encoder = msgspec.msgpack.Encoder()
 
-#: One decoder per lane, because each lane's union is the set of values it may carry: a decoder shared
-#: by two lanes would be a body one of them was never allowed to send.
 _DECODERS: dict[Wire, msgspec.msgpack.Decoder[Any]] = {
     Wire.HELLO: msgspec.msgpack.Decoder(KernelManifest),
     Wire.COMMAND: msgspec.msgpack.Decoder(AnyCommand),
@@ -113,6 +115,9 @@ _DECODERS: dict[Wire, msgspec.msgpack.Decoder[Any]] = {
     Wire.REPLY: msgspec.msgpack.Decoder(AnyReply),
     Wire.BIND: msgspec.msgpack.Decoder(Bind),
 }
+"""One decoder per lane, because each lane's union is the set of values it may carry: a decoder shared
+by two lanes would be a body one of them was never allowed to send.
+"""
 
 
 class FrameError(ValueError):

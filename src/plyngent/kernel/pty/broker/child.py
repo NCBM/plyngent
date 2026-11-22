@@ -78,25 +78,28 @@ if TYPE_CHECKING:
     from plyngent.kernel.pty.broker.frames import AnyAnswer, AnyRequest
     from plyngent.kernel.pty.broker.link import PipeEnd
 
-#: How long an idle broker waits for the next request before it looks at its children again. It is the
-#: worst case between a child dying and the kernel being told depends on it.
 IDLE_POLL_SECONDS = 0.1
+"""How long an idle broker waits for the next request before it looks at its children again. It is the
+worst case between a child dying and the kernel being told depends on it.
+"""
 
-#: How much of one terminal is moved into its window per round, and how many rounds one pass takes. The
-#: rounds are what keeps a child that never stops talking from holding the loop: it is drained a lot at
-#: a time, and the requests that arrived meanwhile are answered between two passes.
 _PUMP_BYTES = 65_536
+"""How much of one terminal is moved into its window per round, and how many rounds one pass takes. The
+rounds are what keeps a child that never stops talking from holding the loop: it is drained a lot at
+a time, and the requests that arrived meanwhile are answered between two passes.
+"""
 _PUMP_ROUNDS = 4
 
-#: How long a close waits between the two looks at a child that was just signalled.
 _KILL_POLL_SECONDS = 0.02
+"""How long a close waits between the two looks at a child that was just signalled."""
 
-#: What a child that cannot be reaped in a second is left as. Nothing waits longer than this.
 _REAP_SECONDS = 1.0
+"""What a child that cannot be reaped in a second is left as. Nothing waits longer than this."""
 
-#: How much one ConPTY read asks for. It is the thread's own size; a desktop terminal has no descriptor
-#: to leave bytes behind in, so the window is filled a chunk at a time.
 _WIN_READ_BYTES = 4096
+"""How much one ConPTY read asks for. It is the thread's own size; a desktop terminal has no descriptor
+to leave bytes behind in, so the window is filled a chunk at a time.
+"""
 
 
 class _KernelGoneError(Exception):
@@ -151,8 +154,8 @@ class _PipeTransport:
     thread of its own (:class:`_Child`).
     """
 
-    #: No descriptor: a read parked on a desktop terminal has nothing to wait on beside it.
     fd: None = None
+    """No descriptor: a read parked on a desktop terminal has nothing to wait on beside it."""
     _conn: PipeEnd
     _framer: Framer[AnyRequest]
 
@@ -255,9 +258,10 @@ class _Child:
     handle: PtyHandle
     kept: _Kept
     exit: int | None = None
-    #: Whether the fd is finished as a source: it is readable forever once the terminal is hung up, and a
-    #: ``select`` that kept watching it would spin.
     spent: bool = False
+    """Whether the fd is finished as a source: it is readable forever once the terminal is hung up, and a
+    ``select`` that kept watching it would spin.
+    """
     _thread: threading.Thread | None = None
 
     def pump(self) -> None:

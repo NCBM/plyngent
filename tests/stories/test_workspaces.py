@@ -30,10 +30,11 @@ if TYPE_CHECKING:
     type Scripted = Callable[..., Awaitable[Story]]
 
 
-#: How long a lane this story holds directly is given to hand over what the kernel already said. Not a
-#: story about a clock: a frontend with no screen has no ``until`` to wait on, and every one of these
-#: reads a value the kernel has already emitted.
 LANE_SECONDS = 5.0
+"""How long a lane this story holds directly is given to hand over what the kernel already said. Not a
+story about a clock: a frontend with no screen has no ``until`` to wait on, and every one of these
+reads a value the kernel has already emitted.
+"""
 
 
 async def _heard(link: KernelLink, want: type, *, wanted: int = 1) -> list[AnyEvent]:

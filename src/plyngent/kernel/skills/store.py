@@ -21,8 +21,8 @@ from platformdirs import user_config_path
 from plyngent.kernel.resources import Conflict, Resources, Root
 from plyngent.kernel.skills.roots import SKILL_FILE, Skill, resolve_inside, scan
 
-#: The directory under every root that holds one directory per skill.
 SKILL_DIR = "skills"
+"""The directory under every root that holds one directory per skill."""
 
 
 class Skills(Resources[Skill]):

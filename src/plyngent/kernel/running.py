@@ -14,10 +14,11 @@ every other refusal here follows.
 
 from __future__ import annotations
 
-#: How many turns a kernel runs at once unless `[turn] running` says otherwise. Four is one conversation
-#: per frontend for the ordinary case, and few enough that a machine is not asked for a dozen model
-#: requests at the same instant.
 DEFAULT_RUNNING = 4
+"""How many turns a kernel runs at once unless `[turn] running` says otherwise. Four is one conversation
+per frontend for the ordinary case, and few enough that a machine is not asked for a dozen model
+requests at the same instant.
+"""
 
 
 class TooManyTurns(Exception): # noqa: N818 — a refusal

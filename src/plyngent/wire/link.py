@@ -159,10 +159,11 @@ class KernelSide(Protocol):
 
     manifest: KernelManifest
 
-    #: The tree a value that names none means — what the client declared on its first frame, and what a
-    #: later declaration may move. Empty is "no default tree", which a kernel may serve and a client is
-    #: entitled to leave unset.
     bound: str
+    """The tree a value that names none means — what the client declared on its first frame, and what a
+    later declaration may move. Empty is "no default tree", which a kernel may serve and a client is
+    entitled to leave unset.
+    """
 
     async def declared(self) -> Bind | None:
         """Read the one value a client owes before it may be served, or ``None`` if it never came.

@@ -37,12 +37,13 @@ if TYPE_CHECKING:
 
     from plyngent.kernel.model import AnyMessage, ToolDecl
 
-#: How many characters go to a token, on average, across the languages and the text this program sends.
-#: The value every rough count starts from; it is a rule of thumb and is treated as one.
 CHARS_PER_TOKEN = 4
+"""How many characters go to a token, on average, across the languages and the text this program sends.
+The value every rough count starts from; it is a rule of thumb and is treated as one.
+"""
 
-#: What one picture is counted as. Not a measurement — a floor, so an image is never free in a budget.
 PICTURE_TOKENS = 1_024
+"""What one picture is counted as. Not a measurement — a floor, so an image is never free in a budget."""
 
 
 def text_chars(message: AnyMessage) -> int:

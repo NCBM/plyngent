@@ -38,8 +38,8 @@ if TYPE_CHECKING:
     from plyngent.kernel.env import Env
     from plyngent.kernel.toolresult import ToolResult
 
-#: How much room a call gets to say why it was made: a sentence.
 MAX_INTENTION_CHARS = 280
+"""How much room a call gets to say why it was made: a sentence."""
 
 
 class Res(Flag):
@@ -53,14 +53,16 @@ class Res(Flag):
     HISTORY = 1 << 5
     DOCUMENT = 1 << 6
     CLIENT = 1 << 7
-    #: The tool set itself: what exists, what this session can reach, what it has not been shown. The
-    #: one resource whose subject is the tools themselves.
     TOOLS = 1 << 8
-    #: The skills this host can read, and the one root a new one is written under. A resource of its own,
-    #: because a skill is not a path in the workspace: it is reached through the store that discovered it,
-    #: and a tool that could resolve any path would not be saying
-    #: that it only touches these.
+    """The tool set itself: what exists, what this session can reach, what it has not been shown. The
+    one resource whose subject is the tools themselves.
+    """
     SKILLS = 1 << 9
+    """The skills this host can read, and the one root a new one is written under. A resource of its own,
+    because a skill is not a path in the workspace: it is reached through the store that discovered it,
+    and a tool that could resolve any path would not be saying
+    that it only touches these.
+    """
 
 
 class Mutation(Flag):
@@ -71,9 +73,10 @@ class Mutation(Flag):
     SESSION = 1 << 1
     HOST = 1 << 2
     OUTSIDE = 1 << 3  # decided by somebody else: a child process, a remote system, a client
-    #: The tool's ordinary use takes away something that was already there — a delete, a move. Not
-    #: "an optional parameter could": ``write_file(overwrite=true)`` belongs to the approval layer.
     DESTRUCTIVE = 1 << 4
+    """The tool's ordinary use takes away something that was already there — a delete, a move. Not
+    "an optional parameter could": ``write_file(overwrite=true)`` belongs to the approval layer.
+    """
 
 
 class Role(StrEnum):
@@ -92,9 +95,10 @@ class Role(StrEnum):
     COMMAND = "command"
 
 
-#: The roles that name a path: a tool with one of these resolves something through the workspace, so it
-#: has to declare :attr:`Res.PATHS` or its handler could not be honoured in the first place.
 _PATH_ROLES: frozenset[Role] = frozenset({Role.READ, Role.WRITE, Role.CWD})
+"""The roles that name a path: a tool with one of these resolves something through the workspace, so it
+has to declare :attr:`Res.PATHS` or its handler could not be honoured in the first place.
+"""
 
 
 @dataclass(frozen=True, slots=True)
@@ -117,9 +121,10 @@ class Group(StrEnum):
 
     DOCUMENT = "document"
     FS = "fs"
-    #: The tool set talking about itself — "what else is there". Always available, so a hint that
-    #: points at a group nobody has been shown always has somewhere to point.
     META = "meta"
+    """The tool set talking about itself — "what else is there". Always available, so a hint that
+    points at a group nobody has been shown always has somewhere to point.
+    """
     PROCESS = "process"
     NET = "net"
     VCS = "vcs"
@@ -231,8 +236,8 @@ class ExternalArgs:
     """
 
     schema: Mapping[str, Any]
-    #: The tool's description, from the provider; the schema may carry its own.
     description: str = ""
+    """The tool's description, from the provider; the schema may carry its own."""
 
     @property
     def properties(self) -> frozenset[str]:
@@ -266,30 +271,34 @@ class ToolSpec:
     uses: Res
     mutates: Mutation = Mutation.NONE
     roles: Mapping[str, Role] | None = None
-    #: Where this tool's paths are when they are not its own fields: ``roles`` names one argument per
-    #: path, and a tool whose arguments are a tree has nothing to name. Such a tool says it here instead
-    #: — the decoded argument package in, one :class:`Reach` per path out — and the executor resolves and
-    #: locks those exactly as it does the flat ones. It is a declaration: what a call
-    #: reaches is still one list, computed in one place, whether it came from a table or a walk.
     holds: Callable[[Any], Iterable[Reach]] | None = None
-    #: Which argument names what this call is *about*, so the question a person is asked can say it:
-    #: ``skill_create`` names its ``name``, and the person reads "allow skill_create on tidy-notes?".
-    #: The value has to be a string, and empty means nothing to say — the same rule a subjectless call
-    #: has, since "about nothing" is not something a question can be about.
+    """Where this tool's paths are when they are not its own fields: ``roles`` names one argument per
+    path, and a tool whose arguments are a tree has nothing to name. Such a tool says it here instead
+    — the decoded argument package in, one :class:`Reach` per path out — and the executor resolves and
+    locks those exactly as it does the flat ones. It is a declaration: what a call
+    reaches is still one list, computed in one place, whether it came from a table or a walk.
+    """
     subject: str = ""
+    """Which argument names what this call is *about*, so the question a person is asked can say it:
+    ``skill_create`` names its ``name``, and the person reads "allow skill_create on tidy-notes?".
+    The value has to be a string, and empty means nothing to say — the same rule a subjectless call
+    has, since "about nothing" is not something a question can be about.
+    """
     intention: Intention | None = None
     posture: Posture | None = None
     remember: Remember | None = None
     severity: Severity | None = None
-    #: Which of the tool's boolean arguments make a call heavier than its ordinary use, and the level
-    #: it becomes. Set, the argument means "this time it is not the ordinary use": the question is put
-    #: every time (there is nothing to remember) and the level is at least the one named here.
     escalates: Mapping[str, Severity] | None = None
-    #: What this tool asks of a package beyond its types. A rule two arguments make *together* — one
-    #: locator— is not something a JSON Schema can say about either field alone, and
-    #: checking it in the handler would mean the rule is skipped by every caller that does not reach the
-    #: handler (a replay, a refusal, a program). So it is declared here and run by :meth:`check`.
+    """Which of the tool's boolean arguments make a call heavier than its ordinary use, and the level
+    it becomes. Set, the argument means "this time it is not the ordinary use": the question is put
+    every time (there is nothing to remember) and the level is at least the one named here.
+    """
     guard: Callable[[Any], None] | None = None
+    """What this tool asks of a package beyond its types. A rule two arguments make *together* — one
+    locator— is not something a JSON Schema can say about either field alone, and
+    checking it in the handler would mean the rule is skipped by every caller that does not reach the
+    handler (a replay, a refusal, a program). So it is declared here and run by :meth:`check`.
+    """
 
     def __post_init__(self) -> None:
         declared = self._declared_fields()

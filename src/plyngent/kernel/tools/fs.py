@@ -43,8 +43,8 @@ if TYPE_CHECKING:
     from plyngent.kernel.env import Env
     from plyngent.kernel.workspace import Workspace
 
-#: What ``listdir`` can be asked for per entry. A closed set, so the schema says what it accepts.
 type Stat = Literal["size", "mtime", "mode", "symlink"]
+"""What ``listdir`` can be asked for per entry. A closed set, so the schema says what it accepts."""
 
 
 class GlobArgs(EnumerateArgs, kw_only=True):
@@ -280,13 +280,14 @@ class Wanted(StrEnum):
     EXEC = "exec"
 
 
-#: The mode each spelling asks for. One row per value of the closed set, so a new one cannot be added
-#: to the schema without a decision about what it means.
 _MODES: dict[Wanted, AccessMode] = {
     Wanted.READ: AccessMode.READ,
     Wanted.WRITE: AccessMode.WRITE,
     Wanted.EXEC: AccessMode.EXEC,
 }
+"""The mode each spelling asks for. One row per value of the closed set, so a new one cannot be added
+to the schema without a decision about what it means.
+"""
 
 
 class AccessArgs(ToolArgs, kw_only=True):
@@ -423,9 +424,6 @@ DELETE_PATH = ToolSpec(
     escalates={"permanent": Severity.DANGER},
 )
 
-#: Asking for a path outside the workspace is not approved like a write inside it: the question *is*
-#: the tool, which is why its posture derives to ``AUTO``, and a yes is not remembered by the approvals
-#: table but by the conversation's own grant table.
 REQUEST_ACCESS = ToolSpec(
     name="request_directory_access",
     group=Group.FS,
@@ -433,10 +431,11 @@ REQUEST_ACCESS = ToolSpec(
     run=request_directory_access,
     uses=Res.PATHS | Res.HUMAN,
 )
+"""Asking for a path outside the workspace is not approved like a write inside it: the question *is*
+the tool, which is why its posture derives to ``AUTO``, and a yes is not remembered by the approvals
+table but by the conversation's own grant table.
+"""
 
-#: A scratch directory widens what is reachable without touching anything, so the posture is declared
-#: outright, with nothing derived: one "yes" for this host is enough, because the directory it hands out
-#: is the thing that was agreed to and the host removes it again.
 TEMPORARY = ToolSpec(
     name="new_temporary_workspace",
     group=Group.FS,
@@ -447,6 +446,10 @@ TEMPORARY = ToolSpec(
     posture=Posture.ONCE,
     remember=Remember.HOST,
 )
+"""A scratch directory widens what is reachable without touching anything, so the posture is declared
+outright, with nothing derived: one "yes" for this host is enough, because the directory it hands out
+is the thing that was agreed to and the host removes it again.
+"""
 
 SPECS: tuple[ToolSpec, ...] = (GLOB, LISTDIR, TREE, COPY, MOVE, DELETE_PATH, REQUEST_ACCESS, TEMPORARY)
 

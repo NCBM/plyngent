@@ -32,10 +32,11 @@ from plyngent.wire.ask import SEVERITIES, Severity
 if TYPE_CHECKING:
     from plyngent.kernel.toolspec import Remember
 
-#: What an approval is scoped to: the kind of subject, and the subjects one call covered.
-#: The subjects are a tuple because one call may touch several — ``copy_path`` changes a source and a
-#: destination, and an approval covering only one of them would let the other through unasked.
 type Scoped = tuple[Remember, tuple[str, ...]]
+"""What an approval is scoped to: the kind of subject, and the subjects one call covered.
+The subjects are a tuple because one call may touch several — ``copy_path`` changes a source and a
+destination, and an approval covering only one of them would let the other through unasked.
+"""
 
 
 class Approvals:

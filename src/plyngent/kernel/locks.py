@@ -37,11 +37,11 @@ class _Entry:
 
     readers: int = 0
     writing: bool = False
-    #: Writers waiting, counted so a reader behind one lets it through.
     writers_waiting: int = 0
+    """Writers waiting, counted so a reader behind one lets it through."""
     waiters: list[asyncio.Future[None]] = field(default_factory=list)
-    #: How many callers hold or want this lock, so the table can forget it when nobody does.
     users: int = 0
+    """How many callers hold or want this lock, so the table can forget it when nobody does."""
 
 
 class Locks:

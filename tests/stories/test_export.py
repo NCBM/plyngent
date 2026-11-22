@@ -19,11 +19,11 @@ if TYPE_CHECKING:
 
     type Scripted = Callable[..., Awaitable[Story]]
 
-#: The line an export earns on the screen: the handle it was kept under, and how much text it was.
 KEPT = re.compile(r"document (d\d+) kept \((\d+) chars\)")
+"""The line an export earns on the screen: the handle it was kept under, and how much text it was."""
 
-#: What a listing says about a session that has a head: the name, and where it ends.
 LISTED = re.compile(r"sessions: main \((e\d+)\)")
+"""What a listing says about a session that has a head: the name, and where it ends."""
 
 
 async def test_an_export_keeps_the_conversation_as_the_text_a_model_would_read(story_with: Scripted) -> None:

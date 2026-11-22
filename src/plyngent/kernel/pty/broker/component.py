@@ -61,9 +61,10 @@ if TYPE_CHECKING:
     from plyngent.kernel.pty.broker.frames import AnyAnswer, AnyReply, AnyRequest
     from plyngent.kernel.pty.broker.link import BrokerLink
 
-#: How long ``unload`` waits for the broker to go after asking it to. It has children to kill, so it is
-#: given longer than a request; past this it is killed outright.
 SHUTDOWN_SECONDS = 5.0
+"""How long ``unload`` waits for the broker to go after asking it to. It has children to kill, so it is
+given longer than a request; past this it is killed outright.
+"""
 
 
 @dataclass(frozen=True)

@@ -78,28 +78,32 @@ if TYPE_CHECKING:
     from plyngent.kernel.toolspec import ToolSpec
     from plyngent.wire.event import AnyEvent
 
-#: Which access a path argument is resolved with, when it is resolved for an approval's key.
 _ACCESS: dict[Role, AccessMode] = {Role.READ: AccessMode.READ, Role.WRITE: AccessMode.WRITE}
+"""Which access a path argument is resolved with, when it is resolved for an approval's key."""
 
-#: How many calls of one answer may run at the same time. A cap: the graph decides
-#: what may overlap, and this decides how much of it is worth doing at once — a batch of forty reads is
-#: forty open files, which is a number to bound.
 CONCURRENCY = 8
+"""How many calls of one answer may run at the same time. A cap: the graph decides
+what may overlap, and this decides how much of it is worth doing at once — a batch of forty reads is
+forty open files, which is a number to bound.
+"""
 
-#: The one tool name this layer may write into a hint: showing a group is what a refusal for a tool
-#: nobody has been shown points at, and that tool exists to be named by exactly such a line.
 ASKING = "tool_require"
+"""The one tool name this layer may write into a hint: showing a group is what a refusal for a tool
+nobody has been shown points at, and that tool exists to be named by exactly such a line.
+"""
 
-#: How much of one difference an event carries. Past this the patch is cut and the event says so; the
-#: whole of it is still in the store under the version the event names, so nothing is lost — a limit on
-#: what crosses one wire.
 PATCH_CHARS = 20_000
+"""How much of one difference an event carries. Past this the patch is cut and the event says so; the
+whole of it is still in the store under the version the event names, so nothing is lost — a limit on
+what crosses one wire.
+"""
 
-#: How many files one sweep may compare before it gives up on taking a version. A program's own paths are
-#: invisible, so the tree itself is the only witness — and hashing a checkout the size of a
-#: kernel on every command would be a stall nobody asked for. Past this the call keeps its record and no
-#: version, which is the same degradation as a host with no store.
 SWEEP_PATHS = 5_000
+"""How many files one sweep may compare before it gives up on taking a version. A program's own paths are
+invisible, so the tree itself is the only witness — and hashing a checkout the size of a
+kernel on every command would be a stall nobody asked for. Past this the call keeps its record and no
+version, which is the same degradation as a host with no store.
+"""
 
 
 @dataclass(frozen=True, slots=True)
@@ -111,8 +115,8 @@ class _Swept:
     """
 
     changed: tuple[Path, ...] = ()
-    #: How many files the tree held when it was over the bound, and ``0`` when the tree was compared.
     counted: int = 0
+    """How many files the tree held when it was over the bound, and ``0`` when the tree was compared."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -135,16 +139,17 @@ class _Call:
     name: str
     spec: ToolSpec | None
     args: object
-    #: The arguments as the model spelled them. Kept because a call that leaves this process has to
-    #: declare what it sent, and the decoded package is not that text.
     raw: str = ""
-    #: The answer when nothing runs — a name nobody has, arguments that are not this tool's.
+    """The arguments as the model spelled them. Kept because a call that leaves this process has to
+    declare what it sent, and the decoded package is not that text.
+    """
     refusal: ToolResult | None = None
+    """The answer when nothing runs — a name nobody has, arguments that are not this tool's."""
     held: tuple[Held, ...] = ()
-    #: Whether the workspace refused a path this call named, which its own handler is about to report.
     refused: bool = False
-    #: The calls that have to finish before this one may start.
+    """Whether the workspace refused a path this call named, which its own handler is about to report."""
     after: set[int] = field(default_factory=set)
+    """The calls that have to finish before this one may start."""
     finished: asyncio.Event = field(default_factory=asyncio.Event)
     result: ToolResult | None = None
 

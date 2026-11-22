@@ -19,12 +19,13 @@ from __future__ import annotations
 import msgspec
 from msgspec import Struct, field
 
-#: The one number two processes have to agree about. A broker that speaks another one is killed: there is
-#: no compatibility to keep, only our own two halves.
 PROTOCOL = 1
+"""The one number two processes have to agree about. A broker that speaks another one is killed: there is
+no compatibility to keep, only our own two halves.
+"""
 
-#: How long a broker waits for the kernel's opening word before deciding nobody is coming.
 HANDSHAKE_SECONDS = 5.0
+"""How long a broker waits for the kernel's opening word before deciding nobody is coming."""
 
 
 # -- the kernel asks -------------------------------------------------------------------------------
@@ -86,8 +87,8 @@ class Shutdown(Struct, frozen=True, kw_only=True, tag="shutdown"):
     seq: int = 0
 
 
-#: What the kernel may send. ``Hello`` first and exactly once.
 type AnyRequest = Hello | Spawn | Read | Write | Close | Shutdown
+"""What the kernel may send. ``Hello`` first and exactly once."""
 
 
 # -- the broker answers ----------------------------------------------------------------------------
@@ -152,8 +153,8 @@ class Closed(Struct, frozen=True, kw_only=True, tag="closed"):
     dropped: int = 0
 
 
-#: The answers a request can get, without the envelope that names which request it is.
 type AnyAnswer = Ready | Spawned | Refused | Data | Wrote | Closed
+"""The answers a request can get, without the envelope that names which request it is."""
 
 
 class Answer(Struct, frozen=True, kw_only=True, tag="answer"):
@@ -181,12 +182,12 @@ class Failing(Struct, frozen=True, kw_only=True, tag="failing"):
     reason: str
 
 
-#: What the broker may send.
 type AnyReply = Answer | Exited | Failing
+"""What the broker may send."""
 
 
-#: The value a broker's own state is read into, without a round trip: who it is and how its children
-#: ended. Deliberately not the session table — that is the broker's, and a copy would be a second truth.
+# The value a broker's own state is read into, without a round trip: who it is and how its children
+# ended. Deliberately not the session table — that is the broker's, and a copy would be a second truth.
 class BrokerStatus(Struct, frozen=True, kw_only=True):
     """What the broker can answer about itself synchronously."""
 
@@ -199,9 +200,10 @@ class BrokerStatus(Struct, frozen=True, kw_only=True):
 _HEADER = 4
 _encoder = msgspec.msgpack.Encoder()
 
-#: One decoder per direction, because each union is the set of tags that side may receive: a frame the
-#: other end was not allowed to send is a decode error here, which is where it belongs.
 request_decoder = msgspec.msgpack.Decoder(AnyRequest)
+"""One decoder per direction, because each union is the set of tags that side may receive: a frame the
+other end was not allowed to send is a decode error here, which is where it belongs.
+"""
 reply_decoder = msgspec.msgpack.Decoder(AnyReply)
 
 

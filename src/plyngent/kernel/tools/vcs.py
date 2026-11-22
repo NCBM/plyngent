@@ -49,22 +49,24 @@ from plyngent.kernel.words import counted
 if TYPE_CHECKING:
     from plyngent.kernel.env import Env
 
-#: What announces a repository: git keeps a directory here, a worktree or a submodule a file.
 MARKER = ".git"
+"""What announces a repository: git keeps a directory here, a worktree or a submodule a file."""
 
-#: The one option every call carries: without it ``status`` refreshes ``.git/index``, and a read that
-#: writes is not a read.
 LOCKLESS = ("--no-optional-locks",)
+"""The one option every call carries: without it ``status`` refreshes ``.git/index``, and a read that
+writes is not a read.
+"""
 
-#: The child's locale, because the words git answers with are read back by this module.
 LOCALE = {"LC_ALL": "C"}
+"""The child's locale, because the words git answers with are read back by this module."""
 
-#: What ``vcs_kind`` says when nothing in or above the workspace is a repository. Not a failure: most
-#: directories are not checkouts, and "there is none" is an answer.
 NONE = "none here"
+"""What ``vcs_kind`` says when nothing in or above the workspace is a repository. Not a failure: most
+directories are not checkouts, and "there is none" is an answer.
+"""
 
-#: Appended to a summary when the repository does not start at the workspace root.
 ABOVE = " (repository starts above this workspace)"
+"""Appended to a summary when the repository does not start at the workspace root."""
 
 
 class KindArgs(ToolArgs, kw_only=True):

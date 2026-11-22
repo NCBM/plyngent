@@ -34,8 +34,8 @@ if TYPE_CHECKING:
 
     from plyngent.cli.line import Line
 
-#: How long one read of the prompt may take before the test calls it a hang: these are local keystrokes.
 PATIENCE = 10.0
+"""How long one read of the prompt may take before the test calls it a hang: these are local keystrokes."""
 
 
 def _editor(history: Path | None, keys: PipeInput, screen: io.StringIO, *, session: str = "main") -> PromptEditor:

@@ -37,8 +37,8 @@ if TYPE_CHECKING:
     from plyngent.kernel.env import Env
     from plyngent.kernel.pty.registry import PtySession
 
-#: How long one read may wait, whatever a call asks for: a mis-typed argument must not stall a turn.
 MAX_READ_WAIT_SECONDS = 120.0
+"""How long one read may wait, whatever a call asks for: a mis-typed argument must not stall a turn."""
 
 
 class OpenPtyArgs(ToolArgs, kw_only=True):

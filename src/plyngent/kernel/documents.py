@@ -55,53 +55,59 @@ from composat import Component
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
-#: The path that asks for a store which lasts only as long as the process — the in-memory database,
-#: beside a journal that has no file either.
 MEMORY_DOCUMENTS = ":memory:"
+"""The path that asks for a store which lasts only as long as the process — the in-memory database,
+beside a journal that has no file either.
+"""
 
-#: The media type of text a document tool produced, as opposed to a picture or anything else.
 TEXT_MEDIA = "text/plain"
+"""The media type of text a document tool produced, as opposed to a picture or anything else."""
 
-#: The pictures this build recognizes, by their leading bytes. A format is never guessed from a name:
-#: what a provider is handed is the bytes, so the bytes are what says what they are.
 _PICTURES: tuple[tuple[bytes, str], ...] = (
     (b"\x89PNG\r\n\x1a\n", "image/png"),
     (b"\xff\xd8\xff", "image/jpeg"),
     (b"GIF87a", "image/gif"),
     (b"GIF89a", "image/gif"),
 )
+"""The pictures this build recognizes, by their leading bytes. A format is never guessed from a name:
+what a provider is handed is the bytes, so the bytes are what says what they are.
+"""
 
-#: How much of a WebP header says so: four bytes of container, four of size, then the form type.
 _WEBP_HEADER = 12
+"""How much of a WebP header says so: four bytes of container, four of size, then the form type."""
 
-#: How much of a body goes into the conversation before it is kept instead.
-#: One number in one place, because it is a fact about this store: it is what "too long to send" means,
-#: and every tool that produces a body asks the same question. ``main`` calls the same number
-#: ``DEFAULT_TOOL_RESULT_MAX_CHARS``.
 KEEP_CHARS = 32_000
+"""How much of a body goes into the conversation before it is kept instead.
+One number in one place, because it is a fact about this store: it is what "too long to send" means,
+and every tool that produces a body asks the same question. ``main`` calls the same number
+``DEFAULT_TOOL_RESULT_MAX_CHARS``.
+"""
 
-#: The most text this build will keep, and the most it will hold in memory to search line by line.
-#: Four million characters is a long book and several times the largest page anybody fetches; past it the
-#: answer is a window. One number serves both questions because they are the same
-#: question — how much text this build is willing to have in memory at once — and a second number for
-#: searching would be a second opinion about the same trade.
 MAX_TEXT_CHARS = 4_000_000
+"""The most text this build will keep, and the most it will hold in memory to search line by line.
+Four million characters is a long book and several times the largest page anybody fetches; past it the
+answer is a window. One number serves both questions because they are the same
+question — how much text this build is willing to have in memory at once — and a second number for
+searching would be a second opinion about the same trade.
+"""
 
-#: The most bytes it will keep: a picture, and a screenshot is the biggest thing that arrives.
-#: Bytes are not text in any window, so there is no size at which handing them over would be a favour —
-#: which is why the binary limit is checked once, at the door,.
 MAX_KEPT_BYTES = 8 * 1024 * 1024
+"""The most bytes it will keep: a picture, and a screenshot is the biggest thing that arrives.
+Bytes are not text in any window, so there is no size at which handing them over would be a favour —
+which is why the binary limit is checked once, at the door,.
+"""
 
-#: How long a summary may be: it is the line that stands in for content, and a line is what it is.
 SUMMARY_CHARS = 200
+"""How long a summary may be: it is the line that stands in for content, and a line is what it is."""
 
-#: How much one session's kept bodies may take, and how many of them: the store is a cache.
-#: A body is reconstructible — a tool can be asked again, a file read again, an export derived again from
-#: the log — so the store keeps what a conversation is still likely to want and lets the oldest go. The
-#: budget is in bytes (``length(content)`` in SQLite, which counts a blob as bytes and a string as
-#: characters), because bytes are what the file costs. There is no timer anywhere: room is made when
-#: something is written, which is the only moment the answer can be known.
 SESSION_BUDGET = 64 * 1024 * 1024
+"""How much one session's kept bodies may take, and how many of them: the store is a cache.
+A body is reconstructible — a tool can be asked again, a file read again, an export derived again from
+the log — so the store keeps what a conversation is still likely to want and lets the oldest go. The
+budget is in bytes (``length(content)`` in SQLite, which counts a blob as bytes and a string as
+characters), because bytes are what the file costs. There is no timer anywhere: room is made when
+something is written, which is the only moment the answer can be known.
+"""
 SESSION_ROWS = 200
 
 
@@ -124,10 +130,6 @@ def refuses(content: str | bytes) -> str | None:
     return f"{size} {unit} is more than this build will keep ({cap}): ask for a window of it instead"
 
 
-#: The shape this build writes.
-#: ``sha256`` is what makes the same bytes kept once per session: a row written with a hash is matched by
-#: a later ``put`` of the same bytes and media, or not at all. The index that answers that question is
-#: part of the shape, because there is no released file that predates it.
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS document (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -143,12 +145,17 @@ CREATE INDEX IF NOT EXISTS document_session ON document (session);
 CREATE UNIQUE INDEX IF NOT EXISTS document_same ON document (session, sha256, media);
 PRAGMA user_version = 1;
 """
+"""The shape this build writes.
+``sha256`` is what makes the same bytes kept once per session: a row written with a hash is matched by
+a later ``put`` of the same bytes and media, or not at all. The index that answers that question is
+part of the shape, because there is no released file that predates it.
+"""
 
-#: What one document is read as, by everything that does not want its bytes.
 _COLUMNS = "SELECT id, summary, media, chars FROM document"
+"""What one document is read as, by everything that does not want its bytes."""
 
-#: How one statement is given its values.
 type _Params = Sequence[object] | Mapping[str, object]
+"""How one statement is given its values."""
 
 
 def documents_path(journal: Path | str) -> Path | str:

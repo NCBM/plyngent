@@ -24,11 +24,11 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from pathlib import Path
 
-#: Whether this machine has a git for the tests that read a repository through one.
 MISSING = shutil.which("git") is None
+"""Whether this machine has a git for the tests that read a repository through one."""
 
-#: The environment a test's own git calls get: this machine's, minus the person's configuration.
 _ENV = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_SYSTEM": os.devnull}
+"""The environment a test's own git calls get: this machine's, minus the person's configuration."""
 
 
 def make(root: Path, *, name: str = "readme.txt", text: str = "hello\n") -> Path:

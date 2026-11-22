@@ -17,18 +17,18 @@ from __future__ import annotations
 
 import re
 
-#: The line that opens and closes a frontmatter block.
 _FENCE = "---"
-#: What may close one: the fence itself, or YAML's document end.
+"""The line that opens and closes a frontmatter block."""
 _CLOSERS = frozenset({_FENCE, "..."})
-#: The block-scalar markers, which say whether the lines under them keep their breaks.
+"""What may close one: the fence itself, or YAML's document end."""
 _BLOCK_SCALAR_MARKERS = frozenset({"|", "|-", "|+", ">-", ">", ">+"})
+"""The block-scalar markers, which say whether the lines under them keep their breaks."""
 _TRUE = frozenset({"true", "yes", "on"})
 _FALSE = frozenset({"false", "no", "off"})
 _INT = re.compile(r"^-?\d+$")
 _ITEM = "- "
-#: A quoted scalar has at least its two quote characters, so shorter text is never quoted.
 _QUOTED_MIN_LEN = 2
+"""A quoted scalar has at least its two quote characters, so shorter text is never quoted."""
 
 
 class FrontmatterError(ValueError):

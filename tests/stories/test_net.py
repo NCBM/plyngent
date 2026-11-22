@@ -36,11 +36,11 @@ if TYPE_CHECKING:
 
     type Scripted = Callable[..., Awaitable[Story]]
 
-#: A picture, as the bytes a response would carry: the signature is what says what it is.
 PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 24
+"""A picture, as the bytes a response would carry: the signature is what says what it is."""
 
-#: Something that is not text and is not a picture: the case a model must never be handed as mojibake.
 BLOB = b"\x00\x01\x02\x03"
+"""Something that is not text and is not a picture: the case a model must never be handed as mojibake."""
 
 TEXT_TYPE = "text/plain; charset=utf-8"
 

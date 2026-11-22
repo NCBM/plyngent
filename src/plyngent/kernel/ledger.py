@@ -21,10 +21,11 @@ from msgspec.structs import replace
 if TYPE_CHECKING:
     from plyngent.wire.event import AnyEvent
 
-#: How many events a host keeps for a client that comes back. It is a transport budget
-#: contract fact: nothing says a replay is complete, and a client that needs a complete account reads the
-#: conversation,.
 REPLAY_EVENTS = 512
+"""How many events a host keeps for a client that comes back. It is a transport budget
+contract fact: nothing says a replay is complete, and a client that needs a complete account reads the
+conversation,.
+"""
 
 
 class Ledger:

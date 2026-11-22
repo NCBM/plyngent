@@ -44,8 +44,8 @@ def _route(name: str, dialect: str = "messages", *, pictures: bool = False) -> R
     )
 
 
-#: A picture, as the bytes a file would hold: the signature is what says what it is.
 PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 24
+"""A picture, as the bytes a file would hold: the signature is what says what it is."""
 
 
 async def test_a_turn_that_could_not_ask_says_which_kind_of_trouble_it_met(story_with: Scripted) -> None:

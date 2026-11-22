@@ -31,7 +31,6 @@ if TYPE_CHECKING:
 
     type Scripted = Callable[..., Awaitable[Story]]
 
-#: One route a file can declare without a server behind it: the scripted model answers.
 ROUTES = """
 [[route]]
 name = "one"
@@ -49,6 +48,7 @@ base = "http://two.invalid/v1"
 [route.models."m"]
 max_output = 64
 """
+"""One route a file can declare without a server behind it: the scripted model answers."""
 
 
 def _settings(tmp_path: Path, body: str, *, journal: str | None = "journal.db", name: str = "config.toml") -> Settings:
@@ -209,7 +209,6 @@ async def test_a_host_whose_file_says_one_terminal_says_the_number_it_hit(
     assert told(too_many) == "PTY session limit reached (1); close an idle session first", told(too_many)
 
 
-#: One route that serves a model and a web half both, and the web table beside it.
 CONFIGURED = """
 default_route = "ds"
 
@@ -225,6 +224,7 @@ max_output = 64
 [route.web]
 share = true
 """
+"""One route that serves a model and a web half both, and the web table beside it."""
 
 
 async def test_a_route_that_names_a_provider_gives_a_program_its_web_tools(

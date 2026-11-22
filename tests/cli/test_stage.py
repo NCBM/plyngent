@@ -21,12 +21,12 @@ from plyngent.wire.event import (
     Usage,
 )
 
-#: The one conversation these cases are about, and the workspace it is in.
 SESSION = "main"
+"""The one conversation these cases are about, and the workspace it is in."""
 WORKSPACE = "~/builds/notes"
 
-#: The fields every row of a turn's end reports, as a turn that asked twice and called three times.
 TALLY = "turn 1  2 steps  3 calls  1200+30 tokens"
+"""The fields every row of a turn's end reports, as a turn that asked twice and called three times."""
 
 
 def _stage(*, mode: str = "", decorated: bool = False, diff: bool = True) -> Stage:

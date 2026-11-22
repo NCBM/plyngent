@@ -29,15 +29,15 @@ if TYPE_CHECKING:
     from plyngent.kernel.lm.route import Route
     from plyngent.kernel.net.client import Gate
 
-#: What ``[web].engines`` writes down to have this engine at all.
 NAME = "bing"
+"""What ``[web].engines`` writes down to have this engine at all."""
 
-#: Where a query is asked, and the most of an answer this build will read.
 SEARCH_URL = "https://www.bing.com/search"
+"""Where a query is asked, and the most of an answer this build will read."""
 MAX_BYTES = 2_000_000
 
-#: Where an answer stops being an answer.
 _HTTP_ERROR = 400
+"""Where an answer stops being an answer."""
 
 
 def parse_rss(document: str) -> tuple[Hit, ...]:

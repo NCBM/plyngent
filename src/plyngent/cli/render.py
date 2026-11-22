@@ -100,12 +100,13 @@ if TYPE_CHECKING:
     from plyngent.wire.ask import AnyAsk
     from plyngent.wire.event import AnyEvent, ListedSession
 
-#: The session a single-session run shows bare.
 DEFAULT_FOCUS = "main"
+"""The session a single-session run shows bare."""
 
-#: How wide a screen is taken to be when nobody says: the classic terminal, and what a lane with no
-#: screen to ask reads. A terminal passes its own every frame (:meth:`plyngent.cli.terminal.Terminal.width`).
 DEFAULT_WIDTH = 80
+"""How wide a screen is taken to be when nobody says: the classic terminal, and what a lane with no
+screen to ask reads. A terminal passes its own every frame (:meth:`plyngent.cli.terminal.Terminal.width`).
+"""
 
 #: What kind of line this is — the closed set the frontend chooses a style from.
 #: ``assistant`` is the conversation itself, ``tool`` is what a tool did, ``notice`` is the kernel's
@@ -115,6 +116,14 @@ DEFAULT_WIDTH = 80
 #: different things to read, and a ninth has to be a decision, never a color that happens to fall
 #: through.
 type Role = Literal["assistant", "tool", "notice", "refusal", "usage", "thought", "added", "removed"]
+"""What kind of line this is — the closed set the frontend chooses a style from.
+``assistant`` is the conversation itself, ``tool`` is what a tool did, ``notice`` is the kernel's
+account of its own bookkeeping, ``refusal`` is something that did not happen and why, ``usage``
+is what an asking cost, ``thought`` is what the model thought before it said the answer, and
+``added``/``removed`` are the two sides of a diff. The eight are kept apart because they are eight
+different things to read, and a ninth has to be a decision, never a color that happens to fall
+through.
+"""
 
 
 @dataclass(frozen=True, slots=True)
@@ -130,16 +139,12 @@ class Shown:
     role: Role
 
 
-#: What a turn said or did: the conversation itself, with the kernel's account of it kept apart below.
 type _Said = AssistantText | AssistantDelta | AssistantThought | ToolCalled | ToolReturned
+"""What a turn said or did: the conversation itself, with the kernel's account of it kept apart below."""
 
-#: What the kernel says about a turn: when it began, how it ended, and what it reported meanwhile.
 type _Turned = TurnStarted | TurnFinished | TurnRefused | OfferRefused
+"""What the kernel says about a turn: when it began, how it ended, and what it reported meanwhile."""
 
-#: What the kernel reports about itself and the session it serves — every event that is not a turn's own
-#: content, a fact about one asking, or a turn's shape. Written out by hand, with nothing inferred from
-#: ``AnyEvent``, so that a new kind of news fails at the branch that has to read it, in whichever third it
-#: belongs to.
 type _Reported = (
     KernelLeaving
     | SessionsListed
@@ -168,15 +173,18 @@ type _Reported = (
     | GoalRefused
     | SessionRefused
 )
+"""What the kernel reports about itself and the session it serves — every event that is not a turn's own
+content, a fact about one asking, or a turn's shape. Written out by hand, with nothing inferred from
+``AnyEvent``, so that a new kind of news fails at the branch that has to read it, in whichever third it
+belongs to.
+"""
 
-#: What one call left different. Its own reader because it is the one thing on this lane a person reads
-#: in full, where every other row is a line: a difference is several rows, and it turns up between a call
-#: and its result.
 type _Diffed = Changed
+"""What one call left different. Its own reader because it is the one thing on this lane a person reads
+in full, where every other row is a line: a difference is several rows, and it turns up between a call
+and its result.
+"""
 
-#: What a session is now, said as one line: its summary, its route, what it stopped showing, what it
-#: kept, and what the harness told the model. A document belongs here
-#: kept may have been kept outside one.
 type _Settled = (
     Compacted
     | Pruned
@@ -193,9 +201,11 @@ type _Settled = (
     | Renamed
     | Deleted
 )
+"""What a session is now, said as one line: its summary, its route, what it stopped showing, what it
+kept, and what the harness told the model. A document belongs here
+kept may have been kept outside one.
+"""
 
-#: What the kernel would not do, and why. One line each, and the same shape — a word for what was asked
-#: for and the reason it did not happen — which is why they are read apart from what *is* true.
 type _Declined = (
     CompactRefused
     | PruneRefused
@@ -208,12 +218,15 @@ type _Declined = (
     | SessionRefused
     | WorkspaceRefused
 )
+"""What the kernel would not do, and why. One line each, and the same shape — a word for what was asked
+for and the reason it did not happen — which is why they are read apart from what *is* true.
+"""
 
-#: What one request to a model cost, and whether the answer it brought stopped short.
 type _Asked = Usage | AnswerCut
+"""What one request to a model cost, and whether the answer it brought stopped short."""
 
-#: One line before it is named for the session on screen: whose it is, and the line itself.
 type _Row = tuple[str, Shown]
+"""One line before it is named for the session on screen: whose it is, and the line itself."""
 
 
 def focus(session: str | None) -> str:
@@ -449,12 +462,12 @@ class Frame:
     told: tuple[Shown, ...] = ()
 
 
-#: The bar a decorated row is drawn with, and the character the same row ends with.
 BAR = "│"
+"""The bar a decorated row is drawn with, and the character the same row ends with."""
 CORNER = "╰"
 
-#: How wide the workspace's own name may be on a status line before its front is dropped.
 WORKSPACE_COLUMNS = 32
+"""How wide the workspace's own name may be on a status line before its front is dropped."""
 
 
 def workspace_label(root: str, /, *, home: str | None = None) -> str:
@@ -497,7 +510,7 @@ class Stage:
 
     ``decorated`` is whether this lane may draw: the same rows carry a box-drawing bar here and the word
     that says the same thing on a stream that is not a terminal, which is the distinction
-    :class:`~plyngent.cli.screen.Screen` already makes for a block that grows in place.
+    :class:`~plyngent.cli.terminal.Screen` already makes for a block that grows in place.
     """
 
     _fold: Fold
@@ -1012,9 +1025,6 @@ def _declined(event: _Declined) -> tuple[_Row, ...]: # noqa: PLR0911, C901 — o
             assert_never(never)
 
 
-#: What each reason a write-back did nothing says, in the words a person reads. One entry per member of
-#: :class:`~plyngent.wire.event.PersistProblem` — a test holds the two sets equal — because a reason with
-#: no sentence is a write-back that failed in silence, and a sentence with no reason is one nobody sends.
 _PERSIST_SENTENCES: Mapping[PersistProblem, str] = {
     PersistProblem.NO_FILE: "this program was started without a file, so there is nothing to write back",
     PersistProblem.STALE: "the file changed since this program read it",
@@ -1022,12 +1032,12 @@ _PERSIST_SENTENCES: Mapping[PersistProblem, str] = {
     PersistProblem.INVALID: "what was written would not read back as a configuration, so it was not written",
     PersistProblem.REFUSED: "the file could not be written",
 }
+"""What each reason a write-back did nothing says, in the words a person reads. One entry per member of
+:class:`~plyngent.wire.event.PersistProblem` — a test holds the two sets equal — because a reason with
+no sentence is a write-back that failed in silence, and a sentence with no reason is one nobody sends.
+"""
 
 
-#: What each refusal says, in the words a person reads.
-#: One entry per member of :class:`~plyngent.wire.event.Refusal` — a test holds the two sets equal — and
-#: the braces are the event's own fields, formatted by the case above. Sentences that need nothing named
-#: carry no braces at all, so a formatting call leaves them alone.
 _REFUSALS: Mapping[Refusal, str] = {
     Refusal.NO_SESSION: "no such session here: open one first",
     Refusal.NO_MODEL: "this conversation has no model to ask: none is installed, or none was chosen",
@@ -1074,6 +1084,11 @@ _REFUSALS: Mapping[Refusal, str] = {
     ),
     Refusal.TOO_MANY_WORKSPACES: "this kernel already has as many trees open as it opens at once",
 }
+"""What each refusal says, in the words a person reads.
+One entry per member of :class:`~plyngent.wire.event.Refusal` — a test holds the two sets equal — and
+the braces are the event's own fields, formatted by the case above. Sentences that need nothing named
+carry no braces at all, so a formatting call leaves them alone.
+"""
 
 
 def _why(reason: Refusal) -> str:
@@ -1166,13 +1181,6 @@ def notice(text: str) -> Shown:
     return Shown(text, "notice")
 
 
-#: How each kind of line is written, as a style name a terminal understands.
-#: A table, with no branch under it, keyed by the whole closed set: every role has an answer, so adding
-#: one is a decision about how it looks, never a color it happens to fall through to. None of
-#: these are honour system decoration — ``refusal`` says something did not happen, ``tool`` says who
-#: did it, and the two grey ones are the kernel talking about itself.
-#: The names are prompt_toolkit's ANSI palette, which is the only style grammar this frontend has; a
-#: stream that is not a terminal never sees them, because the loop is told not to paint.
 STYLES: dict[Role, str] = {
     "assistant": "",
     "tool": "ansicyan",
@@ -1183,6 +1191,14 @@ STYLES: dict[Role, str] = {
     "added": "ansigreen",
     "removed": "ansired",
 }
+"""How each kind of line is written, as a style name a terminal understands.
+A table, with no branch under it, keyed by the whole closed set: every role has an answer, so adding
+one is a decision about how it looks, never a color it happens to fall through to. None of
+these are honour system decoration — ``refusal`` says something did not happen, ``tool`` says who
+did it, and the two grey ones are the kernel talking about itself.
+The names are prompt_toolkit's ANSI palette, which is the only style grammar this frontend has; a
+stream that is not a terminal never sees them, because the loop is told not to paint.
+"""
 
 
 STYLING = Style(

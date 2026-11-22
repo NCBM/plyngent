@@ -21,6 +21,7 @@ from click.testing import CliRunner
 from plyngent import config
 from plyngent.__main__ import main
 from plyngent.kernel.command import DEFAULT_COMMAND_DENYLIST
+from plyngent.kernel.journal import DEFAULT_CHECKPOINT_ROWS
 from plyngent.kernel.lm import ToolCalls
 from plyngent.kernel.lm.caps import DEFAULT_MAX_OUTPUT, Caps
 from plyngent.kernel.lm.route import Posted, RouteWeb
@@ -44,9 +45,6 @@ if TYPE_CHECKING:
 
     from tests.loopback import Site
 
-#: One route to the loopback server this module is handed, spelled the way a file spells one. The base is a
-#: placeholder because the port is only known once a server exists, and ``rest`` is where a test puts the
-#: route's own keys: the model table goes last, because everything after a sub-table belongs to it.
 ROUTE = """
 default_route = "local"
 
@@ -57,6 +55,10 @@ base = "{base}"
 {rest}
 [route.models."m"]
 max_output = 64
+"""
+"""One route to the loopback server this module is handed, spelled the way a file spells one. The base is a
+placeholder because the port is only known once a server exists, and ``rest`` is where a test puts the
+route's own keys: the model table goes last, because everything after a sub-table belongs to it.
 """
 
 
@@ -437,7 +439,6 @@ def test_a_route_that_names_no_provider_may_speak_any_dialect_this_build_knows(t
     assert route is not None and (route.provider, route.dialect) == ("", "messages")
 
 
-#: Two routes of one implementation, sharing the same accounts, and the web table that names both engines.
 SHARING = """
 default_route = "ds-a"
 
@@ -469,6 +470,7 @@ share = true
 engines = ["deepseek", "bing"]
 count = 4
 """
+"""Two routes of one implementation, sharing the same accounts, and the web table that names both engines."""
 
 
 def test_the_web_table_is_which_engines_a_program_has_and_in_what_order(tmp_path: Path) -> None:
@@ -566,6 +568,21 @@ def test_paths_in_the_file_are_taken_against_the_file(tmp_path: Path) -> None:
 
     assert settings.skill_paths == (tmp_path / "mine", Path("~/theirs").expanduser())
     assert settings.journal == tmp_path / "history.db"
+
+
+def test_the_checkpoint_cadence_is_a_number_the_program_may_set(tmp_path: Path) -> None:
+    """``[journal] checkpoint_rows`` is how many rows a conversation gathers before its fold is kept.
+
+    A cadence: a smaller number writes the snapshot more often, and a number a fold could
+    never be taken at — zero, or less — is refused where the file is read.
+    """
+    chosen = config.load(_written(tmp_path, "[journal]\ncheckpoint_rows = 8\n", "eight.toml"))
+    assert chosen.checkpoint_rows == 8
+    assert config.load(_written(tmp_path, "", "plain.toml")).checkpoint_rows == DEFAULT_CHECKPOINT_ROWS, (
+        "a program nobody configured writes a fold every sixty-four rows"
+    )
+    with pytest.raises(config.ConfigError):
+        _ = config.load(_written(tmp_path, "[journal]\ncheckpoint_rows = 0\n", "zero.toml"))
 
 
 def test_the_configured_skill_roots_come_first_and_the_standard_three_still_follow(tmp_path: Path) -> None:

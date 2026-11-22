@@ -120,16 +120,16 @@ class _Spec:
 
     short: str = ""
     long: tuple[str, ...] = ()
-    #: Options whose value is a command line the wrapper runs (``env -S``).
     command_opts: frozenset[str] = frozenset()
-    #: Takes a bare duration of its own before its command (``timeout 5 cmd``).
+    """Options whose value is a command line the wrapper runs (``env -S``)."""
     duration: bool = False
-    #: ``<launcher> run <program>``: only the ``run`` form wraps a program.
+    """Takes a bare duration of its own before its command (``timeout 5 cmd``)."""
     launcher: bool = False
-    #: Runs its command on another machine (``ssh`` / ``mosh``).
+    """``<launcher> run <program>``: only the ``run`` form wraps a program."""
     remote: bool = False
-    #: A multiplexer: its first non-option argument *is* the program (``busybox rm``).
+    """Runs its command on another machine (``ssh`` / ``mosh``)."""
     applet: bool = False
+    """A multiplexer: its first non-option argument *is* the program (``busybox rm``)."""
 
 
 _WRAPPERS: dict[str, _Spec] = {
@@ -303,18 +303,11 @@ _SHELL_SWITCHES: dict[str, dict[str, bool]] = {
     "pwsh": {"-command": False, "-c": False, "-encodedcommand": True, "-ec": True},
 }
 
-#: git's global options that take their value as the next token, so the subcommand is one further on.
 _GIT_GLOBAL_VALUES: frozenset[str] = frozenset(
     {"-c", "-C", "--git-dir", "--work-tree", "--namespace", "--config-env", "--exec-path", "--super-prefix"}
 )
+"""git's global options that take their value as the next token, so the subcommand is one further on."""
 
-#: The git subcommands this build will not answer for, and the arguments that make them so.
-#: A subcommand listed with no arguments is irreversible whatever it is given (``filter-branch`` rewrites
-#: history by existing); the others are the words that take something away — ``reset --hard`` throws away
-#: uncommitted work, ``clean`` deletes files git never tracked, ``push --force`` rewrites what others have.
-#: This is a policy: the program is known (``git``), and what is at stake is what
-#: the subcommand does. None of these can be answered once for the rest of the session, which is why they
-#: are a review reason: a yes to ``git`` cannot mean a yes to ``reset --hard``.
 _GIT_IRREVERSIBLE: dict[str, frozenset[str]] = {
     "branch": frozenset({"-D", "--force"}),
     "checkout": frozenset({"--"}),
@@ -328,6 +321,14 @@ _GIT_IRREVERSIBLE: dict[str, frozenset[str]] = {
     "stash": frozenset({"drop", "clear"}),
     "update-ref": frozenset({"-d"}),
 }
+"""The git subcommands this build will not answer for, and the arguments that make them so.
+A subcommand listed with no arguments is irreversible whatever it is given (``filter-branch`` rewrites
+history by existing); the others are the words that take something away — ``reset --hard`` throws away
+uncommitted work, ``clean`` deletes files git never tracked, ``push --force`` rewrites what others have.
+This is a policy: the program is known (``git``), and what is at stake is what
+the subcommand does. None of these can be answered once for the rest of the session, which is why they
+are a review reason: a yes to ``git`` cannot mean a yes to ``reset --hard``.
+"""
 
 
 @dataclass(frozen=True)
@@ -350,10 +351,10 @@ class RemoteTarget:
 
     wrapper: str
     host: str
-    #: ``-o BatchMode=yes``: the client never prompts, so the command runs.
     batch: bool = False
-    #: No command followed: the client opens a shell whose input is not scanned.
+    """``-o BatchMode=yes``: the client never prompts, so the command runs."""
     shell: bool = False
+    """No command followed: the client opens a shell whose input is not scanned."""
 
 
 @dataclass(frozen=True)
@@ -366,10 +367,10 @@ class UnwrappedCommand:
     base: str
     self_review: tuple[str, ...]
     command_strings: tuple[CommandString, ...] = ()
-    #: The remote hop, when the command runs on another machine.
     remote: RemoteTarget | None = None
-    #: An option the wrapper's spec does not know: the program behind it is a guess.
+    """The remote hop, when the command runs on another machine."""
     unparsed: str = ""
+    """An option the wrapper's spec does not know: the program behind it is a guess."""
 
     @property
     def command(self) -> tuple[str, ...]:
@@ -630,27 +631,24 @@ class Review(StrEnum):
     That is the difference between this and a denylisted program, whose yes is remembered by name.
     """
 
-    #: The program is an interpreter, so what runs is text given on its own command line.
     INTERPRETER = "interpreter"
-    #: It starts something that outlives the call, and its output does not come back.
+    """The program is an interpreter, so what runs is text given on its own command line."""
     DETACHED = "detached"
-    #: A wrapper option carries a command line, which this build does not read through.
+    """It starts something that outlives the call, and its output does not come back."""
     COMMAND_STRING = "command-string"
-    #: A client with no command: it opens a shell whose input is not checked.
+    """A wrapper option carries a command line, which this build does not read through."""
     REMOTE_SHELL = "remote-shell"
-    #: A command on another machine whose client cannot prompt at either end.
+    """A client with no command: it opens a shell whose input is not checked."""
     REMOTE_BATCH = "remote-batch"
-    #: An option the wrapper's spec does not know, so the program behind it is a guess.
+    """A command on another machine whose client cannot prompt at either end."""
     OPTIONS = "options"
-    #: The command runs with rights this session does not have.
+    """An option the wrapper's spec does not know, so the program behind it is a guess."""
     ESCALATION = "escalation"
-    #: The command takes something away that cannot be put back where it was.
+    """The command runs with rights this session does not have."""
     IRREVERSIBLE = "irreversible"
+    """The command takes something away that cannot be put back where it was."""
 
 
-#: What each reason says, with ``{about}`` the program, wrapper or host it is about.
-#: One table because the kind is for a client and the sentence is for a person, and two places deciding
-#: what a kind means is how the two drift; the text a reason carries, when it has any, is appended.
 REVIEW_SAYS: Mapping[Review, str] = {
     Review.INTERPRETER: "{about} runs code given on its own command line, and this build does not read that code",
     Review.DETACHED: "{about} starts something that outlives this call, so its output never comes back",
@@ -661,9 +659,13 @@ REVIEW_SAYS: Mapping[Review, str] = {
     Review.ESCALATION: "{about} runs with rights this session does not have",
     Review.IRREVERSIBLE: "{about} cannot be undone",
 }
+"""What each reason says, with ``{about}`` the program, wrapper or host it is about.
+One table because the kind is for a client and the sentence is for a person, and two places deciding
+what a kind means is how the two drift; the text a reason carries, when it has any, is appended.
+"""
 
-#: How much of a carried command line a reason quotes: enough to recognise.
 _QUOTED = 160
+"""How much of a carried command line a reason quotes: enough to recognise."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -671,10 +673,10 @@ class Reason:
     """One thing this build could not answer for: what kind, about what, and the text behind it."""
 
     kind: Review
-    #: The program, the wrapper and its option, the host — whatever the sentence says ``{about}``.
     detail: str = ""
-    #: The command line the reason is about, when there is one (``-c``'s code, ``env -S``'s argument).
+    """The program, the wrapper and its option, the host — whatever the sentence says ``{about}``."""
     text: str = ""
+    """The command line the reason is about, when there is one (``-c``'s code, ``env -S``'s argument)."""
 
     def says(self) -> str:
         """The sentence a person reads: what kind, about what, and — quoted — the text it carries."""

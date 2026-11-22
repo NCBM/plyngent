@@ -39,10 +39,11 @@ class Failure(StrEnum):
     LIMIT = "limit"
     TIMEOUT = "timeout"
     PROTOCOL = "protocol"
-    #: A tool the client offered was called and never answered: the client is gone, or the deadline
-    #: passed. What it did is unknown on purpose — the effect happened in somebody else's process, so
-    #: the call is neither "refused" nor "nothing happened".
     CLIENT = "client"
+    """A tool the client offered was called and never answered: the client is gone, or the deadline
+    passed. What it did is unknown on purpose — the effect happened in somebody else's process, so
+    the call is neither "refused" nor "nothing happened".
+    """
     BUG = "bug"
 
     @classmethod
@@ -75,8 +76,6 @@ def _codes(*names: str) -> frozenset[int]:
     return frozenset(value for name in names if (value := getattr(errno, name, None)) is not None)
 
 
-#: The errno values that mean the same kind of trouble, grouped the way the answers are. Names, because
-#: the numbers differ per platform and some names do not exist on every one.
 _BY_ERRNO: dict[Failure, frozenset[int]] = {
     Failure.MISSING: _codes("ENOENT", "ENOTDIR"),
     Failure.PERMISSION: _codes("EACCES", "EPERM", "EROFS"),
@@ -86,5 +85,8 @@ _BY_ERRNO: dict[Failure, frozenset[int]] = {
     Failure.TIMEOUT: _codes("ETIMEDOUT"),
     Failure.PROTOCOL: _codes("ECONNREFUSED", "ECONNRESET", "EHOSTUNREACH", "ENETUNREACH"),
 }
+"""The errno values that mean the same kind of trouble, grouped the way the answers are. Names, because
+the numbers differ per platform and some names do not exist on every one.
+"""
 
 _LOOKUP: dict[int, Failure] = {code: failure for failure, codes in _BY_ERRNO.items() for code in codes}

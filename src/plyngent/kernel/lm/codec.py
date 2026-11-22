@@ -36,13 +36,9 @@ if TYPE_CHECKING:
     from plyngent.kernel.lm.route import PrefixCache
     from plyngent.kernel.model import Delta, Reply, Request
 
-#: One request body: the JSON object a dialect writes, before anybody serializes it.
 type Body = dict[str, object]
+"""One request body: the JSON object a dialect writes, before anybody serializes it."""
 
-#: What an HTTP status means in the closed set, for the statuses that mean something specific.
-#: ``409`` and ``422`` are ``ARGS`` because they say the request was wrong, which for a model call means
-#: this kernel built it wrongly; everything in the 500s is ``BUSY`` because a
-#: server that is unwell is the one thing trying again can fix.
 _STATUS: dict[int, Failure] = {
     400: Failure.ARGS,
     401: Failure.PERMISSION,
@@ -54,33 +50,42 @@ _STATUS: dict[int, Failure] = {
     422: Failure.ARGS,
     429: Failure.BUSY,
 }
+"""What an HTTP status means in the closed set, for the statuses that mean something specific.
+``409`` and ``422`` are ``ARGS`` because they say the request was wrong, which for a model call means
+this kernel built it wrongly; everything in the 500s is ``BUSY`` because a
+server that is unwell is the one thing trying again can fix.
+"""
 
 
 class Codec(ABC):
     """One dialect of the wire, as the two functions that translate a conversation to it and back."""
 
-    #: The row this dialect is filed under, and the word a route names it by.
     name: str = ""
-    #: The path this dialect's endpoint lives at, under a route's base — the last thing about the wire
-    #: that only a dialect knows. It is a class fact, because a route says *which
-    #: service* and this says *what any such service answers on*.
+    """The row this dialect is filed under, and the word a route names it by."""
     endpoint: str = ""
-    #: Whether this dialect has a channel for a picture at all. ``messages`` and ``responses`` do;
-    #: ``chat`` does not — a tool result there is text, and the only image channel is a person's message,
-    #: which is not who a tool's answer came from. A route whose dialect says ``False`` cannot claim
-    #: ``Caps.pictures``, and asking one to is answered as blind, with no picture dropped in silence.
+    """The path this dialect's endpoint lives at, under a route's base — the last thing about the wire
+    that only a dialect knows. It is a class fact, because a route says *which
+    service* and this says *what any such service answers on*.
+    """
     pictures: bool = False
+    """Whether this dialect has a channel for a picture at all. ``messages`` and ``responses`` do;
+    ``chat`` does not — a tool result there is text, and the only image channel is a person's message,
+    which is not who a tool's answer came from. A route whose dialect says ``False`` cannot claim
+    ``Caps.pictures``, and asking one to is answered as blind, with no picture dropped in silence.
+    """
 
-    #: Whether this dialect can read an answer that arrives in pieces (server-sent events). A route whose
-    #: dialect says ``False`` cannot claim ``Caps.stream``, and asking one to is answered as an ordinary
-    #: request, and the body is not read as if it were a stream — the same two-gate rule a picture has.
     sse: bool = False
+    """Whether this dialect can read an answer that arrives in pieces (server-sent events). A route whose
+    dialect says ``False`` cannot claim ``Caps.stream``, and asking one to is answered as an ordinary
+    request, and the body is not read as if it were a stream — the same two-gate rule a picture has.
+    """
 
-    #: Which of :mod:`plyngent.kernel.lm.thinking`'s shapes this dialect can write, as one declaration and
-    #: not three. A route whose model asks to think in a shape its dialect does not name is refused where
-    #: the configuration is read: the alternative is a request body with a field nothing reads, and
-    #: a 400 on the first turn as the only report of it.
     spells: frozenset[type] = frozenset({Off})
+    """Which of :mod:`plyngent.kernel.lm.thinking`'s shapes this dialect can write, as one declaration and
+    not three. A route whose model asks to think in a shape its dialect does not name is refused where
+    the configuration is read: the alternative is a request body with a field nothing reads, and
+    a 400 on the first turn as the only report of it.
+    """
 
     @abstractmethod
     def encode(self, request: Request, *, model: str, caps: Caps, cache: PrefixCache) -> Body:
@@ -121,12 +126,14 @@ class Codec(ABC):
         raise ModelFailed(Failure.PROTOCOL, msg)
 
 
-#: The first status in the range that means "the server is unwell", which is the one thing trying again
-#: can fix.
 _SERVER_ERRORS = 500
-#: The first status that is not an answer at all: at or above it, the endpoint did not reply,
-#: and what it said is the reason.
+"""The first status in the range that means "the server is unwell", which is the one thing trying again
+can fix.
+"""
 FAILURE_STATUS = 400
+"""The first status that is not an answer at all: at or above it, the endpoint did not reply,
+and what it said is the reason.
+"""
 
 
 def of_status(status: int) -> Failure:

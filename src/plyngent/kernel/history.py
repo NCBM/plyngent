@@ -53,27 +53,28 @@ if TYPE_CHECKING:
 
     from plyngent.kernel.cancel import Scope
 
-#: The branch every version is committed to. One line, and the only ref this store writes.
 BRANCH = "workspace"
+"""The branch every version is committed to. One line, and the only ref this store writes."""
 
-#: The option every call carries: a repository this build only reads from never takes the lock that
-#: would leave a file behind in a directory it does not own.
 LOCKLESS = ("--no-optional-locks",)
+"""The option every call carries: a repository this build only reads from never takes the lock that
+would leave a file behind in a directory it does not own.
+"""
 
-#: Who a version says it was made by — this program, because it was.
 MADE_BY = "plyngent"
+"""Who a version says it was made by — this program, because it was."""
 
-#: The mode git gives a path that is not there. A removal in ``update-index`` is written as this.
 GONE = "0" * 6 + " " + "0" * 40
+"""The mode git gives a path that is not there. A removal in ``update-index`` is written as this."""
 
-#: What this build calls a regular file and a file somebody may execute.
 FILE_MODE = "100644"
+"""What this build calls a regular file and a file somebody may execute."""
 EXEC_MODE = "100755"
-#: And a path that is a link: git keeps the target as text and this mode beside it.
 SYMLINK_MODE = "120000"
+"""And a path that is a link: git keeps the target as text and this mode beside it."""
 
-#: The empty tree id: what the very first version continues from, when there is no version yet.
 EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
+"""The empty tree id: what the very first version continues from, when there is no version yet."""
 
 
 def available() -> bool:
@@ -158,11 +159,11 @@ class History:
     def __init__(self, root: Path | str, path: Path | str) -> None:
         self.root = Path(root).expanduser().resolve()
         self.path = Path(path)
-        #: What two conversations in one tree may not do at the same time: read the head, write this
-        #: store's private index, and move the branch. A store is one tree's, so this is one per tree
-        #: — and a thread lock, because the commit runs in a
-        #: thread: a cancelled turn's thread goes on working, and a lock released at the await would
-        #: let a second commit into a half-written index.
+        # What two conversations in one tree may not do at the same time: read the head, write this
+        # store's private index, and move the branch. A store is one tree's, so this is one per tree
+        # — and a thread lock, because the commit runs in a
+        # thread: a cancelled turn's thread goes on working, and a lock released at the await would
+        # let a second commit into a half-written index.
         self._writing = threading.Lock()
 
     # -- what a caller asks for -----------------------------------------------------

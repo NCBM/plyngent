@@ -158,12 +158,13 @@ if TYPE_CHECKING:
     from plyngent.wire.query import AnyQuery, AnyReply
 
 
-#: The turn kinds this kernel starts and a client may not: each is named by its own command, and a
-#: ``Submit`` asking for the kind is refused with the reason that belongs to it.
 _KERNELS_OWN: dict[TurnKind, Refusal] = {
     TurnKind.GOAL: Refusal.NO_GOAL,
     TurnKind.RETRY: Refusal.NO_RETRY,
 }
+"""The turn kinds this kernel starts and a client may not: each is named by its own command, and a
+``Submit`` asking for the kind is refused with the reason that belongs to it.
+"""
 
 
 class Serving:
@@ -210,9 +211,9 @@ class Serving:
         self.host = host
         self.workspace = workspace
         self.link = link
-        #: Who a turn this tree starts asks: this connection, always. It is not a component and does not
-        #: move, because the answer to "where does this turn's question go" may not depend on who else is
-        #: attached — and it is stamped with this tree, so what it says is countable there.
+        # Who a turn this tree starts asks: this connection, always. It is not a component and does not
+        # move, because the answer to "where does this turn's question go" may not depend on who else is
+        # attached — and it is stamped with this tree, so what it says is countable there.
         self._asker = LinkHuman(link, workspace=workspace)
         self._human = Declaration(HumanChannel, instance=host)
         self._offers = Declaration(Offers, instance=host)

@@ -28,16 +28,18 @@ if TYPE_CHECKING:
 
     type Scripted = Callable[..., Awaitable[Story]]
 
-#: The file a workspace keeps its own conventions in. Nothing in the kernel opens it: it is a path like
-#: any other, and the model is the one that reads it when it matters.
 RULES_FILE = "AGENTS.md"
+"""The file a workspace keeps its own conventions in. Nothing in the kernel opens it: it is a path like
+any other, and the model is the one that reads it when it matters.
+"""
 
-#: What the workspace in these stories has written there, kept distinctive so that finding it anywhere in
-#: a prompt would be unmistakable.
 RULES = "Answer in French, and name the file you changed.\n"
+"""What the workspace in these stories has written there, kept distinctive so that finding it anywhere in
+a prompt would be unmistakable.
+"""
 
-#: The one skill the workspace's kernel can see at the start, and the line the catalog gives it.
 SKILL_SECTION = "Skills installed here — read one with `skill_read` before following it:\n- alpha: does alpha"
+"""The one skill the workspace's kernel can see at the start, and the line the catalog gives it."""
 
 
 async def _opened(tmp_path: Path, transport: str, *script: Step) -> Story:

@@ -22,8 +22,6 @@ from plyngent.kernel.model import Call, Delta, ModelFailed, Part, Reply, Thought
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
 
-#: One streamed answer, in the frames this dialect sends: two fragments, a call in pieces, the reason it
-#: stopped, what it cost, and the endpoint's own full stop.
 SSE = (
     b'data: {"choices":[{"delta":{"content":"Hel"},"index":0}]}\n\n'
     b'data: {"choices":[{"delta":{"content":"lo"},"index":0}]}\n\n'
@@ -36,6 +34,9 @@ SSE = (
     b'"prompt_tokens_details":{"cached_tokens":4}}}\n\n'
     b"data: [DONE]\n\n"
 )
+"""One streamed answer, in the frames this dialect sends: two fragments, a call in pieces, the reason it
+stopped, what it cost, and the endpoint's own full stop.
+"""
 
 
 async def _chunks(*parts: bytes) -> AsyncIterator[bytes]:

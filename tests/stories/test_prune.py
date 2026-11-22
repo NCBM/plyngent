@@ -25,22 +25,22 @@ if TYPE_CHECKING:
 
     type Scripted = Callable[..., Awaitable[Story]]
 
-#: The line a prune earns on the screen, with a count of what it hid.
 WRITTEN = re.compile(r"prune e\d+ written \((\d+) withheld\)")
+"""The line a prune earns on the screen, with a count of what it hid."""
 
-#: The line the elision itself earns, at the boundary where it is said to the model.
 NOTICED = re.compile(r"notice e\d+ written: the person hid 1 earlier entry")
+"""The line the elision itself earns, at the boundary where it is said to the model."""
 
-#: What a listing says about a session that has a head: the name, and where the conversation ends.
 LISTED = re.compile(r"sessions: main \((e\d+)\)")
+"""What a listing says about a session that has a head: the name, and where the conversation ends."""
 
-#: What the model is told: the marker, and the sentence — model-visible wording, so it is pinned here.
 ELISION = (
     f"{NOTICE_MARKER}\n"
     "Hidden from you: 1 earlier entry of this conversation, put away by the person working with you, who "
     "said: said too much. What you read below is not the whole conversation, so do not assume that a "
     "decision or a result you cannot see did not happen."
 )
+"""What the model is told: the marker, and the sentence — model-visible wording, so it is pinned here."""
 
 
 async def test_a_prune_hides_what_it_names_from_the_next_turn(story_with: Scripted) -> None:

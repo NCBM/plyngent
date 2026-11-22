@@ -62,23 +62,23 @@ if TYPE_CHECKING:
     from plyngent.kernel.lm.route import Route
     from plyngent.kernel.net.client import Gate
 
-#: What a route says to have this engine behind it, and the one wire format that pairs with it.
 NAME = "deepseek"
+"""What a route says to have this engine behind it, and the one wire format that pairs with it."""
 DIALECTS = (CHAT,)
 
-#: Where one search or one page read is posted, under whatever base URL the route was configured with.
 SEARCH_PATH = "/v1/tools/search"
+"""Where one search or one page read is posted, under whatever base URL the route was configured with."""
 FETCH_PATH = "/v1/tools/fetch"
 
-#: The longest query or URL a request will carry: both are refused by the endpoint past these.
 MAX_QUERY_CHARS = 128
+"""The longest query or URL a request will carry: both are refused by the endpoint past these."""
 MAX_FETCH_URL_CHARS = 8192
 
-#: How much of the model-facing summary stands in for a snippet.
 _SNIPPET_FALLBACK_CHARS = 200
+"""How much of the model-facing summary stands in for a snippet."""
 
-#: Where "the endpoint answered with a problem" starts.
 _HTTP_ERROR = 400
+"""Where "the endpoint answered with a problem" starts."""
 
 
 @dataclass(frozen=True, slots=True)

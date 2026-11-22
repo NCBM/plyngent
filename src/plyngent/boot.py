@@ -71,19 +71,22 @@ if TYPE_CHECKING:
     from plyngent.kernel.writing import Persisting
     from plyngent.wire.link import KernelLink
 
-#: The host's qualifier when a program does not name one. It is part of every session's address
-#: (``ws/s1``), so it is spelled once, here, and never guessed elsewhere.
 DEFAULT_HOST = "ws"
+"""The host's qualifier when a program does not name one. It is part of every session's address
+(``ws/s1``), so it is spelled once, here, and never guessed elsewhere.
+"""
 
-#: The transports a kernel can be reached over. ``local`` is the one that leaves this process — a
-#: socket at a path — and it is offered only where the platform has ``AF_UNIX``: a transport this build
-#: cannot run is not one it pretends to have. The story suite is already parameterized over this tuple,
-#: so every story runs over both without a story changing.
 KERNEL_TRANSPORTS = ("inproc", "local") if local.AVAILABLE else ("inproc",)
+"""The transports a kernel can be reached over. ``local`` is the one that leaves this process — a
+socket at a path — and it is offered only where the platform has ``AF_UNIX``: a transport this build
+cannot run is not one it pretends to have. The story suite is already parameterized over this tuple,
+so every story runs over both without a story changing.
+"""
 
-#: How often the composition root looks at the one component it may have to replace. It is a poll
-#: It is a poll, since the thing being watched is a child process: nothing tells us it died.
 BROKER_WATCH_SECONDS = 0.5
+"""How often the composition root looks at the one component it may have to replace. It is a poll
+It is a poll, since the thing being watched is a child process: nothing tells us it died.
+"""
 
 
 def endpoint_for() -> Path:
@@ -100,18 +103,20 @@ def endpoint_for() -> Path:
     return user_runtime_path("plyngent") / "kernel.sock"
 
 
-#: How long a client waits for a kernel to say what it is. A greeting is the first thing on the stream,
-#: so an address that answers and then says nothing is not a kernel this build can be a frontend for.
 GREETING_SECONDS = 10.0
+"""How long a client waits for a kernel to say what it is. A greeting is the first thing on the stream,
+so an address that answers and then says nothing is not a kernel this build can be a frontend for.
+"""
 
 
 class NoKernelError(OSError):
     """Nobody is answering at that address, or whoever does is not this program."""
 
 
-#: The most trees one process will open. Every tree carries a journal, a version store and its share of
-#: terminals, so a number has to exist; it is a constant until asks for a setting.
 MAX_TREES = 8
+"""The most trees one process will open. Every tree carries a journal, a version store and its share of
+terminals, so a number has to exist; it is a constant until asks for a setting.
+"""
 
 
 class _Tree(NamedTuple):
@@ -139,6 +144,10 @@ class _Defaults(NamedTuple):
 
     qualifier: str
     journal: Path | str | None
+    checkpoint_rows: int | None
+    """How many rows one conversation may gather before its fold is kept, or ``None`` for this tree's
+    own number.
+    """
     pty: Limits | None
     running: int | None
     rounds: int | None
@@ -168,12 +177,14 @@ class _Kernel:
     patience: float | None
     graded: Grades
     trees: dict[Path, _Tree]
-    #: One count per tree, keyed as the greeting spells a tree's path, and kept by reference: a
-    #: connection made before a tree existed reads it once that tree is open.
     ledgers: dict[str, Ledger]
-    #: The count for what a *connection* says, and no tree owns it — a goodbye, a listing. It is the
-    #: process's own, because those events are about the connection.
+    """One count per tree, keyed as the greeting spells a tree's path, and kept by reference: a
+    connection made before a tree existed reads it once that tree is open.
+    """
     events: Ledger
+    """The count for what a *connection* says, and no tree owns it — a goodbye, a listing. It is the
+    process's own, because those events are about the connection.
+    """
 
     def __init__(
         self,
@@ -260,7 +271,11 @@ class _Kernel:
                 Declaration(HumanChannel, instance=qualifier),
                 Declaration(Offers, instance=qualifier),
                 Declaration(ModelChannel, instance=qualifier, args=(self.share.asked,)),
-                Declaration(Journal, instance=qualifier, args=(SqliteTrail(kept),)),
+                Declaration(
+                    Journal,
+                    instance=qualifier,
+                    args=(SqliteTrail(kept, checkpoint_rows=self.defaults.checkpoint_rows),),
+                ),
                 Declaration(Documents, instance=qualifier, args=(documents_path(kept),)),
                 Declaration(
                     Host,
@@ -540,6 +555,7 @@ async def install(
     skills: Skills | None = None,
     prompt: PromptPlan | None = None,
     journal: Path | str | None = None,
+    checkpoint_rows: int | None = None,
     pty: Limits | None = None,
     running: int | None = None,
     rounds: int | None = None,
@@ -652,6 +668,7 @@ async def install(
         skills=skills,
         prompt=prompt,
         journal=journal,
+        checkpoint_rows=checkpoint_rows,
         pty=pty,
         running=running,
         rounds=rounds,
@@ -795,6 +812,7 @@ async def serve(
     skills: Skills | None = None,
     prompt: PromptPlan | None = None,
     journal: Path | str | None = None,
+    checkpoint_rows: int | None = None,
     pty: Limits | None = None,
     running: int | None = None,
     rounds: int | None = None,
@@ -831,6 +849,7 @@ async def serve(
         skills=skills,
         prompt=prompt,
         journal=journal,
+        checkpoint_rows=checkpoint_rows,
         pty=pty,
         running=running,
         rounds=rounds,
@@ -900,6 +919,7 @@ async def _assembled(
     skills: Skills | None,
     prompt: PromptPlan | None,
     journal: Path | str | None,
+    checkpoint_rows: int | None,
     pty: Limits | None,
     running: int | None,
     rounds: int | None,
@@ -952,6 +972,7 @@ async def _assembled(
         _Defaults(
             qualifier=host,
             journal=journal,
+            checkpoint_rows=checkpoint_rows,
             pty=pty,
             running=running,
             rounds=rounds,

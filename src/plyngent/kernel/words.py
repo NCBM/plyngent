@@ -14,8 +14,8 @@ the same two functions.
 
 from __future__ import annotations
 
-#: The vowels, for the one rule that looks at the letter before the last one: ``days`` and ``entries``.
 _VOWELS = frozenset("aeiou")
+"""The vowels, for the one rule that looks at the letter before the last one: ``days`` and ``entries``."""
 
 
 def plural(count: int, noun: str) -> str:

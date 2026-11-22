@@ -71,9 +71,10 @@ if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
 
 
-#: The tag a session's own facts carry, so a projection can skip one unread — the same trick the
-#: messages use. It is spelled once here because it is half of the record's identity.
 STATE_CHANGE_TAG = "state-change"
+"""The tag a session's own facts carry, so a projection can skip one unread — the same trick the
+messages use. It is spelled once here because it is half of the record's identity.
+"""
 
 
 class StateChange(Struct, tag=STATE_CHANGE_TAG, frozen=True, kw_only=True):
@@ -94,14 +95,16 @@ class StateChange(Struct, tag=STATE_CHANGE_TAG, frozen=True, kw_only=True):
     value: str = ""
 
 
-#: The tag a summary carries. Spelled here because it is half of the record's identity, the same way a
-#: state change's is.
 SUMMARY_TAG = "summary"
+"""The tag a summary carries. Spelled here because it is half of the record's identity, the same way a
+state change's is.
+"""
 
-#: What a model is told around a summary's text: the heading says this block is a compression of what
-#: somebody said, and the closing line says what to do with it. Model-visible wording, so
-#: it is spelled once and pinned by a test.
 SUMMARY_HEADING = "Conversation summary (compacted):"
+"""What a model is told around a summary's text: the heading says this block is a compression of what
+somebody said, and the closing line says what to do with it. Model-visible wording, so
+it is spelled once and pinned by a test.
+"""
 SUMMARY_TAIL = "Continue from this summary. Prefer not to re-ask for information already covered."
 
 
@@ -124,14 +127,15 @@ class Summary(Struct, tag=SUMMARY_TAG, frozen=True, kw_only=True):
     replaces: tuple[str, str] | None = None
 
 
-#: The tag one reminder carries. Spelled here because it is half of the record's identity.
 NOTICE_TAG = "notice"
+"""The tag one reminder carries. Spelled here because it is half of the record's identity."""
 
-#: What a notice's text begins with, so that the harness speaking is not read as a person speaking.
-#: In the row, because the byte a model reads has to be
-#: the byte the log keeps: a projection that added a marker would be a second version of a line, and an
-#: offline reader would have to know to add it back.
 NOTICE_MARKER = "[notice from harness]"
+"""What a notice's text begins with, so that the harness speaking is not read as a person speaking.
+In the row, because the byte a model reads has to be
+the byte the log keeps: a projection that added a marker would be a second version of a line, and an
+offline reader would have to know to add it back.
+"""
 
 
 class Notice(Struct, tag=NOTICE_TAG, frozen=True, kw_only=True):
@@ -157,12 +161,13 @@ class Notice(Struct, tag=NOTICE_TAG, frozen=True, kw_only=True):
     summary: str = ""
 
 
-#: The tag one failed asking carries. Its own record kind, and the third of them: a state change is what a
-#: session knows, a summary is what a conversation was compressed into, and an attempt is what happened to
-#: a request that never became an answer. No model reads it, so it stays out of the projector — and it is
-#: written as a **root**, so it sits beside the conversation and can never become the
-#: place a turn continues from.
 ATTEMPT_TAG = "attempt"
+"""The tag one failed asking carries. Its own record kind, and the third of them: a state change is what a
+session knows, a summary is what a conversation was compressed into, and an attempt is what happened to
+a request that never became an answer. No model reads it, so it stays out of the projector — and it is
+written as a **root**, so it sits beside the conversation and can never become the
+place a turn continues from.
+"""
 
 
 class Attempt(Struct, tag=ATTEMPT_TAG, frozen=True, kw_only=True):
@@ -192,16 +197,18 @@ class Attempt(Struct, tag=ATTEMPT_TAG, frozen=True, kw_only=True):
     says: str = ""
 
 
-#: The tag a prune carries. Spelled here because it is half of the record's identity.
 WITHHELD_TAG = "prune"
+"""The tag a prune carries. Spelled here because it is half of the record's identity."""
 
-#: A person asked for this stretch to stop being shown. The default, and what every row written before
-#: the distinction existed means.
 BY_PERSON = "person"
+"""A person asked for this stretch to stop being shown. The default, and what every row written before
+the distinction existed means.
+"""
 
-#: The budget asked: the conversation stopped fitting, so the oldest whole rounds were put aside. Nobody
-#: wanted these words gone — which is why what they said is kept, and only hidden from the model.
 BY_BUDGET = "budget"
+"""The budget asked: the conversation stopped fitting, so the oldest whole rounds were put aside. Nobody
+wanted these words gone — which is why what they said is kept, and only hidden from the model.
+"""
 
 
 class Withheld(Struct, tag=WITHHELD_TAG, frozen=True, kw_only=True):
@@ -228,8 +235,8 @@ class Withheld(Struct, tag=WITHHELD_TAG, frozen=True, kw_only=True):
     by: str = BY_PERSON
 
 
-#: The tag one turn's end carries. Spelled here because it is half of the record's identity.
 TURN_ENDED_TAG = "turn-ended"
+"""The tag one turn's end carries. Spelled here because it is half of the record's identity."""
 
 
 class TurnEnded(Struct, tag=TURN_ENDED_TAG, frozen=True, kw_only=True):
@@ -249,16 +256,17 @@ class TurnEnded(Struct, tag=TURN_ENDED_TAG, frozen=True, kw_only=True):
 
     turn: int = 0
     reason: str = ""
-    #: Which kind of trouble ended it, when a model could not be asked — empty otherwise.
     failure: str = ""
-    #: Which kind of turn this was. The one thing a projection cannot work out for itself: nothing else
-    #: in a row says whose rows they are, and an ``aside`` turn's rows are in the log and out of the
-    #: model's conversation until somebody keeps them.
+    """Which kind of trouble ended it, when a model could not be asked — empty otherwise."""
     kind: str = ""
+    """Which kind of turn this was. The one thing a projection cannot work out for itself: nothing else
+    in a row says whose rows they are, and an ``aside`` turn's rows are in the log and out of the
+    model's conversation until somebody keeps them.
+    """
 
 
-#: The tag one conversation's deletion carries. Spelled here because it is half of the record's identity.
 DELETED_TAG = "deleted"
+"""The tag one conversation's deletion carries. Spelled here because it is half of the record's identity."""
 
 
 class Deleted(Struct, tag=DELETED_TAG, frozen=True, kw_only=True):
@@ -271,8 +279,8 @@ class Deleted(Struct, tag=DELETED_TAG, frozen=True, kw_only=True):
     """
 
 
-#: The tag a kept aside carries. Spelled here because it is half of the record's identity.
 PROMOTED_TAG = "promote"
+"""The tag a kept aside carries. Spelled here because it is half of the record's identity."""
 
 
 class Promoted(Struct, tag=PROMOTED_TAG, frozen=True, kw_only=True):
@@ -286,8 +294,8 @@ class Promoted(Struct, tag=PROMOTED_TAG, frozen=True, kw_only=True):
     turn: int = 0
 
 
-#: The tag one call's changes carry. Spelled here because it is half of the record's identity.
 EFFECT_TAG = "effect"
+"""The tag one call's changes carry. Spelled here because it is half of the record's identity."""
 
 
 class Effect(Struct, tag=EFFECT_TAG, frozen=True, kw_only=True):
@@ -320,23 +328,26 @@ class Effect(Struct, tag=EFFECT_TAG, frozen=True, kw_only=True):
     turn: int = 0
     call: str = ""
     tool: str = ""
-    #: The version this call's bytes are kept under, or empty when this host has no store — a row that
-    #: still says *what* changed when there is nowhere to read the change back from.
     revision: str = ""
+    """The version this call's bytes are kept under, or empty when this host has no store — a row that
+    still says *what* changed when there is nowhere to read the change back from.
+    """
     changed: tuple[str, ...] = ()
     external: tuple[str, ...] = ()
     approvals: tuple[str, ...] = ()
-    #: How many files the tree held when this call's change was too big to compare, or ``0``. A row with
-    #: this and no ``revision`` says the call ran and was not kept, which is a different fact from a call
-    #: that left nothing behind.
     unswept: int = 0
+    """How many files the tree held when this call's change was too big to compare, or ``0``. A row with
+    this and no ``revision`` says the call ran and was not kept, which is a different fact from a call
+    that left nothing behind.
+    """
 
 
-#: The tag one question put to a person carries. Its own record kind, and the fifth of them: a state change
-#: is what a session knows, a summary is what a conversation was compressed into, an attempt is what became
-#: of a request that was never answered, an effect is what one call left different, and a consent is what
-#: one person was asked.
 CONSENT_TAG = "consent"
+"""The tag one question put to a person carries. Its own record kind, and the fifth of them: a state change
+is what a session knows, a summary is what a conversation was compressed into, an attempt is what became
+of a request that was never answered, an effect is what one call left different, and a consent is what
+one person was asked.
+"""
 
 
 class Consent(Struct, tag=CONSENT_TAG, frozen=True, kw_only=True):
@@ -370,9 +381,10 @@ class Consent(Struct, tag=CONSENT_TAG, frozen=True, kw_only=True):
     accepted: bool | None = None
 
 
-#: The tag what one request cost carries. Its own kind, and the sixth: the five before it are what a
-#: conversation says, knows, becomes, hides and leaves behind; this one is what it has spent.
 USAGE_TAG = "usage"
+"""The tag what one request cost carries. Its own kind, and the sixth: the five before it are what a
+conversation says, knows, becomes, hides and leaves behind; this one is what it has spent.
+"""
 
 
 class Usage(Struct, tag=USAGE_TAG, frozen=True, kw_only=True):
@@ -407,10 +419,6 @@ class Usage(Struct, tag=USAGE_TAG, frozen=True, kw_only=True):
     estimate: int = 0
 
 
-#: Everything a row may carry: what a conversation says, what it knows about itself, what it was
-#: compressed into, what the harness told the model, what it has stopped showing, what became of a request
-#: that was never answered, what one call left different, what one person said when they were asked, and
-#: what one request cost.
 type AnyRecord = (
     AnyMessage
     | StateChange
@@ -425,6 +433,11 @@ type AnyRecord = (
     | Promoted
     | Deleted
 )
+"""Everything a row may carry: what a conversation says, what it knows about itself, what it was
+compressed into, what the harness told the model, what it has stopped showing, what became of a request
+that was never answered, what one call left different, what one person said when they were asked, and
+what one request cost.
+"""
 
 
 def as_message(record: AnyRecord) -> AnyMessage | None:
@@ -470,8 +483,8 @@ def kind_of(record: AnyRecord) -> str:
     return tag if isinstance(tag, str) else ""
 
 
-#: How much of a row a picker shows. One line and no more: this is which entry is which.
 PREVIEW_CHARS = 80
+"""How much of a row a picker shows. One line and no more: this is which entry is which."""
 
 
 def preview(record: AnyRecord) -> str:
@@ -540,8 +553,8 @@ class Entry:
     seq: int
     turn: int
     begin_after: str | None
-    #: One tagged record: a message, or a fact about the session (:class:`StateChange`).
     payload: AnyRecord
+    """One tagged record: a message, or a fact about the session (:class:`StateChange`)."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -557,8 +570,8 @@ class Shape:
     roots: tuple[str, ...] = ()
 
 
-#: The tag a snapshot carries in a journal's own table, so a stored row says what it is.
 SNAPSHOT_TAG = "snapshot"
+"""The tag a snapshot carries in a journal's own table, so a stored row says what it is."""
 
 
 class Snapshot(Struct, tag=SNAPSHOT_TAG, frozen=True, kw_only=True):

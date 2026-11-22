@@ -15,9 +15,10 @@ from plyngent.kernel.model import Call, Reply, Result
 from tests.stories.driver import Story
 from tests.stories.model import ScriptedModel, calling, text
 
-#: A client that can run nothing. An offer moves every conversation's tool set when it arrives, and a
-#: story about the number a journal left behind wants it to be nobody else's.
 SILENT = ClientTools(offer=(), handlers={})
+"""A client that can run nothing. An offer moves every conversation's tool set when it arrives, and a
+story about the number a journal left behind wants it to be nobody else's.
+"""
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
@@ -27,9 +28,10 @@ if TYPE_CHECKING:
     type Scripted = Callable[..., Awaitable[Story]]
 
 
-#: The names `tool_require(group="fs")` shows, in the order the table folds them: a story that says what
-#: arrived says all of it, because a listing that lost one would still pass a check for a prefix.
 FS_TOOLS = "copy_path, delete_path, listdir, move_path, new_temporary_workspace, request_directory_access, tree"
+"""The names `tool_require(group="fs")` shows, in the order the table folds them: a story that says what
+arrived says all of it, because a listing that lost one would still pass a check for a prefix.
+"""
 
 
 def _asked(tool: str, *, call: str = "", **arguments: object) -> Call:

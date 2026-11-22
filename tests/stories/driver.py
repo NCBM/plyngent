@@ -64,21 +64,22 @@ if TYPE_CHECKING:
     from plyngent.wire.command import OfferedTool
     from plyngent.wire.link import KernelLink
 
-#: How many short pauses a story may spend waiting for one thing, and how long each pause is.
-#: A bounded count of pauses rather than a deadline: what is waited for is a line arriving, a session
-#: being admitted, a turn stopping. The journal writes on a thread, so a step hands the work over and
-#: waits for it to report back, and a spin of ``sleep(0)`` never lets that thread run; the pause is what
-#: lets the work happen at all. It is a count rather than a deadline, which is why it can afford to be
-#: generous: what is being waited for is a thread being scheduled, and that is a fact about the machine
-#: this suite runs on.
 WAIT_TRIES = 1000
+"""How many short pauses a story may spend waiting for one thing, and how long each pause is.
+A bounded count of pauses rather than a deadline: what is waited for is a line arriving, a session
+being admitted, a turn stopping. The journal writes on a thread, so a step hands the work over and
+waits for it to report back, and a spin of ``sleep(0)`` never lets that thread run; the pause is what
+lets the work happen at all. It is a count rather than a deadline, which is why it can afford to be
+generous: what is being waited for is a thread being scheduled, and that is a fact about the machine
+this suite runs on.
+"""
 WAIT_PAUSE = 0.005
 
-#: The session a story starts in unless it says otherwise.
 SESSION = "main"
+"""The session a story starts in unless it says otherwise."""
 
-#: The transports every story is run over — the kernel's own list.
 TRANSPORTS = KERNEL_TRANSPORTS
+"""The transports every story is run over — the kernel's own list."""
 
 
 class ScriptedHuman:
@@ -152,12 +153,14 @@ class Story:
     _running: asyncio.Task[int]
     _code: int | None
     _leaving: Callable[[], Awaitable[None]] | None
-    #: What the tool-set counter stood at when this story last sent an offer: the offer is answered
-    #: when the counter moves past it, which is the one observable fact an offer produces.
     _offered_at: int = -1
-    #: Whether this story's client offers any tool at all. A client that offers nothing moves no
-    #: counter — there is no change for a kernel to count — so there is nothing for it to wait for.
+    """What the tool-set counter stood at when this story last sent an offer: the offer is answered
+    when the counter moves past it, which is the one observable fact an offer produces.
+    """
     _offers: bool
+    """Whether this story's client offers any tool at all. A client that offers nothing moves no
+    counter — there is no change for a kernel to count — so there is nothing for it to wait for.
+    """
 
     def __init__(
         self,

@@ -25,9 +25,10 @@ if TYPE_CHECKING:
 
 pytestmark = pytest.mark.skipif(repositories.MISSING, reason="the store is built on git, and this machine has none")
 
-#: The scope a version is recorded on. A turn's, in a real run; here, one nothing ever stops, because what
-#: these tests ask is what git was asked.
 _SCOPE = CancelToken().at("turn", "call")
+"""The scope a version is recorded on. A turn's, in a real run; here, one nothing ever stops, because what
+these tests ask is what git was asked.
+"""
 
 
 def _store(root: Path) -> History:

@@ -20,9 +20,10 @@ import pytest
 from plyngent.kernel.cancel import Cancelled, CancelToken
 from plyngent.wire.scope import CancelReason
 
-#: How long the call under test pretends to be reading something. Long enough that a stop lands in the
-#: middle of it, short enough that waiting for it costs nothing worth counting.
 SLOW_SECONDS = 0.2
+"""How long the call under test pretends to be reading something. Long enough that a stop lands in the
+middle of it, short enough that waiting for it costs nothing worth counting.
+"""
 
 
 async def test_a_stopped_call_waits_for_the_thread_it_started() -> None:

@@ -25,12 +25,13 @@ from platformdirs import user_data_path
 if TYPE_CHECKING:
     from pathlib import Path
 
-#: The file's name, in the directory this program keeps its own things in.
 NAME = "profile.toml"
+"""The file's name, in the directory this program keeps its own things in."""
 
-#: The table the pair is written under. One name: a person chooses in the
-#: conversation in front of them, and the last choice is the one that is worth remembering.
 LAST = "last"
+"""The table the pair is written under. One name: a person chooses in the
+conversation in front of them, and the last choice is the one that is worth remembering.
+"""
 
 
 @dataclass(frozen=True, slots=True)

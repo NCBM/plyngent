@@ -54,29 +54,26 @@ if TYPE_CHECKING:
     from plyngent.kernel.cancel import Scope
     from plyngent.kernel.toolresult import DenialKind, Hint
 
-#: What a node gets when it does not ask for a deadline of its own.
 DEFAULT_TIMEOUT_SECONDS = 30.0
-#: How many commands one call may run, however the tree nests.
+"""What a node gets when it does not ask for a deadline of its own."""
 DEFAULT_MAX_NODES = 20
-#: How deep the continuations may nest.
+"""How many commands one call may run, however the tree nests."""
 MAX_DEPTH = 4
-#: How much of one command's output is kept; the rest is said to exist and dropped.
+"""How deep the continuations may nest."""
 NODE_OUTPUT_CAP = 32_000
-#: How much output the whole call may produce before it is stopped.
+"""How much of one command's output is kept; the rest is said to exist and dropped."""
 OUTPUT_BUDGET = 128_000
-#: How much of one pipe is taken at a time: one read, one write, then the next, so a stage that never
-#: finished cannot wait for its predecessor to be over.
+"""How much output the whole call may produce before it is stopped."""
 PIPE_CHUNK = 65_536
-#: How long a command's pipes are still read after its group was killed. What a program said *before* a
-#: deadline is usually the answer to why it hung, and killing it takes the rest with it — but a program
-#: that left the group can hold a pipe open forever, so this is a wait.
+"""How much of one pipe is taken at a time: one read, one write, then the next, so a stage that never
+finished cannot wait for its predecessor to be over.
+"""
 DRAIN_SECONDS = 0.5
+"""How long a command's pipes are still read after its group was killed. What a program said *before* a
+deadline is usually the answer to why it hung, and killing it takes the rest with it — but a program
+that left the group can hold a pipe open forever, so this is a wait.
+"""
 
-#: Variables a caller may not inject: each one changes how a program *it did not write* loads code.
-#: ``PYTHONPATH`` is deliberately absent — ``PYTHONPATH=src pytest`` is how a project runs its own
-#: tests, and a tool that refused it would be refusing the most ordinary command there is. Removing one
-#: of these is not the same act as setting it: a name that is taken away cannot change how anything
-#: loads, so a null is allowed where a value is not.
 DENIED_ENV: frozenset[str] = frozenset(
     {
         "LD_PRELOAD",
@@ -91,6 +88,12 @@ DENIED_ENV: frozenset[str] = frozenset(
         "IFS",
     }
 )
+"""Variables a caller may not inject: each one changes how a program *it did not write* loads code.
+``PYTHONPATH`` is deliberately absent — ``PYTHONPATH=src pytest`` is how a project runs its own
+tests, and a tool that refused it would be refusing the most ordinary command there is. Removing one
+of these is not the same act as setting it: a name that is taken away cannot change how anything
+loads, so a null is allowed where a value is not.
+"""
 
 
 class Stdin(Struct, frozen=True, kw_only=True, tag_field="type"):
@@ -109,8 +112,8 @@ class FromFile(Stdin, tag="file", frozen=True, kw_only=True):
     path: str = ""
 
 
-#: Which command in a chain decides whether the chain worked.
 type Failfast = bool | Literal["simple", "pipefail"]
+"""Which command in a chain decides whether the chain worked."""
 
 
 class Execution(Struct, frozen=True, kw_only=True, forbid_unknown_fields=True):
@@ -192,10 +195,11 @@ class Refused:
     failure: Failure
     message: str
     hints: tuple[Hint, ...] = ()
-    #: Why, machine-readably, when the failure is a denial: this engine refuses a *command* and answers
-    #: with its own value, so the kind travels here and becomes a
-    #: :meth:`~plyngent.kernel.toolresult.ToolResult.denied` at the end.
     denial: DenialKind | None = None
+    """Why, machine-readably, when the failure is a denial: this engine refuses a *command* and answers
+    with its own value, so the kind travels here and becomes a
+    :meth:`~plyngent.kernel.toolresult.ToolResult.denied` at the end.
+    """
 
 
 @dataclass(frozen=True, slots=True)
@@ -213,15 +217,17 @@ class Ran:
     via: str = ""
     fed: bool = False
     mix_stderr: bool = False
-    #: Whether something outlived the kill: a process that left the group and still holds the pipes.
-    #: Nothing portable can stop it, so this is what says it is there — and what a caller's result says
-    #: as ``escaped=true``.
     escaped: bool = False
-    #: How many bytes of this command's output went into the next program of its own chain, when it has
-    #: one. Those bytes are not in ``stdout``: they are the next program's input, and the field exists so
-    #: that "there were 40 000 of them" is said instead of a body that silently ended early. A count of
-    #: bytes, taken before any decode, because the pipe carried bytes.
+    """Whether something outlived the kill: a process that left the group and still holds the pipes.
+    Nothing portable can stop it, so this is what says it is there — and what a caller's result says
+    as ``escaped=true``.
+    """
     handed: int | None = None
+    """How many bytes of this command's output went into the next program of its own chain, when it has
+    one. Those bytes are not in ``stdout``: they are the next program's input, and the field exists so
+    that "there were 40 000 of them" is said instead of a body that silently ended early. A count of
+    bytes, taken before any decode, because the pipe carried bytes.
+    """
 
     @property
     def failed(self) -> bool:
@@ -256,8 +262,8 @@ class Batch:
         return self.stopped is not None or self.halted
 
 
-#: Asked once per node, before it is spawned: allow this node as resolved, or say why it does not run.
 type Gate = Callable[[Execution, Path], Awaitable[Permit | Refused]]
+"""Asked once per node, before it is spawned: allow this node as resolved, or say why it does not run."""
 
 
 def validate(tree: Sequence[Execution]) -> int:
@@ -808,12 +814,13 @@ class _Stage:
     handed: int = 0
     hung: bool = False
     escaped: bool = False
-    #: The file a ``pipe`` string redirected this stage's output into, when it is the last stage, and the
-    #: path it is, so a write that fails can name the file the call asked for.
     sink: BinaryIO | None = None
+    """The file a ``pipe`` string redirected this stage's output into, when it is the last stage, and the
+    path it is, so a write that fails can name the file the call asked for.
+    """
     sink_path: Path | None = None
-    #: Why the redirect stopped: the file was opened, and writing to it failed later.
     write_error: OSError | None = None
+    """Why the redirect stopped: the file was opened, and writing to it failed later."""
 
 
 class _CannotStartError(Exception):

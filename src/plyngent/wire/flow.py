@@ -44,6 +44,7 @@ class Ack(Struct, frozen=True, kw_only=True):
     """Everything up to and including each mark has been rendered; nothing before them needs replaying."""
 
     marks: tuple[Mark, ...] = ()
-    #: Whether these marks are a claim about a connection that is gone — the first frame of a client that
-    #: came back. Only the first claim on a connection is answered.
     resume: bool = False
+    """Whether these marks are a claim about a connection that is gone — the first frame of a client that
+    came back. Only the first claim on a connection is answered.
+    """

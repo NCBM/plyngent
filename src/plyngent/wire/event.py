@@ -71,19 +71,21 @@ class Refusal(StrEnum):
     """
 
     NO_SESSION = "no-session"
-    #: Nothing to ask: no model is installed at all, or this conversation has not chosen one of the models
-    #: its route offers. One word, because a client's next move is the same either way.
     NO_MODEL = "no-model"
+    """Nothing to ask: no model is installed at all, or this conversation has not chosen one of the models
+    its route offers. One word, because a client's next move is the same either way.
+    """
     BUSY = "busy"
     NO_HOST = "no-host"
-    #: A pointer into an entry this conversation does not have: a parent, a summary's span, a prune's
-    #: target, or the row a copy was asked to read from. Four answers because they are four claims.
     NO_SUCH_ENTRY = "no-such-entry"
+    """A pointer into an entry this conversation does not have: a parent, a summary's span, a prune's
+    target, or the row a copy was asked to read from. Four answers because they are four claims.
+    """
     NOT_A_SPAN = "not-a-span"
     NO_SUCH_TARGET = "no-such-target"
     NO_SUCH_SOURCE = "no-such-source"
-    #: A row this conversation has, whose parent pointer leads nowhere: the chain up from it is broken.
     CHAIN_BROKEN = "chain-broken"
+    """A row this conversation has, whose parent pointer leads nowhere: the chain up from it is broken."""
     NO_ROUTE = "no-route"
     NO_SECOND_STORE = "no-second-store"
     UNKNOWN_STORE = "unknown-store"
@@ -106,28 +108,34 @@ class Refusal(StrEnum):
     NOT_YOURS = "not-yours"
     NO_SHAPE = "no-shape"
     NOT_AN_OBJECT = "not-an-object"
-    #: A turn nobody asked for: ``goal`` is the one kind only this kernel may start, so a client that
-    #: sends one is refused.
     NO_GOAL = "no-goal"
-    #: The kernel is already running as many turns as it may, across every conversation. Not ``busy``:
-    #: that one names a turn of this very session, and this one is a budget for the process.
+    """A turn nobody asked for: ``goal`` is the one kind only this kernel may start, so a client that
+    sends one is refused.
+    """
     TOO_MANY_TURNS = "too-many-turns"
-    #: A retry is started by the command of that name, the same rule
-    #: ``goal`` and ``aside`` follow: the kernel is what decides to ask the model again.
+    """The kernel is already running as many turns as it may, across every conversation. Not ``busy``:
+    that one names a turn of this very session, and this one is a budget for the process.
+    """
     NO_RETRY = "no-retry"
-    #: "Ask again" with nothing to ask about: the conversation has no messages yet, so there is no end of
-    #: the chain to continue from.
+    """A retry is started by the command of that name, the same rule
+    ``goal`` and ``aside`` follow: the kernel is what decides to ask the model again.
+    """
     NOTHING_TO_RETRY = "nothing-to-retry"
-    #: A command or a read named a tree this kernel does not serve, and nothing it can do will change
-    #: that: opening a tree is ``Open``'s job, so one command naming another tree is refused.
+    """"Ask again" with nothing to ask about: the conversation has no messages yet, so there is no end of
+    the chain to continue from.
+    """
     NO_WORKSPACE = "no-workspace"
-    #: The path a client named is not a directory, so there is nothing there to work in.
+    """A command or a read named a tree this kernel does not serve, and nothing it can do will change
+    that: opening a tree is ``Open``'s job, so one command naming another tree is refused.
+    """
     NOT_A_WORKSPACE = "not-a-workspace"
-    #: The tree named is inside, or around, one already open. Two trees that overlap would each keep
-    #: their own locks and their own versions and change the same files without knowing it.
+    """The path a client named is not a directory, so there is nothing there to work in."""
     NESTED_WORKSPACE = "nested-workspace"
-    #: This process already has as many trees open as it will open at once.
+    """The tree named is inside, or around, one already open. Two trees that overlap would each keep
+    their own locks and their own versions and change the same files without knowing it.
+    """
     TOO_MANY_WORKSPACES = "too-many-workspaces"
+    """This process already has as many trees open as it will open at once."""
 
 
 class Event(Struct, frozen=True, kw_only=True, tag_field="event"):
@@ -396,8 +404,8 @@ class ResumeRefused(Event, tag="resume-refused", frozen=True, kw_only=True):
 
     session: str = ""
     reason: Refusal = Refusal.NO_SECOND_STORE
-    #: The journal the command named, when it named one: an empty name is the other half of the answer.
     store: str = ""
+    """The journal the command named, when it named one: an empty name is the other half of the answer."""
 
 
 class Seeded(Event, tag="seeded", frozen=True, kw_only=True):
@@ -485,16 +493,16 @@ class PersistProblem(StrEnum):
     failure, which the person can report and cannot repair by hand.
     """
 
-    #: This program was started without a configuration file, so there is nothing to write back into.
     NO_FILE = "no-file"
-    #: The file's text is not the text this process read: somebody edited it, and their edit wins.
+    """This program was started without a configuration file, so there is nothing to write back into."""
     STALE = "stale"
-    #: The file declares no route of that name, so there is no table to write.
+    """The file's text is not the text this process read: somebody edited it, and their edit wins."""
     NOT_IN_FILE = "not-in-file"
-    #: The write would have produced a file this build cannot read back, so it was not made.
+    """The file declares no route of that name, so there is no table to write."""
     INVALID = "invalid"
-    #: The machine refused: no permission, no space, or a rename that did not happen.
+    """The write would have produced a file this build cannot read back, so it was not made."""
     REFUSED = "refused"
+    """The machine refused: no permission, no space, or a rename that did not happen."""
 
 
 class Persisted(Event, tag="persisted", frozen=True, kw_only=True):
@@ -583,8 +591,8 @@ class ModelSet(Event, tag="model-set", frozen=True, kw_only=True):
     model: str = ""
     epoch: int = 0
     opening: bool = False
-    #: How many tokens this model can hold at once, or zero when nobody stated one.
     context_window: int = 0
+    """How many tokens this model can hold at once, or zero when nobody stated one."""
 
 
 class RouteRefused(Event, tag="route-refused", frozen=True, kw_only=True):
@@ -783,14 +791,13 @@ class Entry(Struct, frozen=True, kw_only=True):
     begin_after: str | None = None
     kind: str = ""
     session: str = ""
-    #: The turn that appended it, or ``0`` for entries that belong to no turn (a summary, a prune).
     turn: int = 0
+    """The turn that appended it, or ``0`` for entries that belong to no turn (a summary, a prune)."""
     preview: str = ""
-    #: How many entries name this one as their parent. ``0`` makes it a head.
     children: int = 0
+    """How many entries name this one as their parent. ``0`` makes it a head."""
 
 
-#: The union to decode into: msgspec dispatches on the tag for a union.
 type AnyEvent = (
     TurnStarted
     | TurnFinished
@@ -832,3 +839,4 @@ type AnyEvent = (
     | GoalRefused
     | Batch
 )
+"""The union to decode into: msgspec dispatches on the tag for a union."""

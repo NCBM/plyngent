@@ -42,14 +42,15 @@ if TYPE_CHECKING:
     from plyngent.kernel.lm.thinking import ThinkingSpec
     from plyngent.kernel.model import AnyMessage, Request
 
-#: The word a route names this dialect by.
 MESSAGES = "messages"
+"""The word a route names this dialect by."""
 
-#: What a ``stop_reason`` means when the answer did not simply end.
-#: ``tool_use`` and ``stop_sequence`` are absent because neither is being cut off: one asked for a
-#: tool and the other met a stop string the caller supplied. ``refusal`` is ``DENIED`` — the provider
-#: decided not to answer, and asking again would not change its mind.
 _CUT: dict[str, Failure] = {"max_tokens": Failure.LIMIT, "refusal": Failure.DENIED}
+"""What a ``stop_reason`` means when the answer did not simply end.
+``tool_use`` and ``stop_sequence`` are absent because neither is being cut off: one asked for a
+tool and the other met a stop string the caller supplied. ``refusal`` is ``DENIED`` — the provider
+decided not to answer, and asking again would not change its mind.
+"""
 
 
 class Messages(Codec):

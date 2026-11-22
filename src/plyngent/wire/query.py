@@ -128,10 +128,10 @@ class Reply(Struct, frozen=True, kw_only=True, tag_field="reply"):
 class Reached(Struct, frozen=True, kw_only=True):
     """One path a conversation may reach, as the two words a person needs: which, and how far."""
 
-    #: Written the way the path tools write a path: relative to the workspace where that is shorter.
     path: str = ""
-    #: The access mode's own word — the same one the grant was asked with.
+    """Written the way the path tools write a path: relative to the workspace where that is shorter."""
     mode: str = ""
+    """The access mode's own word — the same one the grant was asked with."""
 
 
 class GrantTable(Reply, tag="grant-table", frozen=True, kw_only=True):

@@ -44,10 +44,6 @@ if TYPE_CHECKING:
 
     from plyngent.kernel.toolspec import ToolSpec
 
-#: Every tool this kernel has, as the modules declare them.
-#: The net group is here in full, and some of its tools need a backend to be installed before a session
-#: may reach them; that is a fact about the set a kernel is serving, decided where the set is assembled
-#:, never by leaving a tool out of the table of what exists.
 BUILTIN: tuple[ToolSpec, ...] = (
     *document.SPECS,
     *fs.SPECS,
@@ -57,18 +53,19 @@ BUILTIN: tuple[ToolSpec, ...] = (
     *session.SPECS,
     *vcs.SPECS,
 )
+"""Every tool this kernel has, as the modules declare them.
+The net group is here in full, and some of its tools need a backend to be installed before a session
+may reach them; that is a fact about the set a kernel is serving, decided where the set is assembled
+, never by leaving a tool out of the table of what exists.
+"""
 
-#: Every tool this build declares, installed or not: ``BUILTIN`` plus the ones a kernel serves only when
-#: something was installed for them — a web backend for two of the net tools, a skills directory for all
-#: five skill tools. A structural check walks this — a schema is a promise to a model whether or not this
-#: particular kernel has what is behind it, and a tool left out of the walk is a tool nobody checks.
 EVERY: tuple[ToolSpec, ...] = (*BUILTIN, *net.CONDITIONAL, *skills.SPECS)
+"""Every tool this build declares, installed or not: ``BUILTIN`` plus the ones a kernel serves only when
+something was installed for them — a web backend for two of the net tools, a skills directory for all
+five skill tools. A structural check walks this — a schema is a promise to a model whether or not this
+particular kernel has what is behind it, and a tool left out of the walk is a tool nobody checks.
+"""
 
-#: The tools a session has without having asked for anything, named one by one.
-#: A group is the unit of asking and a name is the unit of keeping, and the two answer different
-#: questions: "what arrives together" is about the model's attention, "what is always there" is about
-#: what a conversation cannot start without. So this is a list of names— a
-#: group whose members are all here is simply never worth mentioning in the index line.
 RESIDENT: tuple[str, ...] = (
     "read",
     "documents",
@@ -91,11 +88,18 @@ RESIDENT: tuple[str, ...] = (
     # shown this one before it could ask for anything else could not ask at all.
     "tool_require",
 )
+"""The tools a session has without having asked for anything, named one by one.
+A group is the unit of asking and a name is the unit of keeping, and the two answer different
+questions: "what arrives together" is about the model's attention, "what is always there" is about
+what a conversation cannot start without. So this is a list of names— a
+group whose members are all here is simply never worth mentioning in the index line.
+"""
 
 
-#: What a session is told when no client is attached: the asking tools are not in the table at all, and
-#: a model that is not told why would call one of them and be refused for a name nobody has.
 NOBODY = "no interactive client is attached, so nothing can ask a person a question"
+"""What a session is told when no client is attached: the asking tools are not in the table at all, and
+a model that is not told why would call one of them and be refused for a name nobody has.
+"""
 
 
 class ToolCatalog:

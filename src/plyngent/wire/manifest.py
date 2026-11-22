@@ -26,17 +26,18 @@ if TYPE_CHECKING:
     from plyngent.wire.command import Command
     from plyngent.wire.query import Query
 
-#: Bumped whenever a wire type changes shape. A client whose major differs is refused.
 PROTOCOL_VERSION = 1
+"""Bumped whenever a wire type changes shape. A client whose major differs is refused."""
 
-#: Defaults the kernel offers; a manifest may carry different values.
 DEFAULT_ACK_INTERVAL = 2.0
+"""Defaults the kernel offers; a manifest may carry different values."""
 DEFAULT_DEAD_AFTER = 8.0
 
-#: The capability a client looks for before it offers anything: without it the kernel refuses every
-#: ``Offer`` it is sent. A kernel that cannot run a client's tools must not be told about them, so the
-#: client learns it from the document it reads at handshake time.
 CLIENT_OFFER = "client-offer"
+"""The capability a client looks for before it offers anything: without it the kernel refuses every
+``Offer`` it is sent. A kernel that cannot run a client's tools must not be told about them, so the
+client learns it from the document it reads at handshake time.
+"""
 
 
 class CommandSpec(Struct, frozen=True, kw_only=True):
@@ -84,24 +85,27 @@ class KernelManifest(Struct, frozen=True, kw_only=True):
 
     protocol_version: int = PROTOCOL_VERSION
     kernel: str = "plyngent"
-    #: Which run of this kernel this is. A client that remembered how far it had read on a *previous*
-    #: run is holding a number from another count, so it compares this first and claims nothing when it
-    #: differs.
     epoch: str = ""
-    #: The trees this kernel serves, as it resolved them, each with the name to show for it. A frontend
-    #: reads it to learn what it may mean — and, when it has to ask a person, to have something to ask
-    #: about: the alternative is guessing a directory, which is a session that edits a tree nobody was
-    #: looking at.
-    #: It is a *snapshot*: a tree that is not here is one this kernel has not been
-    #: asked for yet, and ``Open`` is what asks. It is also not a declaration of what this
-    #: connection means — that is :class:`~plyngent.wire.bind.Bind`'s, said after this is read.
+    """Which run of this kernel this is. A client that remembered how far it had read on a *previous*
+    run is holding a number from another count, so it compares this first and claims nothing when it
+    differs.
+    """
     workspaces: tuple[WorkspaceRow, ...] = ()
+    """The trees this kernel serves, as it resolved them, each with the name to show for it. A frontend
+    reads it to learn what it may mean — and, when it has to ask a person, to have something to ask
+    about: the alternative is guessing a directory, which is a session that edits a tree nobody was
+    looking at.
+    It is a *snapshot*: a tree that is not here is one this kernel has not been
+    asked for yet, and ``Open`` is what asks. It is also not a declaration of what this
+    connection means — that is :class:`~plyngent.wire.bind.Bind`'s, said after this is read.
+    """
     commands: tuple[CommandSpec, ...] = ()
-    #: The reads, beside the commands: a person asking "which paths may this reach" is one question
-    #: whether it is asked with a slash word or a button.
     queries: tuple[QuerySpec, ...] = ()
-    #: What this build can do — "pty", "notify", "client-offer", … Read by the client, never by a turn.
+    """The reads, beside the commands: a person asking "which paths may this reach" is one question
+    whether it is asked with a slash word or a button.
+    """
     caps: tuple[str, ...] = ()
+    """What this build can do — "pty", "notify", "client-offer", … Read by the client, never by a turn."""
     ack_interval: float = DEFAULT_ACK_INTERVAL
     dead_after: float = DEFAULT_DEAD_AFTER
 
