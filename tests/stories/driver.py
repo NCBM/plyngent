@@ -154,6 +154,9 @@ class Story:
     #: What the tool-set counter stood at when this story last sent an offer: the offer is answered
     #: when the counter moves past it, which is the one observable fact an offer produces.
     _offered_at: int = -1
+    #: Whether this story's client offers any tool at all. A client that offers nothing moves no
+    #: counter — there is no change for a kernel to count — so there is nothing for it to wait for.
+    _offers: bool
 
     def __init__(
         self,
@@ -185,6 +188,7 @@ class Story:
         self.editor = ScriptedHuman(focus=session, err=self._err)
         self._code = None
         self._leaving = leaving
+        self._offers = bool(tools.offer)
         self.app = App(
             client,
             session=session,
@@ -676,6 +680,9 @@ class Story:
         the same lane, so a story that read the tool set before it landed would be one change short of
         where the program is.
 
+        A client that offers no tool is the one case with nothing to wait for: an offer that attaches
+        nothing moves no counter, because a kernel counts the changes it made and this is not one.
+
         A frontend that was pointed at an address has nothing of the kernel in hand, and it does not need
         to wait: the opening commands are sent by this client's own loop before it reads a line, so a
         story cannot get in front of them.
@@ -683,7 +690,8 @@ class Story:
         if self.kernel is None:
             return
         await self._wait_until(f"the kernel never admitted {self.session!r}", self._admitted)
-        await self._wait_until("this client's own offer was never answered", lambda: self.toolset_epoch > 0)
+        if self._offers:
+            await self._wait_until("this client's own offer was never answered", lambda: self.toolset_epoch > 0)
 
     def _admitted(self) -> bool:
         """Whether the session object exists yet — which is what ``Open`` produces."""
