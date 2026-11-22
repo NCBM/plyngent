@@ -20,6 +20,7 @@ from typing import TYPE_CHECKING, cast
 import pytest
 
 from plyngent import config
+from plyngent.cli import line, profile
 from plyngent.cli.offers import TERMINAL
 from plyngent.kernel import journal
 from tests.loopback import Site, handler
@@ -67,16 +68,16 @@ def nothing_is_kept_in_the_persons_data_directory(monkeypatch: pytest.MonkeyPatc
     nobody named one, and the configuration file a program is started from when nobody named one. Both
     would otherwise be the directories and files of whoever ran the suite — so a suite run picks up that
     person's routes and secrets, which is how a test that passed last night fails after somebody edited
-    their own ``config.toml``.
+    their own ``config.toml``. The client's own files are the same directory, and the same hazard.
 
     Every module that spells the directory is redirected here, because they are independent readers of
-    one fact: the journal and the configuration. A module left out is a leak, and ``test_structure``
-    holds the list.
+    one fact: the journal, the configuration, and the client's own history and marks. A module left out
+    is a leak, and ``test_structure`` holds the list.
 
     The answer is what ``tmp_path`` is for, and it is returned so a test may assert about it.
     """
     home = tmp_path / "data"
-    for module in (journal, config):
+    for module in (journal, config, profile, line):
         monkeypatch.setattr(module, "user_data_path", lambda name, home=home: home / name)
     return home / "plyngent"
 
