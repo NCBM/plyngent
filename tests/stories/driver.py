@@ -643,6 +643,19 @@ class Story:
             lambda: self._session_component().model == model,
         )
 
+    async def arrived(self, group: str) -> None:
+        """Wait until a group a conversation asked for is in the table — the fact a late arrival produces.
+
+        The round that asked stopped waiting, so nothing on this story's screen says the group came up:
+        what moved is the session's tool set, and a group arriving is one change of it. Waiting on the
+        counter is waiting on the arrival, and the next request is assembled from it.
+        """
+        at = self.toolset_epoch
+        await self._wait_until(
+            f"the group {group!r} never arrived; the tool set stands at {self.toolset_epoch} and stood at {at}",
+            lambda: self.toolset_epoch > at,
+        )
+
     async def offered(self) -> None:
         """Wait until the offer this story sent has been answered — the table moved, or it was refused.
 
