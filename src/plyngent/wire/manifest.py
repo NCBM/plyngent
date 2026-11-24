@@ -101,7 +101,10 @@ class KernelManifest(Struct, frozen=True, kw_only=True):
     whether it is asked with a slash word or a button.
     """
     caps: tuple[str, ...] = ()
-    """What this build can do — "pty", "notify", "client-offer", … Read by the client, never by a turn."""
+    """What this build can do — "pty", "client-offer", … Read by the client, never by a turn. What a
+    *frontend* can do is not here: the kernel promises nothing about a desktop or a keyboard, because
+    those are the client's own.
+    """
     ack_interval: float = DEFAULT_ACK_INTERVAL
     dead_after: float = DEFAULT_DEAD_AFTER
 
