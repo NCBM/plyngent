@@ -66,6 +66,7 @@ from plyngent.kernel.skills import Skills
 from plyngent.kernel.turn import DEFAULT_DEPTH, DEFAULT_GOAL_DEPTH, DEFAULT_GOALS, DEFAULT_ROUNDS
 from plyngent.kernel.workspace import WorkspaceConfig
 from plyngent.kernel.writing import Written
+from plyngent.wire.ask import Severity
 from plyngent.wire.event import PersistProblem
 
 if TYPE_CHECKING:
@@ -88,6 +89,11 @@ NOTIFY_MODULE = "desktop_notifier"
 #: follow. Both are seconds, and both are what a program nobody configured gets.
 DEFAULT_NOTIFY_GRACE = 10.0
 DEFAULT_NOTIFY_INTERVAL = 30.0
+
+#: How long a round waits for a group that is still coming up before it goes on without it. A server on
+#: another machine may take longer than a conversation should, so what arrives late arrives in the
+#: background and is said then.
+DEFAULT_MCP_WAIT = 2.0
 
 
 class ConfigError(Exception):
@@ -217,6 +223,37 @@ class PluginsFile(Struct, forbid_unknown_fields=True, kw_only=True):
     enable: tuple[str, ...] = ()
 
 
+class McpServerFile(Struct, forbid_unknown_fields=True, kw_only=True):
+    """``[[mcp.server]]``: one program this program may speak the Model Context Protocol to.
+
+    ``command`` is a list of arguments and never a line, because a shell is a way to run something this
+    build cannot read before running it: a file that wants one names the shell.
+
+    ``env`` is added to this process's environment and cannot take a name away, because a server is not a
+    caller's own command. ``cwd`` is resolved against this file, and an empty one runs where the program
+    was started. ``severity`` is the level a call to this server's tools asks at — per server, because
+    what one server is asked to do is nobody else's fact.
+    """
+
+    name: str
+    command: tuple[str, ...]
+    env: dict[str, str] = msgspec.field(default_factory=dict)
+    cwd: str = ""
+    severity: Severity = Severity.DANGER
+
+
+class McpFile(Struct, forbid_unknown_fields=True, kw_only=True):
+    """``[mcp]``: the servers this program can ask, and how long a round waits for one to come up.
+
+    ``wait_seconds`` answers "the group is still coming up" inside a round: a server that takes longer is
+    left to arrive in the background, and the conversation is told when it does. ``0`` is a program that
+    never waits, which is what a server somebody knows is slow asks for.
+    """
+
+    wait_seconds: Annotated[float, msgspec.Meta(ge=0)] = DEFAULT_MCP_WAIT
+    server: list[McpServerFile] = msgspec.field(default_factory=list)
+
+
 class SkillsFile(Struct, forbid_unknown_fields=True, kw_only=True):
     """``[skills]``: extra roots to look in, and whether the standard three are still read."""
 
@@ -309,6 +346,7 @@ class ConfigFile(Struct, forbid_unknown_fields=True, kw_only=True):
     trash: TrashFile | None = None
     journal: JournalFile | None = None
     plugins: PluginsFile | None = None
+    mcp: McpFile | None = None
     web: WebFile | None = None
 
 
@@ -324,6 +362,30 @@ class Notify:
     enabled: bool | None = None
     grace_seconds: float = DEFAULT_NOTIFY_GRACE
     min_interval_seconds: float = DEFAULT_NOTIFY_INTERVAL
+
+
+@dataclass(frozen=True, slots=True)
+class McpLaunch:
+    """One server as the file named it: the program, where it runs, and how heavy its calls are.
+
+    A value, because the file says what to start and nothing about what was started:
+    the group a server brings is a fact about the program on the other end, and it does not exist until
+    somebody asks for it.
+    """
+
+    name: str
+    argv: tuple[str, ...]
+    env: Mapping[str, str] = field(default_factory=dict[str, str])
+    cwd: Path | None = None
+    severity: Severity = Severity.DANGER
+
+
+@dataclass(frozen=True, slots=True)
+class Mcp:
+    """``[mcp]`` as the two answers a kernel needs: which servers, and how long one may take to come up."""
+
+    wait_seconds: float = DEFAULT_MCP_WAIT
+    servers: tuple[McpLaunch, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -362,6 +424,10 @@ class Settings:
     #: declarations: what a name brings is a fact about this machine, so it is resolved where the kernel
     #: is brought up.
     plugins: tuple[str, ...] = ()
+    #: The servers this program may ask, as the file named them, and how long a round waits for one to
+    #: come up. Values, because the group a server brings is a fact about a program
+    #: on the other end, which no file can know.
+    mcp: Mcp = field(default_factory=Mcp)
     #: How many rows one conversation may gather before its fold is kept beside the log: the cadence
     #: ``[journal] checkpoint_rows`` sets, and the number a program nobody configured ships with.
     checkpoint_rows: int = DEFAULT_CHECKPOINT_ROWS
@@ -602,6 +668,7 @@ def _settings(
     web = parsed.web or WebFile()
     sandbox = parsed.sandbox or SandboxFile()
     notify = parsed.notify or NotifyFile()
+    mcp = parsed.mcp or McpFile()
     return Settings(
         routes=Routes(routes, default=parsed.default_route),
         web=web_half(routes, engines=web.engines or None, count=web.count, timeout=web.timeout),
@@ -633,6 +700,19 @@ def _settings(
         journal=_resolved(journal.path, path) if journal.path else None,
         checkpoint_rows=journal.checkpoint_rows,
         plugins=(parsed.plugins or PluginsFile()).enable,
+        mcp=Mcp(
+            wait_seconds=mcp.wait_seconds,
+            servers=tuple(
+                McpLaunch(
+                    name=one.name.strip(),
+                    argv=one.command,
+                    env=dict(one.env),
+                    cwd=_resolved(one.cwd, path) if one.cwd else None,
+                    severity=one.severity,
+                )
+                for one in mcp.server
+            ),
+        ),
         document=document,
         source=path,
         text=text,
@@ -670,14 +750,50 @@ def _refused(parsed: ConfigFile, environment: Mapping[str, str]) -> None:
             msg = f"route {one.name!r} takes its secret from {name}, and that variable is not set"
             raise ConfigError(msg)
     for name in parsed.web.engines if parsed.web is not None else ():
-        if WEB_PROVIDERS.named(name) is None:
-            msg = f"[web].engines names {name!r}, which this build does not have; it has {WEB_PROVIDERS.names()}"
-            raise ConfigError(msg)
+        _engine_refused(name)
     if parsed.notify is not None and parsed.notify.enabled is True and find_spec(NOTIFY_MODULE) is None:
         msg = (
             "[notify].enabled asks for desktop notifications, which this install does not have; "
             "install the notify extra: plyngent[notify]"
         )
+        raise ConfigError(msg)
+    servers: set[str] = set()
+    for server in parsed.mcp.server if parsed.mcp is not None else ():
+        name = server.name.strip()
+        _once(
+            name,
+            servers,
+            f"[mcp] names two servers {name!r}: a tool call would have no way to say which one it meant",
+        )
+        _server_refused(server, name)
+
+
+def _server_refused(server: McpServerFile, name: str) -> None:
+    """Refuse a server this program could not ask, on the two things that are about its name.
+
+    A server's name is the half of every tool name it brings, so a name holding ``__`` would make the tool
+    say two servers where there is one, and a space would leave a name no schema and no call could spell.
+    A row with no command is refused here as well, because a server is a program and a program is
+    arguments.
+    """
+    if not name:
+        msg = "[mcp.server] has no name: the name is half of every tool the server brings"
+        raise ConfigError(msg)
+    if "__" in name:
+        msg = f"[mcp.server] {name!r} holds `__`, which is what separates a server from a tool in one name"
+        raise ConfigError(msg)
+    if any(part.isspace() for part in name):
+        msg = f"[mcp.server] {name!r} holds a space, and a name a tool can be called by cannot"
+        raise ConfigError(msg)
+    if not server.command:
+        msg = f"[mcp.server] {name!r} has no command: a server is a program, written as a list of arguments"
+        raise ConfigError(msg)
+
+
+def _engine_refused(name: str) -> None:
+    """Refuse an engine this build does not have, naming the ones it does."""
+    if WEB_PROVIDERS.named(name) is None:
+        msg = f"[web].engines names {name!r}, which this build does not have; it has {WEB_PROVIDERS.names()}"
         raise ConfigError(msg)
 
 
