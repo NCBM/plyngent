@@ -39,6 +39,11 @@ class Failure(StrEnum):
     LIMIT = "limit"
     TIMEOUT = "timeout"
     PROTOCOL = "protocol"
+    NEXT_TURN = "next_turn"
+    """The call is the right one and it is not for now: the kernel does this itself at the next turn it
+    starts, so the same call would be answered the same way before then. Refused—
+    nothing about the call was wrong, and what it asked for will happen.
+    """
     CLIENT = "client"
     """A tool the client offered was called and never answered: the client is gone, or the deadline
     passed. What it did is unknown on purpose — the effect happened in somebody else's process, so
