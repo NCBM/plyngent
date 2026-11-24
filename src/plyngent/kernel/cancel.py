@@ -224,6 +224,13 @@ class CancelToken:
             _ = self._running.pop(scope, None)
 
 
+type Segments = tuple[str, ...]
+"""One place in a turn's address, as its segments: a call is ``("tool-1",)``, and one step of a program is
+``("tool-3", "s1")``. Segments, because a cancellation segment may hold no slash, and
+a path of them is what lets a step be addressed under the call that runs the program.
+"""
+
+
 @final
 @dataclass(frozen=True, slots=True)
 class Scope:
