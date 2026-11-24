@@ -102,6 +102,24 @@ Zero is "this program never said", the reading ``Caps.context_window`` gets: a t
 model has nothing more to ask for, and nothing here counts them.
 """
 
+DEFAULT_GOALS = 3
+"""How many turns one plan may start by itself before the chain stops, unless `[turn] goals` says
+otherwise. Zero is the same reading ``DEFAULT_ROUNDS`` gets: this program never said, so a finished
+turn with work left in the plan is followed by another one for as long as the plan holds.
+"""
+
+DEFAULT_DEPTH = 3
+"""How many groups the todo stack may hold, unless `[turn] depth` says otherwise. It is the stack's own
+ceiling: past it a push is refused, because a plan broken down more finely than this
+is a plan whose top group is not the thing being worked on.
+"""
+
+DEFAULT_GOAL_DEPTH = 0
+"""The lowest group a plan may drive from when the session says nothing, unless `[turn] goal_depth` says
+otherwise. **Zero is a real value here**: the bottom group is a place to drive
+from, so a plan whose TOP group is the bottom one still keeps the conversation going.
+"""
+
 NO_MORE_ROUNDS = "no more limit for this turn"
 """The two of the three answers to the round wall's question that are not another window: a person
 saying "this turn, no more counting" and a person saying "not any more". The words are the question's
