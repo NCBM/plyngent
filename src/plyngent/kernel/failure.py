@@ -37,6 +37,11 @@ class Failure(StrEnum):
     PERMISSION = "permission"
     BUSY = "busy"
     LIMIT = "limit"
+    BUDGET = "budget"
+    """The program ran past what a program here is given: its wall clock, its number of steps, or the text
+    going in and out of it. It is never retried, because the same program against the same plan reaches
+    the same wall, so the next move is a smaller program.
+    """
     TIMEOUT = "timeout"
     PROTOCOL = "protocol"
     NEXT_TURN = "next_turn"
