@@ -119,6 +119,8 @@ class Reach:
 class Group(StrEnum):
     """The disclosure unit: a group arrives together, with its own playbook section."""
 
+    CODE = "code"
+    """The one group whose tool runs a program of the others: code-shaped tool calling."""
     DOCUMENT = "document"
     FS = "fs"
     META = "meta"

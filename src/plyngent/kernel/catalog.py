@@ -35,7 +35,7 @@ from typing import TYPE_CHECKING
 
 from plyngent.kernel.client import CLIENT
 from plyngent.kernel.model import ToolDecl
-from plyngent.kernel.tools import document, fs, meta, net, process, session, skills, vcs
+from plyngent.kernel.tools import code, document, fs, meta, net, process, session, skills, vcs
 from plyngent.kernel.toolspec import Mutation
 from plyngent.kernel.words import plural
 
@@ -45,6 +45,7 @@ if TYPE_CHECKING:
     from plyngent.kernel.toolspec import ToolSpec
 
 BUILTIN: tuple[ToolSpec, ...] = (
+    *code.SPECS,
     *document.SPECS,
     *fs.SPECS,
     *meta.SPECS,
