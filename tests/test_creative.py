@@ -11,10 +11,10 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 import pytest
-from plyngent_creative.model import ScriptedModel, text
-from plyngent_creative.session import Run
 
 from plyngent.wire.event import AssistantText, Refusal, TurnFinished, TurnRefused, TurnStarted
+from plyngent_creative.model import ScriptedModel, text
+from plyngent_creative.session import Run
 
 if TYPE_CHECKING:
     from pathlib import Path
