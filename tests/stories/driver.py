@@ -480,6 +480,17 @@ class Story:
         self.editor.drafts.put_nowait(Typed(text))
         await asyncio.sleep(0)
 
+    async def asked_a_question(self, count: int = 1) -> None:
+        """Wait until the kernel has put ``count`` questions to this person — the call is mid-flight.
+
+        A tool asks before it runs, so a pending question is the one outside fact that says the call was
+        handed over and is waiting: a story about the ordering has nothing to read until it is there.
+        """
+        await self._wait_until(
+            f"the kernel never asked {count} questions; it asked {len(self.questions())}",
+            lambda: len(self.questions()) >= count,
+        )
+
     # -- what the person sees ------------------------------------------------------
 
     def screen(self) -> tuple[str, ...]:
