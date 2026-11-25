@@ -30,7 +30,6 @@ from pathlib import Path
 from typing import TYPE_CHECKING, override
 
 from composat import Declaration, ServiceNotUpError
-from plyngent_creative.model import ScriptedModel
 
 from plyngent import config as configured
 from plyngent.boot import DEFAULT_HOST, KERNEL_TRANSPORTS, Daemon, Installed, install
@@ -44,6 +43,7 @@ from plyngent.kernel.host import Host
 from plyngent.kernel.session import Session
 from plyngent.wire.command import Offer, SetModel
 from plyngent.wire.query import Unanswered
+from plyngent_creative.model import ScriptedModel
 from tests.cli.screenbox import DEFAULT_COLUMNS, DEFAULT_ROWS, Grid
 
 if TYPE_CHECKING:
