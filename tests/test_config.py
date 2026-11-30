@@ -123,7 +123,6 @@ def test_a_model_that_omits_its_output_ceiling_takes_the_program_default(tmp_pat
     """
     path = _written(
         tmp_path,
-        # The route's own keys first and the model's table last: everything after a sub-table is its own.
         '[[route]]\nname = "one"\ndialect = "chat-completions"\nbase = "http://x"\n'
         '\n[route.models."m"]\npictures = true\n',
     )
@@ -133,6 +132,82 @@ def test_a_model_that_omits_its_output_ceiling_takes_the_program_default(tmp_pat
     assert route is not None
     assert route.models[0].caps.max_output == DEFAULT_MAX_OUTPUT, "the kernel's own number, and not an absence"
     assert route.models[0].caps.pictures is True, "and what the table did state is still what it gets"
+    settings = config.load(path)
+    route = settings.routes.named("one")
+
+    assert route is not None
+    assert route.models[0].caps.max_output == DEFAULT_MAX_OUTPUT, "the kernel's own number, and not an absence"
+    assert route.models[0].caps.pictures is True, "and what the table did state is still what it gets"
+    settings = config.load(path)
+    route = settings.routes.named("one")
+
+    assert route is not None
+    assert route.models[0].caps.max_output == config.DEFAULT_MAX_OUTPUT
+
+
+def test_a_model_overrides_the_global_output_ceiling(tmp_path: Path) -> None:
+    """The file's default is what a model inherits, and a stated field is what that model gets."""
+    path = _written(
+        tmp_path,
+        "[agent]\nmax_output = 32\ncontext_window = 1000\n"
+        '[[route]]\nname = "one"\ndialect = "chat-completions"\nbase = "http://x"\n'
+        '\n[route.models."m"]\n'
+        '[route.models."n"]\nmax_output = 8\ncontext_window = 4\n',
+    )
+
+    settings = config.load(path)
+    route = settings.routes.named("one")
+
+    assert route is not None
+    assert route.models[0].caps.max_output == 32
+    assert route.models[0].caps.context_window == 1000
+    assert route.models[1].caps.max_output == 8
+    assert route.models[1].caps.context_window == 4
+    assert settings.max_tool_result_chars == 32_000
+
+
+def test_a_route_has_one_credential(tmp_path: Path) -> None:
+    """``secret`` and ``secret_from_env`` are the two forms, and a route names one of them."""
+    both = _written(
+        tmp_path,
+        '[[route]]\nname = "one"\ndialect = "chat-completions"\nbase = "http://x"\n'
+        'secret = "literal"\nsecret_from_env = "KEY"\n\n[route.models."m"]\nmax_output = 8\n',
+    )
+    with pytest.raises(config.ConfigError, match="one credential"):
+        _ = config.load(both)
+
+    literal = _written(
+        tmp_path,
+        '[[route]]\nname = "one"\ndialect = "chat-completions"\nbase = "http://x"\n'
+        'secret = "literal"\n\n[route.models."m"]\nmax_output = 8\n',
+        name="literal.toml",
+    )
+    route = config.load(literal).routes.named("one")
+    assert route is not None and route.secret == "literal"
+
+
+def test_assume_public_is_the_ranges_the_file_names(tmp_path: Path) -> None:
+    """A synthetic address range is a value the file states, and a word that is not a range is refused."""
+    path = _written(tmp_path, '[net]\nassume_public = ["198.18.0.0/15"]\n')
+
+    settings = config.load(path)
+
+    assert [str(one) for one in settings.assume_public] == ["198.18.0.0/15"]
+    bad = _written(tmp_path, '[net]\nassume_public = ["not-a-range"]\n', name="bad.toml")
+    with pytest.raises(config.ConfigError, match="not an address range"):
+        _ = config.load(bad)
+
+
+def test_a_server_at_none_is_not_asked(tmp_path: Path) -> None:
+    """``severity = "none"`` is a server whose calls are not questions."""
+    path = _written(
+        tmp_path,
+        '[[mcp.server]]\nname = "local"\ncommand = ["server"]\nseverity = "none"\n',
+    )
+
+    settings = config.load(path)
+
+    assert settings.mcp.servers[0].severity is Severity.NONE
 
 
 def test_a_route_that_never_states_its_window_is_a_route_without_a_denominator(tmp_path: Path) -> None:
