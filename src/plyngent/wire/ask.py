@@ -58,19 +58,21 @@ DEFAULT_ASK_TIMEOUT_SECONDS = 30.0
 
 
 class Severity(StrEnum):
-    """How heavy the question is, in the three levels a person answers differently.
+    """How heavy the question is, in the levels a person answers differently.
 
-    ``ROUTINE`` is what a call asks when it is only being careful — an ordinary write inside the
-    workspace. ``CONFIRM`` is the ordinary "is this the one you meant". ``DANGER`` is the level at
-    which nobody's silence is an answer: a program, a live terminal, something that leaves the
-    workspace or cannot be undone, and the network reaching where it should not.
+    ``NONE`` is a call that is not put to anybody: the work still happens, and nobody is asked first.
+    It is not one of the levels a policy may raise or lower. ``ROUTINE`` is what a call asks when it
+    is only being careful — an ordinary write inside the workspace. ``CONFIRM`` is the ordinary "is
+    this the one you meant". ``DANGER`` is the level at which nobody's silence is an answer: a
+    program, a live terminal, something that leaves the workspace or cannot be undone, and the
+    network reaching where it should not.
 
     It lives on this side of the wire because a question carries it: the
     level is what a client shows, what a policy outsources to an absence, and what a timeout falls
-    back to. "No question at all" is not a level — that is what
-    :class:`~plyngent.kernel.toolspec.Posture.AUTO` says.
+    back to. A call at ``NONE`` never becomes that question.
     """
 
+    NONE = "none"
     ROUTINE = "routine"
     CONFIRM = "confirm"
     DANGER = "danger"
@@ -242,10 +244,10 @@ class FreeText(Ask, tag="free-text", frozen=True, kw_only=True):
 class Secret(Ask, tag="secret", frozen=True, kw_only=True):
     """A line the client must not echo — a passphrase, a token typed into a session.
 
-    Three rules, and they are why this is a kind of its own:
-    the client reads it without echo, it is never carried into an event, a result or a journal
-   , and nothing suggests a value for it — so there is no default, and the buffer the human
-    happened to be typing when this question took the cursor is refused.
+    Three rules, and they are why this is a kind of its own: the client reads it without echo, it is
+    never carried into an event, a result or a journal, and nothing suggests a value for it. There is
+    no default, and the buffer the human happened to be typing when this question took the cursor is
+    refused.
     """
 
 

@@ -379,8 +379,11 @@ class ToolSpec:
         level is the one the declaration names — because the thing agreed to was the ordinary use and
         this call is not it. What a *policy* says above this (:class:`~plyngent.kernel.command.CommandPolicy`,
         the network policy, a grant for a path outside the root) is not here: it arrives at the
-        executor and may only raise what this returns.
+        executor and may only raise what this returns. ``NONE`` is the exception that rule does not
+        reach: a call declared at that level is not a question, and nothing above this may make it one.
         """
+        if self.level() is Severity.NONE:
+            return Asking(Posture.AUTO, None, Severity.NONE)
         for name, level in (self.escalates or {}).items():
             if argument(args, name):
                 return Asking(Posture.ALWAYS, None, level)
@@ -434,6 +437,9 @@ class ToolSpec:
         if not isinstance(level, Severity):
             msg = f"{self.name}: {name!r} escalates to what? name a Severity, not {level!r}"
             raise TypeError(msg)
+        if level is Severity.NONE or self.level() is Severity.NONE:
+            msg = f"{self.name}: {name!r} cannot escalate through none; none is not a level a policy raises or lowers"
+            raise ValueError(msg)
         if _rank(level) < _rank(self.level()):
             msg = (
                 f"{self.name}: {name!r} would lighten the call to {level} — an argument may raise "
