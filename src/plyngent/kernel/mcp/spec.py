@@ -16,6 +16,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, cast
 
 from plyngent.kernel.toolspec import ExternalArgs, Intention, Mutation, Posture, Res, ToolSpec
+from plyngent.wire.ask import Severity
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable, Iterable, Mapping
@@ -23,7 +24,6 @@ if TYPE_CHECKING:
 
     from plyngent.kernel.env import Env
     from plyngent.kernel.toolresult import ToolResult
-    from plyngent.wire.ask import Severity
 
 SEPARATOR = "__"
 """What separates a server from a tool inside one name. The config file refuses a server name holding
@@ -100,7 +100,7 @@ def spec_of(server: str, one: Mapping[str, Any], *, severity: Severity, run: Run
         mutates=Mutation.OUTSIDE,
         # A field the server never declared would fail the decode of every call.
         intention=Intention.OPTIONAL,
-        posture=Posture.ALWAYS,
+        posture=Posture.AUTO if severity is Severity.NONE else Posture.ALWAYS,
         severity=severity,
     )
 
