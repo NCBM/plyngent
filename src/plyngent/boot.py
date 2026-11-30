@@ -29,7 +29,7 @@ from plyngent.kernel.catalog import BUILTIN
 from plyngent.kernel.channel import Channel, InProcChannel
 from plyngent.kernel.client import Offers
 from plyngent.kernel.connection import Connection, TreeRef
-from plyngent.kernel.documents import Documents, documents_path
+from plyngent.kernel.documents import KEEP_CHARS, Documents, documents_path
 from plyngent.kernel.events import HumanChannel
 from plyngent.kernel.history import History, available, history_path
 from plyngent.kernel.host import Host
@@ -63,6 +63,7 @@ from plyngent.wire.manifest import (
 )
 
 if TYPE_CHECKING:
+    import ipaddress
     from collections.abc import Iterable, Mapping
 
     from composat import Component, ComponentKey
@@ -174,6 +175,8 @@ class _Defaults(NamedTuple):
     trash: bool
     writing: Persisting | None
     versions: bool
+    assume_public: tuple[ipaddress.IPv4Network | ipaddress.IPv6Network, ...] = ()
+    keep_chars: int = KEEP_CHARS
 
 
 class _Kernel:
@@ -324,7 +327,12 @@ class _Kernel:
                     instance=qualifier,
                     args=(SqliteTrail(kept, checkpoint_rows=self.defaults.checkpoint_rows),),
                 ),
-                Declaration(Documents, instance=qualifier, args=(documents_path(kept),)),
+                Declaration(
+                    Documents,
+                    instance=qualifier,
+                    args=(documents_path(kept),),
+                    kwargs={"keep_chars": self.defaults.keep_chars},
+                ),
                 Declaration(
                     Host,
                     instance=qualifier,
@@ -346,6 +354,7 @@ class _Kernel:
                         "workspace_config": self.defaults.sandbox,
                         "trash_enabled": self.defaults.trash,
                         "writing": self.defaults.writing,
+                        "assume_public": self.defaults.assume_public,
                     },
                 ),
             ]
@@ -367,19 +376,17 @@ class _Kernel:
     async def find(self, where: str) -> TreeRef | Refusal:
         """The tree at ``where``, opening it when this process may, or the reason it will not.
 
-        Three structural refusals and one about the path: this is the whole of "who may be opened"
-       , and none of them is about permission. A path that is not a directory can never be worked
-        in; a tree that overlaps one already open would keep its own locks and its own versions over the
-        same files, and the two would change each other's work without knowing it; and a process holds a
-        number of trees at once, because every one of them carries a journal, a version store and its
-        share of the terminals.
+        Three structural refusals and one about the path: this is the whole of who may be opened, and
+        none of them is about permission. A path that is not a directory can never be worked in. A tree
+        that overlaps one already open would keep its own locks and its own versions over the same files.
+        A process holds a number of trees at once, because every one of them carries a journal, a version
+        store and its share of the terminals.
 
-        A tree that fails to come up is not a structural refusal — the machine said no — and it is
-        answered with ``NO_HOST``: the tree stays out of the table, and everything else carries on. What
-        this does *not* do is keep a list of what may be opened: reaching this socket is the permission.
+        A tree that fails to come up is answered with ``NO_HOST``: the tree stays out of the table, and
+        everything else carries on. Reaching this socket is the permission.
 
-        An empty name means the tree a client that declared none can only mean — the one this kernel
-        serves, when it serves exactly one. It never opens anything: a kernel with no tree yet, and one
+        An empty name means the tree a client that declared none can only mean, the one this kernel
+        serves, when it serves exactly one. It never opens anything. A kernel with no tree yet, and one
         with several and no default, both answer that the name is not enough to go on.
         """
         if not where:
@@ -726,6 +733,8 @@ async def install(
     grades: Grades | None = None,
     versions: bool = True,
     writing: Persisting | None = None,
+    assume_public: tuple[ipaddress.IPv4Network | ipaddress.IPv6Network, ...] = (),
+    keep_chars: int = KEEP_CHARS,
     components: Iterable[Declaration] = (),
 ) -> Installed:
     """Bring up one workspace and one connection, serving in the background.
@@ -846,6 +855,8 @@ async def install(
         trash=trash,
         versions=versions,
         writing=writing,
+        assume_public=assume_public,
+        keep_chars=keep_chars,
         deadline=deadline,
         grades=grades,
         components=components,
@@ -996,6 +1007,8 @@ async def serve(
     grades: Grades | None = None,
     versions: bool = True,
     writing: Persisting | None = None,
+    assume_public: tuple[ipaddress.IPv4Network | ipaddress.IPv6Network, ...] = (),
+    keep_chars: int = KEEP_CHARS,
     components: Iterable[Declaration] = (),
 ) -> Daemon:
     """Serve every client that reaches one address, over the trees it is given.
@@ -1035,6 +1048,8 @@ async def serve(
         trash=trash,
         versions=versions,
         writing=writing,
+        assume_public=assume_public,
+        keep_chars=keep_chars,
         deadline=deadline,
         grades=grades,
         components=components,
@@ -1109,6 +1124,8 @@ async def _assembled(
     trash: bool,
     versions: bool,
     writing: Persisting | None,
+    assume_public: tuple[ipaddress.IPv4Network | ipaddress.IPv6Network, ...],
+    keep_chars: int,
     deadline: float | None,
     grades: Grades | None,
     components: Iterable[Declaration] = (),
@@ -1174,6 +1191,8 @@ async def _assembled(
             trash=trash,
             versions=versions,
             writing=writing,
+            assume_public=assume_public,
+            keep_chars=keep_chars,
         ),
         patience=DEFAULT_ASK_TIMEOUT_SECONDS if deadline is None else deadline,
         graded=Grades() if grades is None else grades,
@@ -1206,7 +1225,7 @@ def _tool_sets(given: tuple[Declaration, ...]) -> tuple[ToolSet, ...]:
             continue
         try:
             sets.append(cast("ToolSet", one.build()))
-        except Exception as exc: # noqa: BLE001 — a plugin that raised is the sentence
+        except Exception as exc:  # noqa: BLE001 — a plugin that raised is the sentence
             failed[one.key] = exc
     if failed:
         msg = "a tool set this program was given could not be built"

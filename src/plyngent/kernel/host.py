@@ -38,6 +38,8 @@ from plyngent.kernel.workspace import Workspace, WorkspaceConfig
 from plyngent.kernel.writing import Persisting  # noqa: TC001 — a component's field annotation is resolved here
 
 if TYPE_CHECKING:
+    import ipaddress
+    from collections.abc import Sequence
     from pathlib import Path
 
 
@@ -125,9 +127,9 @@ class Host(Component):
     # a version writes none, and the call does not fail.
     history: History | None
     # The one door into the file this program was started from, or ``None`` when it was started without
-    # one. A value: writing is not a lifecycle, and what it may write is one method
-    #. Whoever assembled the host put it here, so a client at the far end of a socket writes the
-    # file on the machine the kernel runs on.
+    # one. A value: writing is not a lifecycle, and what it may write is one method. Whoever assembled
+    # the host put it here, so a client at the far end of a socket writes the file on the machine the
+    # kernel runs on.
     writing: Persisting | None
 
     def __init__(
@@ -148,6 +150,7 @@ class Host(Component):
         goal_depth: int = DEFAULT_GOAL_DEPTH,
         workspace_config: WorkspaceConfig | None = None,
         writing: Persisting | None = None,
+        assume_public: Sequence[ipaddress.IPv4Network | ipaddress.IPv6Network] = (),
     ) -> None:
         super().__init__()
         self.workspace = Workspace(root, workspace_config)
@@ -159,7 +162,7 @@ class Host(Component):
         self.goals = goals
         self.depth = depth
         self.goal_depth = goal_depth
-        self.net = NetPolicy()
+        self.net = NetPolicy(assume_public=assume_public)
         self.locks = Locks()
         self.skills = skills
         self.routes = Routes() if routes is None else routes

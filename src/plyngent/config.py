@@ -25,6 +25,7 @@ writes.
 
 from __future__ import annotations
 
+import ipaddress
 import os
 import tempfile
 from dataclasses import dataclass, field, replace
@@ -45,11 +46,12 @@ from plyngent.boot import engines_for
 from plyngent.boot import install as install_kernel
 from plyngent.boot import serve as serve_kernel
 from plyngent.kernel.command import DEFAULT_COMMAND_DENYLIST
+from plyngent.kernel.documents import KEEP_CHARS
 from plyngent.kernel.journal import DEFAULT_CHECKPOINT_ROWS
 from plyngent.kernel.lm import codec_named
-from plyngent.kernel.lm.caps import Caps
+from plyngent.kernel.lm.caps import Caps, ToolCalls
 from plyngent.kernel.lm.route import DEFAULT_TIMEOUT, ModelEntry, PrefixCache, Route, Routes, RouteWeb
-from plyngent.kernel.lm.thinking import said
+from plyngent.kernel.lm.thinking import Off, ThinkingSpec, said
 from plyngent.kernel.mcp.server import McpServer
 from plyngent.kernel.net.shipped import WEB_PROVIDERS, web_half
 from plyngent.kernel.net.web import DEFAULT_COUNT, Web
@@ -73,7 +75,7 @@ from plyngent.wire.ask import Severity
 from plyngent.wire.event import PersistProblem
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Mapping
+    from collections.abc import Iterable, Mapping, Sequence
 
     from tomlkit.toml_document import TOMLDocument
 
@@ -98,6 +100,11 @@ DEFAULT_MCP_WAIT = DEFAULT_WAIT
 """How long a round waits for a group that is still coming up before it goes on without it, which is the
 same number the tool table falls back to: the file names it because how long a person will stand still
 is not a fact about a protocol.
+"""
+
+DEFAULT_MAX_OUTPUT = 1024
+"""How much room an answer gets when neither the file nor the model states one. The smallest file in the
+README uses this number, so a model that omits the field is the model that file would have named.
 """
 
 
@@ -131,6 +138,14 @@ class PtyFile(Struct, forbid_unknown_fields=True, kw_only=True):
     max_per_session: int = DEFAULT_MAX_PER_SESSION
     session_output_budget: int = DEFAULT_SESSION_OUTPUT_BUDGET
 
+    def into_kernel(self) -> Limits:
+        """These three numbers as the one value a host's terminals are budgeted with."""
+        return Limits(
+            max_sessions=self.max_sessions,
+            max_per_session=self.max_per_session,
+            session_output_budget=self.session_output_budget,
+        )
+
 
 class SandboxFile(Struct, forbid_unknown_fields=True, kw_only=True):
     """``[sandbox]``: what this program will not touch, and what it will not run unasked.
@@ -145,6 +160,17 @@ class SandboxFile(Struct, forbid_unknown_fields=True, kw_only=True):
 
     path_denylist: tuple[str, ...] = ()
     command_denylist: tuple[str, ...] = ()
+
+    def into_kernel(self) -> WorkspaceConfig:
+        """This table as what a workspace refuses, with the programs this build ships with kept.
+
+        The file's command names are **added to** the shipped ones, which stay: a file that could take
+        ``sudo`` off that list would be a way for a typo to run as root.
+        """
+        return WorkspaceConfig(
+            path_denylist=self.path_denylist,
+            command_denylist=DEFAULT_COMMAND_DENYLIST | frozenset(self.command_denylist),
+        )
 
 
 class TrashFile(Struct, forbid_unknown_fields=True, kw_only=True):
@@ -203,6 +229,14 @@ class NotifyFile(Struct, forbid_unknown_fields=True, kw_only=True):
     grace_seconds: Annotated[float, msgspec.Meta(gt=0)] = DEFAULT_NOTIFY_GRACE
     min_interval_seconds: Annotated[float, msgspec.Meta(ge=0)] = DEFAULT_NOTIFY_INTERVAL
 
+    def into_kernel(self) -> Notify:
+        """These three answers as the value a frontend reads, with the tri-state kept."""
+        return Notify(
+            enabled=self.enabled,
+            grace_seconds=self.grace_seconds,
+            min_interval_seconds=self.min_interval_seconds,
+        )
+
 
 class JournalFile(Struct, forbid_unknown_fields=True, kw_only=True):
     """``[journal]``: where the conversation is kept, as one file for the whole workspace.
@@ -258,6 +292,26 @@ class McpFile(Struct, forbid_unknown_fields=True, kw_only=True):
     wait_seconds: Annotated[float, msgspec.Meta(ge=0)] = DEFAULT_MCP_WAIT
     server: list[McpServerFile] = msgspec.field(default_factory=list)
 
+    def into_kernel(self, where: Path) -> Mcp:
+        """The servers as the kernel's value, each ``cwd`` taken against the file that wrote it.
+
+        ``cwd`` empty is the directory this program was started in, which the kernel is never handed as
+        a "wherever I am": the value carries a place, and ``None`` is the one thing it cannot say.
+        """
+        return Mcp(
+            wait_seconds=self.wait_seconds,
+            servers=tuple(
+                McpLaunch(
+                    name=one.name.strip(),
+                    argv=one.command,
+                    env=dict(one.env),
+                    cwd=_resolved(one.cwd, where) if one.cwd else None,
+                    severity=one.severity,
+                )
+                for one in self.server
+            ),
+        )
+
 
 class SkillsFile(Struct, forbid_unknown_fields=True, kw_only=True):
     """``[skills]``: extra roots to look in, and whether the standard three are still read."""
@@ -279,6 +333,14 @@ class WebFile(Struct, forbid_unknown_fields=True, kw_only=True):
     count: Annotated[int, msgspec.Meta(ge=1)] = DEFAULT_COUNT
     timeout: Annotated[float, msgspec.Meta(gt=0)] = WEB_TIMEOUT
 
+    def into_kernel(self, routes: Sequence[Route]) -> Web:
+        """This table as the engines a program has, which is only a question once the routes are known.
+
+        An empty ``engines`` is not an empty program: it is every implementation one of *these* routes
+        installs, in the order they were declared, which is why the route table is handed in.
+        """
+        return web_half(routes, engines=self.engines or None, count=self.count, timeout=self.timeout)
+
 
 class AgentFile(Struct, forbid_unknown_fields=True, kw_only=True):
     """``[agent]``: the two prompt sections a program may replace, since the rest it inherits.
@@ -289,6 +351,65 @@ class AgentFile(Struct, forbid_unknown_fields=True, kw_only=True):
 
     persona: str | None = None
     tool_directives: str | None = None
+    thinking: ThinkingSpec | None = None
+    """What a model inherits when its own table omits the field. A stated field on the model wins, including
+    a thinking shape of ``off``: omission is the only way to take the default.
+    """
+    max_output: Annotated[int, msgspec.Meta(gt=0)] = DEFAULT_MAX_OUTPUT
+    context_window: Annotated[int, msgspec.Meta(ge=0)] = 0
+    max_tool_result_chars: Annotated[int, msgspec.Meta(ge=1)] = KEEP_CHARS
+
+
+class NetFile(Struct, forbid_unknown_fields=True, kw_only=True):
+    """``[net]``: address ranges a resolver's synthetic answers are treated as public.
+
+    ``assume_public`` is what :class:`~plyngent.kernel.net.policy.NetPolicy` already takes. A file names
+    the ranges; the composition root installs them. Empty is the program this tree ships with.
+    """
+
+    assume_public: tuple[str, ...] = ()
+
+    def into_kernel(self) -> tuple[ipaddress.IPv4Network | ipaddress.IPv6Network, ...]:
+        """The ranges these words name, or the sentence that says which one is not a range."""
+        found: list[ipaddress.IPv4Network | ipaddress.IPv6Network] = []
+        for one in self.assume_public:
+            try:
+                found.append(ipaddress.ip_network(one, strict=False))
+            except ValueError:
+                msg = f"[net].assume_public names {one!r}, which is not an address range"
+                raise ConfigError(msg) from None
+        return tuple(found)
+
+
+class ModelFile(Struct, forbid_unknown_fields=True, kw_only=True):
+    """One ``[route.models."<id>"]`` row: the caps it states, and nothing for the ones it leaves out.
+
+    A field left out is the global default (:class:`AgentFile`), which is a different fact from a field
+    set to the same value the default happens to have. ``msgspec.UNSET`` is how the decode keeps that
+    difference, and :meth:`into_kernel` is the one place it is resolved.
+    """
+
+    pictures: bool | msgspec.UnsetType = msgspec.UNSET
+    tools: ToolCalls | msgspec.UnsetType = msgspec.UNSET
+    thinking: ThinkingSpec | msgspec.UnsetType = msgspec.UNSET
+    max_output: Annotated[int, msgspec.Meta(gt=0)] | msgspec.UnsetType = msgspec.UNSET
+    context_window: Annotated[int, msgspec.Meta(ge=0)] | msgspec.UnsetType = msgspec.UNSET
+    stream: bool | msgspec.UnsetType = msgspec.UNSET
+
+    def into_kernel(self, agent: AgentFile) -> Caps:
+        """One model's caps: what this row stated, and the global default for every field it left out."""
+        return Caps(
+            pictures=False if self.pictures is msgspec.UNSET else self.pictures,
+            tools=ToolCalls.ONE if self.tools is msgspec.UNSET else self.tools,
+            thinking=(
+                (Off() if agent.thinking is None else agent.thinking)
+                if self.thinking is msgspec.UNSET
+                else self.thinking
+            ),
+            max_output=agent.max_output if self.max_output is msgspec.UNSET else self.max_output,
+            context_window=agent.context_window if self.context_window is msgspec.UNSET else self.context_window,
+            stream=False if self.stream is msgspec.UNSET else self.stream,
+        )
 
 
 class RouteWebFile(Struct, forbid_unknown_fields=True, kw_only=True):
@@ -308,7 +429,8 @@ class RouteFile(Struct, forbid_unknown_fields=True, kw_only=True):
     """``[[route]]``: one endpoint, spelled the way :class:`~plyngent.kernel.lm.route.Route` is.
 
     The fields are the route's, with two differences and both are the point of having a file at all: the
-    credential arrives as *the name of the variable that holds it*, and a model's table may be empty.
+    credential arrives as the value itself or as *the name of the variable that holds it*, and a model's
+    table may be empty.
 
     ``[route.models."<id>"]`` is one model this endpoint answers for, each with its own caps: one gateway
     serves several ids, what one of them can do is nobody else's fact, and *which* of them answers a
@@ -325,9 +447,13 @@ class RouteFile(Struct, forbid_unknown_fields=True, kw_only=True):
     name: str
     dialect: str
     base: str
+    secret: str = ""
+    """The credential itself. Mutually exclusive with ``secret_from_env``: a route has one credential,
+    and which of the two forms the file used is said once, after the decode.
+    """
     secret_from_env: str = ""
     auth: tuple[str, str] | None = None
-    models: dict[str, Caps] = msgspec.field(default_factory=dict)
+    models: dict[str, ModelFile] = msgspec.field(default_factory=dict)
     """``[route.models."<id>"]``: the models this endpoint offers, each as its own caps."""
     prefix_cache: PrefixCache = PrefixCache.NONE
     """How this endpoint is told to reuse the front of a prompt, which the model does not decide."""
@@ -336,6 +462,40 @@ class RouteFile(Struct, forbid_unknown_fields=True, kw_only=True):
     headers: dict[str, str] | None = None
     provider: str = ""
     web: RouteWebFile | None = None
+
+    def into_kernel(self, environment: Mapping[str, str], agent: AgentFile, defaults: Caps) -> Route:
+        """One declared route as the kernel's own value: the fields a file spells differently, and no judgement.
+
+        The credential arrives as the value itself or as the name of the variable that holds it, and what
+        that variable holds is read here and nowhere else — a route that went looking would be the second
+        place that decides what this program talks to. The headers arrive as a table this file's order is
+        read out of, into the tuple a request is sent with. The models arrive as a table of their own,
+        whose order is the order the list is read in.
+
+        ``defaults`` is both the row an id this table does not describe is asked with and the row a
+        write-back compares against, which is why it is one value: a route that describes nothing is the
+        ordinary new profile, and an id whose room nobody stated is written as a name and reads back as one.
+        """
+        named = self.secret_from_env.strip()
+        route = Route(
+            name=self.name,
+            dialect=self.dialect,
+            base=self.base,
+            secret=self.secret if self.secret.strip() else environment.get(named, ""),
+            models=tuple(
+                ModelEntry(name=model, caps=declared.into_kernel(agent)) for model, declared in self.models.items()
+            ),
+            unlisted=defaults,
+            prefix_cache=self.prefix_cache,
+            attempts=self.attempts,
+            timeout=self.timeout,
+            headers=tuple(self.headers.items()) if self.headers else (),
+            provider=self.provider.strip(),
+            web=None
+            if self.web is None
+            else RouteWeb(share=self.web.share, count=self.web.count, timeout=self.web.timeout),
+        )
+        return route if self.auth is None else msgspec.structs.replace(route, auth=self.auth)
 
 
 class ConfigFile(Struct, forbid_unknown_fields=True, kw_only=True):
@@ -354,6 +514,7 @@ class ConfigFile(Struct, forbid_unknown_fields=True, kw_only=True):
     plugins: PluginsFile | None = None
     mcp: McpFile | None = None
     web: WebFile | None = None
+    net: NetFile | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -445,6 +606,12 @@ class Settings:
     """How many rows one conversation may gather before its fold is kept beside the log: the cadence
     ``[journal] checkpoint_rows`` sets, and the number a program nobody configured ships with.
     """
+    max_tool_result_chars: int = KEEP_CHARS
+    """How many characters of a tool result stay in the conversation. The file's number, or the one this
+    store ships with when the file says nothing.
+    """
+    assume_public: tuple[ipaddress.IPv4Network | ipaddress.IPv6Network, ...] = ()
+    """Address ranges treated as public. Empty is "a private address is private"."""
     document: TOMLDocument | None = field(default=None, compare=False, repr=False)
     """The document this value was read from, kept as the parser built it — comments, order and spacing
     included — so a later write-back can edit it, and never reflow somebody's file.
@@ -679,72 +846,47 @@ def _settings(
 ) -> Settings:
     """One decoded file as the values a kernel is started with, once what it got wrong has been said.
 
-    Three steps and no fourth: :func:`_refused` says what cannot be a configuration at all, :func:`_route`
-    and :func:`_resolved` are the two places a value is converted rather than read, and the rest of this
-    function translates. Everything a *declaration* can say is said by a type — a closed set, a field that
-    must be stated — so the sentence about it comes out of the decode that was going to happen anyway, and
-    only what a type cannot express waits for :func:`_refused`.
+    Two steps and no third: :func:`_refused` says what cannot be a configuration at all, then every table
+    that is not already a value converts itself (:meth:`RouteFile.into_kernel` and the seven beside it).
+    What is left here is assembly — a field read, and the one path rule a table cannot apply to itself
+    because it does not know where the file is (:func:`_resolved`). Everything a *declaration* can say is
+    said by a type — a closed set, a field that must be stated — so the sentence about it comes out of the
+    decode that was going to happen anyway.
     """
     _refused(parsed, environment)
+    agent = parsed.agent or AgentFile()
     # One value for both doors: the row an undescribed id is asked with, and the row a write-back compares
     # against. They are the same caps, so an id whose room nobody stated is written as a name and reads back
     # as one — which is what a table discovered from an endpoint is made of.
-    defaults = Caps()
-    routes = tuple(_route(one, environment, defaults) for one in parsed.route)
+    defaults = ModelFile().into_kernel(agent)
+    routes = tuple(one.into_kernel(environment, agent, defaults) for one in parsed.route)
     skills = parsed.skills or SkillsFile()
-    pty = parsed.pty or PtyFile()
     turn = parsed.turn or TurnFile()
-    agent = parsed.agent or AgentFile()
     journal = parsed.journal or JournalFile()
-    web = parsed.web or WebFile()
-    sandbox = parsed.sandbox or SandboxFile()
-    notify = parsed.notify or NotifyFile()
-    mcp = parsed.mcp or McpFile()
     return Settings(
         routes=Routes(routes, default=parsed.default_route),
-        web=web_half(routes, engines=web.engines or None, count=web.count, timeout=web.timeout),
+        web=(parsed.web or WebFile()).into_kernel(routes),
         persona=agent.persona,
         directives=agent.tool_directives,
         skill_paths=tuple(_resolved(one, path) for one in skills.paths),
         discover_skills=skills.discover,
-        pty=Limits(
-            max_sessions=pty.max_sessions,
-            max_per_session=pty.max_per_session,
-            session_output_budget=pty.session_output_budget,
-        ),
+        pty=(parsed.pty or PtyFile()).into_kernel(),
         running=turn.running,
         rounds=turn.rounds,
         soft=turn.soft,
         goals=turn.goals,
         depth=turn.depth,
         goal_depth=turn.goal_depth,
-        notify=Notify(
-            enabled=notify.enabled,
-            grace_seconds=notify.grace_seconds,
-            min_interval_seconds=notify.min_interval_seconds,
-        ),
-        sandbox=WorkspaceConfig(
-            path_denylist=sandbox.path_denylist,
-            command_denylist=DEFAULT_COMMAND_DENYLIST | frozenset(sandbox.command_denylist),
-        ),
+        notify=(parsed.notify or NotifyFile()).into_kernel(),
+        sandbox=(parsed.sandbox or SandboxFile()).into_kernel(),
         trash=(parsed.trash or TrashFile()).enabled,
         journal=_resolved(journal.path, path) if journal.path else None,
         defaults=defaults,
         checkpoint_rows=journal.checkpoint_rows,
+        max_tool_result_chars=agent.max_tool_result_chars,
+        assume_public=(parsed.net or NetFile()).into_kernel(),
         plugins=(parsed.plugins or PluginsFile()).enable,
-        mcp=Mcp(
-            wait_seconds=mcp.wait_seconds,
-            servers=tuple(
-                McpLaunch(
-                    name=one.name.strip(),
-                    argv=one.command,
-                    env=dict(one.env),
-                    cwd=_resolved(one.cwd, path) if one.cwd else None,
-                    severity=one.severity,
-                )
-                for one in mcp.server
-            ),
-        ),
+        mcp=(parsed.mcp or McpFile()).into_kernel(path),
         document=document,
         source=path,
         text=text,
@@ -760,24 +902,22 @@ def _refused(parsed: ConfigFile, environment: Mapping[str, str]) -> None:
     sentence a person reads.
     """
     seen: set[str] = set()
+    agent = parsed.agent or AgentFile()
     for one in parsed.route:
         _once(one.name, seen, f"two routes are named {one.name!r}; a session's setting could mean either")
         codec = codec_named(one.dialect)
         if codec is None:
             msg = f"route {one.name!r} names the dialect {one.dialect!r}, which this build does not speak"
             raise ConfigError(msg)
-        for model, caps in one.models.items():
-            if type(caps.thinking) not in codec.spells:
+        for model, declared in one.models.items():
+            if type(declared.into_kernel(agent).thinking) not in codec.spells:
                 msg = (
                     f"model {model!r} of route {one.name!r} asks to think in a shape {codec.name!r} has no "
                     f"word for; it speaks {said(codec.spells)}"
                 )
                 raise ConfigError(msg)
         _provider_refused(one)
-        name = one.secret_from_env.strip()
-        if name and not environment.get(name):
-            msg = f"route {one.name!r} takes its secret from {name}, and that variable is not set"
-            raise ConfigError(msg)
+        _credential_refused(one, environment)
     for name in parsed.web.engines if parsed.web is not None else ():
         _engine_refused(name)
     if parsed.notify is not None and parsed.notify.enabled is True and find_spec(NOTIFY_MODULE) is None:
@@ -795,6 +935,18 @@ def _refused(parsed: ConfigFile, environment: Mapping[str, str]) -> None:
             f"[mcp] names two servers {name!r}: a tool call would have no way to say which one it meant",
         )
         _server_refused(server, name)
+
+
+def _credential_refused(one: RouteFile, environment: Mapping[str, str]) -> None:
+    """A route has one credential: the value itself, or the name of the variable that holds it."""
+    literal = one.secret.strip()
+    name = one.secret_from_env.strip()
+    if literal and name:
+        msg = f"route {one.name!r} names both secret and secret_from_env; a route has one credential"
+        raise ConfigError(msg)
+    if name and not environment.get(name):
+        msg = f"route {one.name!r} takes its secret from {name}, and that variable is not set"
+        raise ConfigError(msg)
 
 
 def _server_refused(server: McpServerFile, name: str) -> None:
@@ -834,36 +986,6 @@ def _once(name: str, seen: set[str], said: str) -> None:
     if name in seen:
         raise ConfigError(said)
     seen.add(name)
-
-
-def _route(one: RouteFile, environment: Mapping[str, str], defaults: Caps) -> Route:
-    """One declared route as the kernel's own value: three fields a file spells differently, and no judgement.
-
-    All three are the point of having a file at all. The credential arrives as *the name of the variable that
-    holds it*, and what that variable holds is read here and nowhere else — a route that went looking would
-    be a second place that decides what this program talks to. The headers arrive as a table
-    this file's order is read out of, into the tuple a request is sent with. And the models arrive as a table
-    of their own, whose order is the order the list is read in.
-
-    ``unlisted`` is the row an id this table does not describe is asked with, and it is what ``[agent]``
-    says: a route that describes nothing is a route whose every id is asked with the program's own numbers,
-    which is the profile somebody writes to try an endpoint out.
-    """
-    route = Route(
-        name=one.name,
-        dialect=one.dialect,
-        base=one.base,
-        secret=environment.get(one.secret_from_env.strip(), ""),
-        models=tuple(ModelEntry(name=name, caps=caps) for name, caps in one.models.items()),
-        unlisted=defaults,
-        prefix_cache=one.prefix_cache,
-        attempts=one.attempts,
-        timeout=one.timeout,
-        headers=tuple(one.headers.items()) if one.headers else (),
-        provider=one.provider.strip(),
-        web=None if one.web is None else RouteWeb(share=one.web.share, count=one.web.count, timeout=one.web.timeout),
-    )
-    return route if one.auth is None else msgspec.structs.replace(route, auth=one.auth)
 
 
 def _provider_refused(one: RouteFile) -> None:
@@ -1040,6 +1162,8 @@ def _from_the_file(*, root: Path | str | None, settings: Settings) -> dict[str, 
         # The one door back into the file this value was read from, and ``None`` for a program nobody
         # configured — which is what a write-back answers with when it is asked for one.
         "writing": None if settings.source is None else Writer(settings.source, settings.text, settings.defaults),
+        "assume_public": settings.assume_public,
+        "keep_chars": settings.max_tool_result_chars,
         # How long a round waits for a group that is still coming up, spent by the tool table
         # the round: the number is the file's, and one round may not decide it for the next.
         "wait": settings.mcp.wait_seconds,
