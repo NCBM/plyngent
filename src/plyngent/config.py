@@ -434,12 +434,19 @@ class RouteFile(Struct, forbid_unknown_fields=True, kw_only=True):
 
     ``provider`` is a different axis from ``dialect``: the first says *who* the endpoint is (and so what its
     web half can do), the second how it talks. Empty is a plain compatible endpoint, which is what a
-    third-party lookalike is — it needs no provider to be configured.
+    third-party lookalike is — it needs no provider to be configured, and so it writes its own ``base``.
+
+    A route that names a provider may leave ``base`` out: the implementation knows where its own model
+    endpoints are, and that address is a complete one rather than a prefix this program finishes. A base
+    the file did write wins, which is how a lookalike gateway or another region is reached.
     """
 
     name: str
     dialect: str
-    base: str
+    #: Where the endpoint is, in full — a file writes a complete address, and this program never appends to
+    #: one. Empty is a provider's own default (``provider`` below), and a route with neither is refused: an
+    #: endpoint nobody named cannot be posted to.
+    base: str = ""
     #: The credential itself. Mutually exclusive with ``secret_from_env``: a route has one credential,
     #: and which of the two forms the file used is said once, after the decode.
     secret: str = ""
@@ -462,13 +469,21 @@ class RouteFile(Struct, forbid_unknown_fields=True, kw_only=True):
         that variable holds is read here and nowhere else — a route that went looking would be the second
         place that decides what this program talks to. The headers arrive as a table this file's order is
         read out of, into the tuple a request is sent with. The models arrive as a table of their own,
-        whose order is the order the list is read in.
+        whose order is the order the list is read in. And ``base`` is the file's own address, or the
+        provider's default for it: what lands on the route is always a complete one, and never an address
+        this program finished.
         """
         named = self.secret_from_env.strip()
+        named_provider = self.provider.strip()
+        written = self.base.strip()
+        # A file that wrote a base keeps it whole, version segment and all, and nothing here appends to
+        # one: an address that only sometimes carries its own version is an address nobody can read off
+        # the file. Otherwise the provider knows where its own endpoints are.
+        known = None if written else WEB_PROVIDERS.named(named_provider)
         route = Route(
             name=self.name,
             dialect=self.dialect,
-            base=self.base,
+            base=written or ("" if known is None else known.base),
             secret=self.secret if self.secret.strip() else environment.get(named, ""),
             models=tuple(
                 ModelEntry(name=model, caps=declared.into_kernel(agent)) for model, declared in self.models.items()
@@ -477,7 +492,7 @@ class RouteFile(Struct, forbid_unknown_fields=True, kw_only=True):
             attempts=self.attempts,
             timeout=self.timeout,
             headers=tuple(self.headers.items()) if self.headers else (),
-            provider=self.provider.strip(),
+            provider=named_provider,
             web=None
             if self.web is None
             else RouteWeb(share=self.web.share, count=self.web.count, timeout=self.web.timeout),
@@ -880,6 +895,7 @@ def _refused(parsed: ConfigFile, environment: Mapping[str, str]) -> None:
                 )
                 raise ConfigError(msg)
         _provider_refused(one)
+        _base_refused(one)
         _credential_refused(one, environment)
     for name in parsed.web.engines if parsed.web is not None else ():
         _engine_refused(name)
@@ -981,6 +997,22 @@ def _provider_refused(one: RouteFile) -> None:
     if one.dialect not in known.dialects:
         msg = f"route {one.name!r} speaks {one.dialect!r}, and {name!r} answers in {' or '.join(known.dialects)}"
         raise ConfigError(msg)
+
+
+def _base_refused(one: RouteFile) -> None:
+    """Refuse a route with nowhere to post, before anything is asked of it.
+
+    The one field a file may leave to its provider, and the one thing that is still the file's to say when
+    there is no provider: an address. A route with neither is a name, a dialect and no endpoint.
+    """
+    if one.base.strip():
+        return
+    named = one.provider.strip()
+    known = WEB_PROVIDERS.named(named) if named else None
+    if known is not None and known.base:
+        return
+    msg = f"route {one.name!r} writes no base, so there is nowhere to post; add a base or name a provider"
+    raise ConfigError(msg)
 
 
 def _resolved(written: str, path: Path) -> Path:
