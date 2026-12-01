@@ -18,11 +18,16 @@ There is no way to name an account from outside: ``on`` is the one route a calle
 names the conversation's own account, never a free choice. Account names belong in the table a person
 reads.
 
-``POST /v1/tools/search`` answers a query directly, so a program that has a key can search without spending
-a completion just to pick the query. ``POST /v1/tools/fetch`` reads one public page and answers its title
-and its content rendered as Markdown — the friendly counterpart of ``client_fetch``, and the one that
-leaves from somebody else's network. Both endpoints share a session, an auth header, an error shape and a
-billing rule, which is why they are one engine.
+``POST {base}/v1/tools/search`` answers a query directly, so a program that has a key can search without
+spending a completion just to pick the query. ``POST {base}/v1/tools/fetch`` reads one public page and
+answers its title and its content rendered as Markdown — the friendly counterpart of ``client_fetch``, and
+the one that leaves from somebody else's network. Both endpoints share a session, an auth header, an error
+shape and a billing rule, which is why they are one engine.
+
+**The two paths carry a version prefix the model API does not have.** ``base`` is the address a file wrote
+or this module's default, which is the vendor's model root; the platform's endpoints live under ``/v1``, so
+that segment belongs to the path. It is not this program finishing a short address on somebody's behalf —
+it is where these two endpoints are.
 
 Four facts about the endpoints are worth writing down, because they are why this engine is shaped this way:
 
@@ -66,8 +71,16 @@ NAME = "deepseek"
 """What a route says to have this engine behind it, and the one wire format that pairs with it."""
 DIALECTS = (CHAT,)
 
+DEFAULT_BASE = "https://api.deepseek.com"
+"""Where this vendor's model API lives, in full, when a route names the provider and writes no base of its
+own. It carries no version segment: what a file writes is an address, and this is the one the vendor's
+model endpoint answers on.
+"""
+
 SEARCH_PATH = "/v1/tools/search"
-"""Where one search or one page read is posted, under whatever base URL the route was configured with."""
+"""Where one search or one page read is posted. The platform's API lives under a version prefix the model
+API does not have, so these two paths carry it — that prefix is part of where *these* endpoints are.
+"""
 FETCH_PATH = "/v1/tools/fetch"
 
 MAX_QUERY_CHARS = 128

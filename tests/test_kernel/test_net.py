@@ -364,6 +364,18 @@ def test_an_account_takes_its_numbers_from_the_route_that_made_it() -> None:
     )
 
 
+def test_the_platform_paths_carry_the_version_its_model_api_does_not() -> None:
+    """The base is the vendor's model root, and the two web endpoints live under a prefix of their own.
+
+    ``https://api.deepseek.com`` is where a completion is posted; the search and fetch endpoints are the
+    platform's and answer under ``/v1``. That segment is part of where those two endpoints are, so it is in
+    the path — it is not this program finishing an address somebody wrote short.
+    """
+    assert deepseek.DEFAULT_BASE == "https://api.deepseek.com", "the model API's own root, no version"
+    assert deepseek.SEARCH_PATH == "/v1/tools/search"
+    assert deepseek.FETCH_PATH == "/v1/tools/fetch"
+
+
 def _parsed(url: str) -> ParsedUrl:
     found = parse_url(url)
     assert isinstance(found, ParsedUrl)

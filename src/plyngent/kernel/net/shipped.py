@@ -25,7 +25,7 @@ if TYPE_CHECKING:
 
 WEB_PROVIDERS = Providers(
     (
-        Provider(name=deepseek.NAME, dialects=deepseek.DIALECTS, engine=deepseek.engine),
+        Provider(name=deepseek.NAME, dialects=deepseek.DIALECTS, engine=deepseek.engine, base=deepseek.DEFAULT_BASE),
         Provider(name=bing.NAME, dialects=(), engine=bing.engine, routed=False),
     )
 )
