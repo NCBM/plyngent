@@ -110,9 +110,10 @@ class Cancel(Command, tag="cancel", frozen=True, kw_only=True):
     detail: str = ""
 
 
-class SetRoute(Command, tag="set-route", frozen=True, kw_only=True):
-    """Choose which model answers this conversation.
+class SetRoute(Command, tag="route", frozen=True, kw_only=True):
+    """Ask a conversation which endpoint it uses, or point it at another one.
 
+    One word in two shapes, like every setting: no argument is the question, and a name is the answer.
     It takes effect at each live turn's **next request**: a turn that is mid-flight
     keeps the route it started the request with, and the attempt records which epoch it used. That is
     why a route change never has to refuse anybody.
