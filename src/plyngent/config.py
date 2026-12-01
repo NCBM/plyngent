@@ -68,7 +68,7 @@ from plyngent.kernel.pty.registry import (
 from plyngent.kernel.resources import Root
 from plyngent.kernel.running import DEFAULT_RUNNING
 from plyngent.kernel.skills import Skills
-from plyngent.kernel.turn import DEFAULT_DEPTH, DEFAULT_GOAL_DEPTH, DEFAULT_GOALS, DEFAULT_ROUNDS
+from plyngent.kernel.turn import DEFAULT_DEPTH, DEFAULT_GOAL_DEPTH, DEFAULT_GOALS, DEFAULT_ROUNDS, Turn
 from plyngent.kernel.workspace import WorkspaceConfig
 from plyngent.kernel.writing import Written
 from plyngent.wire.ask import Severity
@@ -200,6 +200,17 @@ class TurnFile(Struct, forbid_unknown_fields=True, kw_only=True):
     goals: Annotated[int, msgspec.Meta(ge=0)] = DEFAULT_GOALS
     depth: Annotated[int, msgspec.Meta(ge=0)] = DEFAULT_DEPTH
     goal_depth: Annotated[int, msgspec.Meta(ge=0)] = DEFAULT_GOAL_DEPTH
+
+    def into_kernel(self) -> Turn:
+        """These six numbers as the one value a host is told how far a turn may go with."""
+        return Turn(
+            running=self.running,
+            rounds=self.rounds,
+            soft=self.soft,
+            goals=self.goals,
+            depth=self.depth,
+            goal_depth=self.goal_depth,
+        )
 
 
 class NotifyFile(Struct, forbid_unknown_fields=True, kw_only=True):
@@ -504,9 +515,13 @@ class RouteFile(Struct, forbid_unknown_fields=True, kw_only=True):
 
 
 class ConfigFile(Struct, forbid_unknown_fields=True, kw_only=True):
-    """The file as a whole: the routes, which of them answers, and the four tables that follow."""
+    """The file as a whole: the routes, and the tables that follow.
 
-    default_route: str = ""
+    There is no "which one answers" key: a route is named by the conversation that asks, and the client
+    that first attaches is the one that chooses. A program that named a favourite here would be deciding
+    something for a person who is not in the file.
+    """
+
     route: list[RouteFile] = msgspec.field(default_factory=list)
     agent: AgentFile | None = None
     skills: SkillsFile | None = None
@@ -580,12 +595,9 @@ class Settings:
     skill_paths: tuple[Path, ...] = ()
     discover_skills: bool = True
     pty: Limits = field(default_factory=Limits)
-    running: int = DEFAULT_RUNNING
-    rounds: int = DEFAULT_ROUNDS
-    soft: bool = False
-    goals: int = DEFAULT_GOALS
-    depth: int = DEFAULT_DEPTH
-    goal_depth: int = DEFAULT_GOAL_DEPTH
+    #: How far one turn may go, and how many of them this program runs at once — one value, because they
+    #: are six answers to the same question and only ever travel together.
+    turn: Turn = field(default_factory=Turn)
     #: What this program says out loud about a question nobody is sitting in front of, and how often — a
     #: frontend's own table, read there and nowhere in the kernel.
     notify: Notify = field(default_factory=Notify)
@@ -843,7 +855,7 @@ def _settings(
     """One decoded file as the values a kernel is started with, once what it got wrong has been said.
 
     Two steps and no third: :func:`_refused` says what cannot be a configuration at all, then every table
-    that is not already a value converts itself (:meth:`RouteFile.into_kernel` and the seven beside it).
+    that is not already a value converts itself (:meth:`RouteFile.into_kernel` and the eight beside it).
     What is left here is assembly — a field read, and the one path rule a table cannot apply to itself
     because it does not know where the file is (:func:`_resolved`). Everything a *declaration* can say is
     said by a type — a closed set, a field that must be stated — so the sentence about it comes out of the
@@ -857,22 +869,16 @@ def _settings(
     defaults = ModelFile().into_kernel(agent)
     routes = tuple(one.into_kernel(environment, agent, defaults) for one in parsed.route)
     skills = parsed.skills or SkillsFile()
-    turn = parsed.turn or TurnFile()
     journal = parsed.journal or JournalFile()
     return Settings(
-        routes=Routes(routes, default=parsed.default_route),
+        routes=Routes(routes),
         web=(parsed.web or WebFile()).into_kernel(routes),
         persona=agent.persona,
         directives=agent.tool_directives,
         skill_paths=tuple(_resolved(one, path) for one in skills.paths),
         discover_skills=skills.discover,
         pty=(parsed.pty or PtyFile()).into_kernel(),
-        running=turn.running,
-        rounds=turn.rounds,
-        soft=turn.soft,
-        goals=turn.goals,
-        depth=turn.depth,
-        goal_depth=turn.goal_depth,
+        turn=(parsed.turn or TurnFile()).into_kernel(),
         notify=(parsed.notify or NotifyFile()).into_kernel(),
         sandbox=(parsed.sandbox or SandboxFile()).into_kernel(),
         trash=(parsed.trash or TrashFile()).enabled,
@@ -1157,19 +1163,13 @@ def _from_the_file(*, root: Path | str | None, settings: Settings) -> dict[str, 
         plan = replace(plan, directives=settings.directives)
     return {
         "routes": settings.routes.routes,
-        "route": settings.routes.default,
         "engines": engines,
         "skills": skills,
         "prompt": plan,
         "journal": settings.journal,
         "checkpoint_rows": settings.checkpoint_rows,
         "pty": settings.pty,
-        "running": settings.running,
-        "rounds": settings.rounds,
-        "soft": settings.soft,
-        "goals": settings.goals,
-        "depth": settings.depth,
-        "goal_depth": settings.goal_depth,
+        "turn": settings.turn,
         "sandbox": settings.sandbox,
         "trash": settings.trash,
         # The one door back into the file this value was read from, and ``None`` for a program nobody

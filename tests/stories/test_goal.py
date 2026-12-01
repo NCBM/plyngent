@@ -14,6 +14,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from plyngent.kernel.model import Call, Reply, Result, User
+from plyngent.kernel.turn import Turn
 from plyngent.wire.command import Submit
 from plyngent.wire.event import TurnKind
 from plyngent_creative.model import calling, text
@@ -183,7 +184,7 @@ async def test_a_goal_turn_reads_the_plan_it_inherited(story_with: Scripted) -> 
 async def test_a_plan_drives_as_many_turns_as_the_program_allows_and_then_stops(story_with: Scripted) -> None:
     """The chain has a ceiling, and reaching it is the chain ending — so the switch goes off with it.
 
-    ``goals=2`` here: one turn somebody typed and two the kernel started, six rounds in all, and a seventh
+    ``Turn(goals=2)`` here: one turn somebody typed and two the kernel started, six rounds in all, and a seventh
     reply nobody asks for. The switch afterwards is not a detail — a switch left on would say this plan is
     still being carried, and nothing is carrying it.
     """
@@ -195,7 +196,7 @@ async def test_a_plan_drives_as_many_turns_as_the_program_allows_and_then_stops(
         calling("todo_list", {}),
         text("still the same group"),
         text("nobody asked for this"),
-        goals=2,
+        turn=Turn(goals=2),
     )
 
     await story.type("/goal on")

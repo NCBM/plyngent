@@ -23,7 +23,7 @@ from plyngent.kernel.model import ModelFailed, Request, User
 from tests.loopback import Answer, answered, listed
 
 
-def _request(route: str = "") -> Request:
+def _request(route: str = "local") -> Request:
     """One request, naming the route a session's setting would name."""
     return Request(messages=(User(text="hi"),), route=route, model="m", cache_key="main:0:0")
 
@@ -59,7 +59,7 @@ async def test_a_route_posts_the_dialects_body_to_the_dialects_path(serve) -> No
     base = site.says(_answered({}))
     route = _route(base, secret="s3cr3t", headers=(("X-Traced", "yes"),))
 
-    reply = await Posted(Routes([route], default="local")).respond(_request())
+    reply = await Posted(Routes([route])).respond(_request())
 
     assert site.asked == ["/chat/completions"]
     assert reply.text == "hello"
@@ -81,7 +81,7 @@ async def test_a_busy_server_is_asked_again_and_a_refusal_is_not(serve) -> None:
     base = site.says(Answer(status=429, body=b'{"error": {"message": "slow down"}}'), _answered({}))
     route = _route(base, attempts=(0.0, 0.0))
 
-    reply = await Posted(Routes([route], default="local")).respond(_request())
+    reply = await Posted(Routes([route])).respond(_request())
 
     assert reply.text == "hello"
     assert len(site.asked) == 2
@@ -89,7 +89,7 @@ async def test_a_busy_server_is_asked_again_and_a_refusal_is_not(serve) -> None:
     refusing = serve()
     base = refusing.says(Answer(status=401, body=b'{"error": {"message": "no key"}}'), _answered({}))
     with pytest.raises(ModelFailed) as told:
-        _ = await Posted(Routes([_route(base, attempts=(0.0, 0.0))], default="local")).respond(_request())
+        _ = await Posted(Routes([_route(base, attempts=(0.0, 0.0))])).respond(_request())
 
     assert told.value.failure is Failure.PERMISSION
     assert "no key" in told.value.says
@@ -103,7 +103,7 @@ async def test_a_server_that_never_answers_is_given_up_on(serve) -> None:
     route = _route(base, timeout=0.05)
 
     with pytest.raises(ModelFailed) as told:
-        _ = await Posted(Routes([route], default="local")).respond(_request())
+        _ = await Posted(Routes([route])).respond(_request())
 
     assert told.value.failure is Failure.TIMEOUT
     assert "0.05 seconds" in told.value.says
@@ -124,13 +124,13 @@ async def test_a_dialect_this_build_does_not_speak_is_a_route_that_cannot_ask(se
     )
 
     with pytest.raises(ModelFailed) as told:
-        _ = await Posted(Routes([route], default="odd")).respond(_request())
+        _ = await Posted(Routes([route])).respond(_request("odd"))
 
     assert told.value.failure is Failure.ARGS
     assert "carrier-pigeon" in told.value.says
 
 
-async def test_a_request_with_no_route_anywhere_is_a_missing_route() -> None:
+async def test_a_request_with_no_route_invented_for_it_is_refused() -> None:
     """A kernel handed no routes refuses to ask, and invents no endpoint."""
     with pytest.raises(ModelFailed) as told:
         _ = await Posted(Routes()).respond(_request())
@@ -138,12 +138,27 @@ async def test_a_request_with_no_route_anywhere_is_a_missing_route() -> None:
     assert told.value.failure is Failure.MISSING
 
 
-def test_which_route_answers_is_the_sessions_own_or_the_hosts_default() -> None:
-    """Three questions, three answers: a name that exists, a session that never chose, and one that does not.
+async def test_a_request_naming_a_route_this_program_does_not_have_is_refused() -> None:
+    """A name the file dropped stops the turn where it is, and nothing is posted in its place.
 
-    A name this build no longer has is *not* an error here — a configuration file changed and a
-    conversation must not become unusable — so it falls back to the default, and the strict lookup
-    (:meth:`Routes.named`) is what answers a person who asked for a route by name.
+    A configuration file changed, so a conversation whose route is gone has nowhere to ask. Refusing says
+    which name failed; quietly choosing another would be this process deciding who pays for that turn.
+    """
+    route = _route("http://127.0.0.1:1")
+
+    with pytest.raises(ModelFailed) as told:
+        _ = await Posted(Routes([route])).respond(_request("retired"))
+
+    assert told.value.failure is Failure.MISSING
+
+
+def test_a_route_resolves_the_name_it_was_given_and_nothing_in_its_place() -> None:
+    """A session's route is a name it carries, and the table answers that name or nothing.
+
+    There is no default route for the kernel to fall back on: choosing one is the client's business, so a
+    conversation that never chose has no route here and a turn is refused until somebody picks one. A name
+    the build no longer has is the same answer for the same reason — a file changed, and quietly posting
+    somewhere the person never named is worse than saying that nothing answers.
     """
     one = Route(
         name="one",
@@ -157,15 +172,16 @@ def test_which_route_answers_is_the_sessions_own_or_the_hosts_default() -> None:
         base="http://two/v1",
         models=(ModelEntry(name="m", caps=_caps(pictures=True)),),
     )
-    table = Routes([one, two], default="two")
+    table = Routes([one, two])
 
     assert table.resolve("one") is one
-    assert table.resolve("") is two
-    assert table.resolve("retired") is two
+    assert table.resolve("two") is two
+    assert table.resolve("") is None, "never having chosen is nothing to ask, and the client is what chooses"
+    assert table.resolve("retired") is None, "and a name the file dropped does not point somewhere else"
     assert table.named("retired") is None
     asked = table.asking("one", "m")
     assert asked is not None and asked.route is one and asked.caps.pictures is False
-    nobody = table.asking("", "m")
+    nobody = table.asking("two", "m")
     assert nobody is not None and nobody.route is two and nobody.caps.pictures is True
     assert Routes().asking("", "m") is None
 
@@ -189,7 +205,7 @@ def test_a_conversation_asks_for_a_model_and_the_route_answers_with_its_caps() -
         ),
         unlisted=fallback,
     )
-    table = Routes([route], default="one")
+    table = Routes([route])
 
     big = table.asking("one", "big")
     assert big is not None and (big.model, big.caps.max_output) == ("big", 4096)

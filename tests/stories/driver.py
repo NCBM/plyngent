@@ -40,7 +40,9 @@ from plyngent.cli.offers import TERMINAL, ClientTools
 from plyngent.cli.render import question as question_text
 from plyngent.cli.render import workspace_label
 from plyngent.kernel.host import Host
+from plyngent.kernel.lm.route import Routes
 from plyngent.kernel.session import Session
+from plyngent.kernel.turn import Turn
 from plyngent.wire.command import Offer, SetModel
 from plyngent.wire.query import Unanswered
 from plyngent_creative.model import ScriptedModel
@@ -180,6 +182,7 @@ class Story:
         markdown: bool = False,
         mark: Path | None = None,
         profile: Path | None = None,
+        route: str = "",
         choosing: bool = False,
         interactive: bool = True,
         once: str | None = None,
@@ -188,6 +191,7 @@ class Story:
         self.client = client
         self.kernel = kernel
         self.session = session
+        self.route = route
         self.catalog = build(client.manifest, session=session)
         self.model = model
         # A story about a terminal reads what a terminal reads: the stream says it is a cursor, so lines
@@ -213,6 +217,7 @@ class Story:
             markdown=markdown,
             mark=mark,
             profile=profile,
+            route=route,
             choosing=choosing,
             interactive=interactive,
             once=once,
@@ -240,12 +245,7 @@ class Story:
         journal: Path | str | None = None,
         tools: ClientTools = TERMINAL,
         pty: Limits | None = None,
-        running: int | None = None,
-        rounds: int | None = None,
-        soft: bool = False,
-        goals: int | None = None,
-        depth: int | None = None,
-        goal_depth: int | None = None,
+        turn: Turn | None = None,
         deadline: float | None = None,
         grades: Grades | None = None,
         policy: Policy | None = None,
@@ -326,12 +326,7 @@ class Story:
             "prompt": prompt is not None,
             "journal": journal is not None,
             "pty": pty is not None,
-            "running": running is not None,
-            "rounds": rounds is not None,
-            "soft": soft,
-            "goals": goals is not None,
-            "depth": depth is not None,
-            "goal_depth": goal_depth is not None,
+            "turn": turn is not None,
             "deadline": deadline is not None,
             "grades": grades is not None,
         }
@@ -347,18 +342,12 @@ class Story:
                 transport=transport,
                 model=model,
                 routes=routes,
-                route=route,
                 engines=engines,
                 skills=skills,
                 prompt=prompt,
                 journal=journal,
                 pty=pty,
-                running=running,
-                rounds=rounds,
-                soft=soft,
-                goals=goals,
-                depth=depth,
-                goal_depth=goal_depth,
+                turn=turn,
                 deadline=deadline,
                 grades=grades,
                 components=components,
@@ -375,16 +364,20 @@ class Story:
             markdown=markdown,
             mark=mark,
             profile=profile,
+            route=route,
             choosing=choosing,
             interactive=interactive,
             once=once,
         )
         await story.opened()
-        chosen = model_id or ("" if choosing else _first_offered(story, route))
+        # A setting belongs to a conversation, so the model is chosen after the open: the client attaches,
+        # then says which of the route's models it asks for. The *route* is not chosen here — this client
+        # picked one as it started, because a conversation with no route is one nothing can be asked of.
+        table = config.routes if config is not None else Routes(tuple(routes or ()))
+        spoken = route or (table.routes[0].name if table.routes else "")
+        chosen = model_id or ("" if choosing else _first_offered(table, spoken))
         if chosen:
-            # After the open, because a setting belongs to a conversation: the client attaches, then says
-            # which of the route's models it asks for.
-            _ = kernel.client.submit(SetModel(session=session, model=chosen))
+            _ = story.client.submit(SetModel(session=session, model=chosen))
             await story.chose(chosen)
         return story
 
@@ -868,13 +861,13 @@ def _drawn(text: str) -> tuple[str, ...]:
     return tuple(text.splitlines())
 
 
-def _first_offered(story: Story, route: str) -> str:
-    """The id the route this story speaks on offers first, or nothing when no route answers it.
+def _first_offered(table: Routes, route: str) -> str:
+    """The id the route a story speaks on offers first, or nothing when no route answers it.
 
     Read off the table the kernel was brought up with, because it is what a client would have been
     shown: a story not about choosing a model asks for the first one that is there.
     """
-    found = story.host.routes.resolve(route)
+    found = table.named(route)
     return found.models[0].name if found is not None and found.models else ""
 
 

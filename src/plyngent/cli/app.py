@@ -69,12 +69,21 @@ from plyngent.wire.command import (
     Open,
     Retry,
     SetModel,
+    SetRoute,
     Submit,
 )
-from plyngent.wire.event import Compacted, ModelSet, Pruned, SessionsListed, TurnFinished, TurnKind
+from plyngent.wire.event import Compacted, ModelSet, Pruned, Routed, SessionsListed, TurnFinished, TurnKind
 from plyngent.wire.flow import Ack
 from plyngent.wire.flow import Mark as TreeMark
-from plyngent.wire.query import AnyQuery, Forest, LiveTurn, Models, ModelTable, Trajectory, Unanswered
+from plyngent.wire.query import (
+    AnyQuery,
+    Forest,
+    LiveTurn,
+    Models,
+    ModelTable,
+    Trajectory,
+    Unanswered,
+)
 from plyngent.wire.scope import CancelReason
 
 if TYPE_CHECKING:
@@ -139,6 +148,8 @@ class App:
     workspace: str
     mark: Path | None
     profile: Path | None
+    route: str
+    _chosen: bool
     choosing: bool
     interactive: bool
     _seen: int
@@ -177,6 +188,7 @@ class App:
         diff: bool = True,
         mark: Path | None = None,
         profile: Path | None = None,
+        route: str = "",
         choosing: bool = False,
         interactive: bool = True,
         once: str | None = None,
@@ -196,6 +208,12 @@ class App:
         # kernel refuses a turn until somebody chooses, and who does the choosing is the frontend's
         # business.
         self.profile = profile
+        # The endpoint this run was told to use, when it was told one: a story or a script that names a
+        # route is saying "ask here", and that answer outranks what the frontend remembers.
+        self.route = route
+        # Whether this run has already pointed its conversation somewhere: choosing is once, and the kernel
+        # says back what it took, so a second attempt would be this client arguing with its own choice.
+        self._chosen = False
         self.choosing = choosing
         # Whether there is a person in front of this run to ask. A pipe is nobody, and a program that
         # waits for an answer nobody types is worse than one that says what it could have meant.
@@ -285,17 +303,17 @@ class App:
         self._listings.append(_Asked.SEED)
         if not self.client.submit(ListSessions()):
             return GONE
+        background = [
+            asyncio.create_task(self._events()),
+            asyncio.create_task(self._questions()),
+            asyncio.create_task(self._invocations()),
+        ]
         if not self.client.submit(Offer(tools=self.tools.offer)):
             return GONE
         if self.policy.away_danger:
             # Once, before anything is asked: a program that will answer the heaviest questions with a
             # yes says so up front, and nobody has to discover it afterwards.
             await self._screen.tell(notice(self.policy.opening()))
-        background = [
-            asyncio.create_task(self._events()),
-            asyncio.create_task(self._questions()),
-            asyncio.create_task(self._invocations()),
-        ]
         try:
             code = await self._lines() if self.once is None else await self._once(self.once)
         finally:
@@ -331,7 +349,7 @@ class App:
         """One number as an ack carries it: how far this conversation has been read.
 
         The tree is left empty, which is the connection's default one — this program is bound to one tree
-       , and a greeting would have to name several for a mark to need a tree of its own.
+        , and a greeting would have to name several for a mark to need a tree of its own.
         """
         return TreeMark(session=self.session, seq=seq)
 
@@ -381,10 +399,16 @@ class App:
         async for event in self.client.events():
             self._seen = max(self._seen, event.seq)
             self._stirred.set()
-            if isinstance(event, ModelSet) and event.opening:
-                # A conversation that attached without a model has nothing no ask: choosing one is this
-                # frontend's job when it was given one.
-                _ = await self._choosing(event)
+            if isinstance(event, Routed) and event.opening and not event.route:
+                # A conversation that attached carrying no route at all: choosing one is this client's,
+                # because the kernel keeps no default. A session that chose before arrives here *with* its
+                # name, and is left alone — that is a decision this client is not here to revisit.
+                await self._choosing_route()
+            if isinstance(event, ModelSet) and not event.model:
+                # A conversation with no model to ask: choosing one is this frontend's job when it was
+                # given one. The opening one arrives before the route is chosen, so this answers that one
+                # too once ``SetRoute`` has moved the conversation.
+                _ = await self._choosing_model(event)
             if not self._swallowed(event):
                 await self._drawn(event)
                 if isinstance(event, TurnFinished) and event.ends_at is not None:
@@ -766,7 +790,40 @@ class App:
         except Unanswered:
             return ()
 
-    async def _choosing(self, event: ModelSet) -> int | None:
+    async def _choosing_route(self) -> None:
+        """Point this conversation at one of the program's endpoints, when nobody has already.
+
+        The kernel has no default route, so the half that knows who is sitting in front of it picks: this
+        run's own route when it was told one, else the one this frontend remembers when it is still
+        offered, else the first the program lists. Nothing is asked — a run that stopped to ask which
+        endpoint to use would be a program nobody can start in a script, and what a person chooses is
+        remembered for the next run instead.
+
+        This is reached only when the conversation arrived carrying no name at all: a session that chose
+        one in an earlier run says so in its opening, and is left alone.
+
+        The names come from the greeting rather than from a read: they are a fact about the process, they
+        are settled before this client says anything, so the choice is made before the first thing a person
+        types rather than in answer to something the kernel said later.
+
+        This is not ``choosing``: that flag is about the *model*, which a kernel can ask somebody about at
+        the moment a turn needs one. A route is needed before a prompt exists at all.
+        """
+        names = list(self.client.manifest.routes)
+        if not names or self._chosen:
+            return
+        self._chosen = True
+        if self.route in names:
+            self._routed(self.route)
+            return
+        remembered = read_profile(self.profile) if self.profile is not None else Profile()
+        self._routed(remembered.route if remembered.route in names else names[0])
+
+    def _routed(self, route: str) -> None:
+        """Say which endpoint this conversation asks, and let the kernel answer what it stands at."""
+        _ = self.client.submit(SetRoute(session=self.session, route=route))
+
+    async def _choosing_model(self, event: ModelSet) -> int | None:
         """Choose a model for the conversation that just attached without one.
 
         Three ways, in this order: the pair this frontend remembers, when it is the same route and that

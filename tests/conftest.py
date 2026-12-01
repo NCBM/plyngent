@@ -42,6 +42,7 @@ if TYPE_CHECKING:
     from plyngent.kernel.prompt import PromptPlan
     from plyngent.kernel.pty.registry import Limits
     from plyngent.kernel.skills import Skills
+    from plyngent.kernel.turn import Turn
     from plyngent.wire.ask import Grades
     from plyngent_creative.model import Step
     from tests.loopback import Site
@@ -164,12 +165,7 @@ async def story_with(tmp_path, transport):
         prompt: PromptPlan | None = None,
         tools: ClientTools = TERMINAL,
         pty: Limits | None = None,
-        running: int | None = None,
-        rounds: int | None = None,
-        soft: bool = False,
-        goals: int | None = None,
-        depth: int | None = None,
-        goal_depth: int | None = None,
+        turn: Turn | None = None,
         deadline: float | None = None,
         grades: Grades | None = None,
         policy: Policy | None = None,
@@ -200,12 +196,7 @@ async def story_with(tmp_path, transport):
             journal=None if config is not None else journal,
             tools=tools,
             pty=pty,
-            running=running,
-            rounds=rounds,
-            soft=soft,
-            goals=goals,
-            depth=depth,
-            goal_depth=goal_depth,
+            turn=turn,
             deadline=deadline,
             grades=grades,
             policy=policy,

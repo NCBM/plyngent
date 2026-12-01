@@ -59,13 +59,14 @@ def _settings(tmp_path: Path, body: str, *, journal: str | None = "journal.db", 
     return load(path)
 
 
-async def test_the_file_names_the_route_a_session_asks(tmp_path: Path, transport: str) -> None:
-    """``default_route`` is what a session that never chose asks, and the request says which one it was.
+async def test_a_client_points_a_conversation_at_one_of_the_file_s_routes(tmp_path: Path, transport: str) -> None:
+    """Nobody in the file says which route answers, so the run that attaches is the one that picks.
 
-    A file with two routes and one of them named is the ordinary shape, and it is asserted on the request,
-    because that is what the kernel actually did.
+    The kernel resolves the name a conversation carries and nothing else, so a file with two routes and no
+    favourite is not a file with a hidden one: the client takes the first when it has nobody to ask, says
+    so with ``SetRoute``, and the request is posted where the conversation now stands.
     """
-    settings = _settings(tmp_path, 'default_route = "two"\n' + ROUTES)
+    settings = _settings(tmp_path, ROUTES)
 
     story = await Story.start(
         tmp_path / "workspace",
@@ -78,7 +79,8 @@ async def test_the_file_names_the_route_a_session_asks(tmp_path: Path, transport
         await story.asked()
 
         (asked,) = story.requests()
-        assert asked.route == "two", "the file's default, not the first route in the table"
+        (asked,) = story.requests()
+        assert asked.route == "one", "the first route the file named, which is what a client with nobody to ask takes"
     finally:
         await story.close()
 
@@ -95,7 +97,7 @@ async def test_a_write_back_asks_the_endpoint_and_writes_what_it_said(tmp_path: 
     base = site.says(listed("alpha", "beta"))
     settings = _settings(
         tmp_path,
-        f'default_route = "one"\n[[route]]\nname = "one"\ndialect = "chat-completions"\nbase = "{base}/v1"\n',
+        f'[[route]]\nname = "one"\ndialect = "chat-completions"\nbase = "{base}/v1"\n',
     )
 
     story = await Story.start(
@@ -155,7 +157,7 @@ async def test_the_journal_the_file_names_is_the_one_a_restart_reads(tmp_path: P
     The second run is a second program: a new kernel, a new connection, and the same file. What it reads back
     is the history the first one wrote — which is only true if ``[journal] path`` is what decided it.
     """
-    settings = _settings(tmp_path, 'default_route = "one"\n' + ROUTES)
+    settings = _settings(tmp_path, ROUTES)
 
     first = await Story.start(
         tmp_path / "workspace", transport=transport, model=ScriptedModel([text("first")]), config=settings
@@ -211,8 +213,6 @@ async def test_a_host_whose_file_says_one_terminal_says_the_number_it_hit(
 
 #: One route that serves a model and a web half both, and the web table beside it.
 CONFIGURED = """
-default_route = "ds"
-
 [[route]]
 name = "ds"
 dialect = "chat-completions"

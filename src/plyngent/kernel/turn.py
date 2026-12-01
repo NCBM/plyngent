@@ -49,6 +49,7 @@ from plyngent.kernel.notices import (
     lost_terminals_summary,
 )
 from plyngent.kernel.render import render, render_part
+from plyngent.kernel.running import DEFAULT_RUNNING
 from plyngent.kernel.toolresult import OUTCOMES, Document, Status, ToolResult
 from plyngent.kernel.trail import (
     BY_BUDGET,
@@ -123,6 +124,45 @@ DEFAULT_GOAL_DEPTH = 0
 #: own options, so the screen and the answer cannot disagree about them.
 NO_MORE_ROUNDS = "no more limit for this turn"
 STOP_ROUNDS = "stop here"
+
+
+@dataclass(frozen=True, slots=True)
+class Turn:
+    """How far a turn may go, as one value: the six numbers `[turn]` names.
+
+    One value because they are six answers to the same question — "how much of this host may one
+    conversation take" — and a composition root with a parameter per number is the signature this
+    rewrite exists to end. ``running`` bounds the process and the other five bound one turn, and they
+    travel together because a program is configured as a whole: the defaults are this value's, so a
+    program with no file is the program it always was.
+    """
+
+    running: int = DEFAULT_RUNNING
+    #: How many times one turn may ask the model before the wall, and ``0`` is "this program never said".
+    rounds: int = DEFAULT_ROUNDS
+    #: Whether the wall asks the person before it ends the turn, once per window.
+    soft: bool = False
+    #: How many turns one plan may start by itself before the chain stops, ``0`` being "never said too".
+    goals: int = DEFAULT_GOALS
+    #: How many groups the todo stack may hold.
+    depth: int = DEFAULT_DEPTH
+    #: The lowest group a plan may drive from, and ``0`` is the bottom one — a real answer here.
+    goal_depth: int = DEFAULT_GOAL_DEPTH
+
+    def declared(self) -> dict[str, int | bool]:
+        """The keyword arguments a host is declared from — the one place these six names are spelled.
+
+        It exists so that the composition root hands over a value and does not restate the field names,
+        which is the same move as handing over a ``Limits``.
+        """
+        return {
+            "running": self.running,
+            "rounds": self.rounds,
+            "soft": self.soft,
+            "goals": self.goals,
+            "depth": self.depth,
+            "goal_depth": self.goal_depth,
+        }
 
 
 class _WalledError(Exception):
