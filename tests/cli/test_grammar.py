@@ -38,24 +38,38 @@ def _catalog() -> Catalog:
 
 
 def test_a_quoted_argument_is_one_argument() -> None:
-    intent = decode('/set-route --route "a b"', _catalog(), session="main")
+    intent = decode('/route "a b"', _catalog(), session="main")
 
     assert intent == Runs(command=SetRoute(session="main", route="a b")), "a value with a space in it is one value"
 
 
 def test_an_unclosed_quote_is_a_sentence_rather_than_a_crash() -> None:
-    intent = decode('/set-route --route "a b', _catalog(), session="main")
+    intent = decode('/route "a b', _catalog(), session="main")
 
     assert isinstance(intent, Wrong), "the person is still typing; the line is answered, not thrown"
     assert "quotation" in intent.text
 
 
 def test_an_empty_argument_is_still_an_argument() -> None:
-    intent = decode('/set-route --route ""', _catalog(), session="main")
+    intent = decode('/route ""', _catalog(), session="main")
 
     assert intent == Runs(command=SetRoute(session="main", route="")), (
         "a value the person wrote as empty is empty, not a missing option"
     )
+
+
+def test_the_route_word_reads_with_no_argument_and_writes_with_one() -> None:
+    """A setting's word has two shapes: the question, and the answer. A noun, not ``set-route``.
+
+    ``/route`` with nothing after it asks where this conversation is being answered; one name points it
+    there. The read is the model table's own, because a route's models are what "where am I" is answered
+    with, and a second read of the same fact would be a second answer to keep true.
+    """
+    asked = decode("/route", _catalog(), session="main")
+    pointed = decode("/route local", _catalog(), session="main")
+
+    assert asked == Reads(query=Models(session="main"), brief=True), "no argument is the question"
+    assert pointed == Runs(command=SetRoute(session="main", route="local")), "one argument is the answer"
 
 
 def test_the_model_word_has_three_shapes_and_one_of_them_sends_a_command() -> None:
@@ -75,13 +89,6 @@ def test_the_model_word_has_three_shapes_and_one_of_them_sends_a_command() -> No
     )
     assert isinstance(decode("/model use", catalog, session="main"), Wrong), "a line that forgot its value"
     assert isinstance(decode("/model list everything", catalog, session="main"), Wrong)
-
-
-def test_the_route_word_is_reachable_by_its_own_name() -> None:
-    """``/set-route`` is not hidden behind the model word: two settings, two words."""
-    intent = decode("/set-route --route local", _catalog(), session="main")
-
-    assert intent == Runs(command=SetRoute(session="main", route="local"))
 
 
 def test_a_word_whose_argument_is_one_of_two_words_takes_it_bare() -> None:

@@ -39,7 +39,7 @@ import click
 import msgspec
 from prompt_toolkit.completion import CompleteEvent, Completer, Completion
 
-from plyngent.wire.command import AnyCommand, Command, PersistModels, SetModel, Submit
+from plyngent.wire.command import AnyCommand, Command, PersistModels, SetModel, SetRoute, Submit
 from plyngent.wire.event import TurnKind
 from plyngent.wire.manifest import command_classes
 from plyngent.wire.query import AnyQuery, Grants, Models, Plugins, Query, Skills, Trajectory, Turns
@@ -58,9 +58,17 @@ if TYPE_CHECKING:
 ALIASES: dict[str, str] = {"new": "open", "sessions": "list-sessions"}
 
 #: The word that says which model answers, in three shapes: what this conversation asks for, every id its
-#: route offers, and a new choice. One word because they are one question, and no alias for it,
-#: since ``/set-route`` is the *route's* word and stays reachable by its own name.
+#: route offers, and a new choice. One word because they are one question, and no alias for it, since
+#: :data:`ROUTED` is the *route's* own word.
 MODELS = "model"
+
+#: The word for the endpoint a conversation asks, in the two shapes a setting's word has: no argument
+#: reads it, one argument changes it. A noun rather than ``set-route``, because a command is a thing a
+#: person names and not a phrase they utter.
+ROUTED = "route"
+
+#: What that word is for, in the words a person reads.
+ROUTED_NOTE = "Say which endpoint answers this conversation, or point it at another one."
 
 #: The three shapes, as the listing spells them.
 MODEL_USAGE = "[list [--persist] | use <id>]"
@@ -298,7 +306,7 @@ def decode(line: str, catalog: Catalog, *, session: str) -> Intent:
     return _slash(line[len(SLASH) :], catalog, session=session)
 
 
-def word_help(catalog: Catalog, word: str) -> str:
+def word_help(catalog: Catalog, word: str) -> str: # noqa: PLR0911 — one shape per line
     """One word's own help, as the word itself answers it (``/open --help``).
 
     The one way a word describes itself, so the two are one function: a command's text is click's own,
@@ -308,8 +316,10 @@ def word_help(catalog: Catalog, word: str) -> str:
     A word nobody has is a sentence, and never an exception: a person typed it on the other end.
     """
     tag = catalog.word(word)
-    if tag is not None:
+    if tag is not None and word != ROUTED:
         return _help_of(catalog.offers[tag])
+    if word == ROUTED:
+        return f"{SLASH}{ROUTED} [<name>]\n\n {ROUTED_NOTE}"
     if word in READS:
         kind = READS[word]
         return f"{SLASH}{word} {_read_usage(kind)}\n\n {_read_summary(kind)}"
@@ -327,10 +337,12 @@ def help_text(catalog: Catalog) -> str:
     spelled = [
         (f"{SLASH}{tag}" + (" <editor>" if entry.composes else _usage(entry)), entry.summary)
         for tag, entry in catalog.offers.items()
+        if tag != ROUTED
     ]
     spelled.extend((f"{SLASH}{word} {_read_usage(kind)}".rstrip(), _read_summary(kind)) for word, kind in READS.items())
     spelled.append((f"{SLASH}{TRAVELLED} {TRAVEL_USAGE}", TRAVEL_NOTE))
     spelled.append((f"{SLASH}{MODELS} {MODEL_USAGE}", MODEL_NOTE))
+    spelled.append((f"{SLASH}{ROUTED} [<name>]", ROUTED_NOTE))
     spelled.append((f"{SLASH}{ASIDE} {ASIDE_USAGE}", ASIDE_NOTE))
     width = max((len(usage) for usage, _ in spelled), default=0) + 2
     lines = ["commands you can type:", *(f" {usage:<{width}}{summary}" for usage, summary in spelled)]
@@ -355,6 +367,8 @@ def _slash(text: str, catalog: Catalog, *, session: str) -> Intent: # noqa: PLR0
         return _reading(said, reading, rest, catalog=catalog, session=session)
     if said == MODELS:
         return _modelling(rest, catalog=catalog, session=session)
+    if said == ROUTED:
+        return _routing(rest, catalog=catalog, session=session)
     if said == TRAVELLED:
         return _travelling(rest, catalog=catalog)
     if said == ASIDE:
@@ -376,10 +390,33 @@ def _asking_help(said: str, rest: str, catalog: Catalog) -> Intent:
     if said and asked:
         # The example is the word they asked about when this client has it, so the sentence points at the
         # line that would actually answer them.
-        known = catalog.word(asked) is not None or asked in READS or asked in (TRAVELLED, ASIDE, MODELS)
+        known = catalog.word(asked) is not None or asked in READS or asked in (TRAVELLED, ASIDE, MODELS, ROUTED)
         example = asked if known else "open"
         return Wrong(text=f"{SLASH}{HELP} takes no argument; a word describes itself, as {SLASH}{example} --help")
     return Help(text=help_text(catalog))
+
+
+def _routing(rest: str, *, catalog: Catalog, session: str) -> Intent:
+    """The route word, in the two shapes a setting has: the question, and the answer.
+
+    No argument asks which endpoint this conversation uses — the answer is the same table ``/model``
+    reads, because a route's models are what "where am I" is answered with. One argument points the
+    conversation somewhere else; whether the name exists is the kernel's to answer, since it holds the
+    table and a client holding a copy would be a second answer to the same question.
+    """
+    try:
+        parts = shlex.split(rest)
+    except ValueError as exc:
+        return Wrong(text=f"{SLASH}{ROUTED}: {exc}")
+    match parts:
+        case ["--help"] | ["-h"]:
+            return Help(text=word_help(catalog, ROUTED))
+        case []:
+            return Reads(query=Models(session=session), brief=True)
+        case [name]:
+            return Runs(command=SetRoute(session=session, route=name))
+        case _:
+            return Wrong(text=f"{SLASH}{ROUTED} takes one route name and nothing else")
 
 
 def _modelling(rest: str, *, catalog: Catalog, session: str) -> Intent: # noqa: PLR0911 — one shape per line
@@ -815,7 +852,9 @@ class SlashCompleter(Completer):
     def _words(self, head: str, text: str) -> Iterator[Completion]:
         """Every word this client has that starts with what has been typed so far."""
         word = head[len(SLASH) :]
-        for candidate in sorted({*self._catalog.aliases, *self._catalog.offers, *READS, MODELS, TRAVELLED, ASIDE}):
+        for candidate in sorted(
+            {*self._catalog.aliases, *self._catalog.offers, *READS, MODELS, ROUTED, TRAVELLED, ASIDE}
+        ):
             if candidate.startswith(word):
                 yield Completion(
                     f"{SLASH}{candidate}", start_position=-len(text), display_meta=self._summary(candidate)
@@ -831,5 +870,7 @@ class SlashCompleter(Completer):
             return ASIDE_NOTE
         if candidate == MODELS:
             return MODEL_NOTE
+        if candidate == ROUTED:
+            return ROUTED_NOTE
         tag = self._catalog.word(candidate)
         return "" if tag is None else self._catalog.offers[tag].summary
