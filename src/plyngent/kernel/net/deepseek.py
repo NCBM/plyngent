@@ -59,6 +59,8 @@ import niquests
 from msgspec import Struct
 
 from plyngent.kernel.lm.chat import CHAT
+from plyngent.kernel.lm.messages import MESSAGES
+from plyngent.kernel.lm.responses import RESPONSES
 from plyngent.kernel.net.web import DEFAULT_COUNT, DEFAULT_TIMEOUT, Engine, EngineFailed, Hit, Page
 
 if TYPE_CHECKING:
@@ -67,9 +69,10 @@ if TYPE_CHECKING:
     from plyngent.kernel.lm.route import Route
     from plyngent.kernel.net.client import Gate
 
-#: What a route says to have this engine behind it, and the one wire format that pairs with it.
+#: What a route says to have this engine behind it, and the wire formats that may pair with it. The vendor
+#: speaks all three, so a route naming it is not forced onto one of them to reach these two endpoints.
 NAME = "deepseek"
-DIALECTS = (CHAT,)
+DIALECTS = (MESSAGES, CHAT, RESPONSES)
 
 #: Where this vendor's model API lives, in full, when a route names the provider and writes no base of its
 #: own. It carries no version segment: what a file writes is an address, and this is the one the vendor's
