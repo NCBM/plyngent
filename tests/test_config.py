@@ -527,6 +527,47 @@ def test_a_route_may_ask_a_provider_any_dialect_the_implementation_speaks(tmp_pa
         assert route is not None and (route.provider, route.dialect) == ("deepseek", dialect)
 
 
+def test_a_provider_gives_the_whole_base_and_the_file_may_override_it(tmp_path: Path) -> None:
+    """``base`` is one field with two sources, and what reaches the route is always a complete address.
+
+    A route that names a provider and writes no base gets the one the implementation knows — its model
+    API's own address, and not a prefix this program finishes. A base the file wrote wins whole, which is
+    how the same provider is reached at another region or through a gateway.
+    """
+    written = _written(
+        tmp_path,
+        '[[route]]\nname = "local"\ndialect = "chat-completions"\nprovider = "deepseek"\n'
+        'secret_from_env = "KEY"\n\n[route.models."m"]\nmax_output = 8\n',
+        name="default.toml",
+    )
+
+    route = config.load(written, env={"KEY": "k"}).routes.named("local")
+
+    assert route is not None and route.base == "https://api.deepseek.com", "the provider's own address, whole"
+
+    overridden = _written(
+        tmp_path,
+        '[[route]]\nname = "local"\ndialect = "chat-completions"\nprovider = "deepseek"\n'
+        'base = "https://gateway.example/v1"\nsecret_from_env = "KEY"\n\n[route.models."m"]\nmax_output = 8\n',
+        name="overridden.toml",
+    )
+
+    other = config.load(overridden, env={"KEY": "k"}).routes.named("local")
+
+    assert other is not None and other.base == "https://gateway.example/v1", "and what the file wrote is kept whole"
+
+
+def test_a_route_with_no_base_and_no_provider_has_nowhere_to_post(tmp_path: Path) -> None:
+    """A base is the one address this program never finishes, so one source of it has to be there."""
+    path = _written(
+        tmp_path,
+        '[[route]]\nname = "local"\ndialect = "chat-completions"\n\n[route.models."m"]\nmax_output = 8\n',
+    )
+
+    with pytest.raises(config.ConfigError, match="writes no base"):
+        _ = config.load(path)
+
+
 def test_a_route_that_names_no_provider_may_speak_any_dialect_this_build_knows(tmp_path: Path) -> None:
     """A third-party lookalike needs no provider, and restricting it to one dialect would refuse it."""
     path = _written(
