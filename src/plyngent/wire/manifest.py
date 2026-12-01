@@ -101,6 +101,10 @@ class KernelManifest(Struct, frozen=True, kw_only=True):
     #: The reads, beside the commands: a person asking "which paths may this reach" is one question
     #: whether it is asked with a slash word or a button.
     queries: tuple[QuerySpec, ...] = ()
+    #: The routes this program may post to, as names a conversation can ask for. A client reads it before
+    #: it says anything: a conversation with no route is one nothing can be asked of, and the kernel keeps
+    #: no default — which one answers is the frontend's choice, and this is what it chooses from.
+    routes: tuple[str, ...] = ()
     #: What this build can do — "pty", "client-offer", … Read by the client, never by a turn. What a
     #: *frontend* can do is not here: the kernel promises nothing about a desktop or a keyboard, because
     #: those are the client's own.

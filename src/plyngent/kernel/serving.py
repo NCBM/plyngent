@@ -1129,9 +1129,10 @@ class Serving:
         """Point one session at a route, or say why nothing moved.
 
         Two refusals and no third: a session this kernel does not serve, and a name it does not have. An
-        empty name is not a refusal — it is "ask whatever this host asks by default", which is a choice
-        like any other and the only way back from a route that was set. What the session ends up asking
-        is answered resolved, because the name the command carried may have been no name at all.
+        empty name is not a refusal — it is "this conversation is pointed nowhere", which is a state a
+        client may put it back into; what asks next is then refused by a turn, not by this command. What
+        the session ends up asking is answered as the name it now carries, because the host has no default
+        of its own to fall back to.
 
         Nothing here asks the model anything or waits for a turn: the setting moves, and a turn already
         in flight keeps the route it started with — the change lands at the next request, which is the

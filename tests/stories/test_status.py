@@ -45,9 +45,10 @@ def _route(name: str, *, window: int = 0) -> Route:
 async def test_a_turn_says_where_the_conversation_is(story_with: Scripted) -> None:
     """Once where it begins and once where it ends, and both say the route this session is on.
 
-    The route is the half a person cannot see anywhere else: ``/set-route`` is a command they may have typed
+    The route is the half a person cannot see anywhere else: ``/route`` is a command they may have typed
     in a different session, hours ago, and which route is answering is not a fact the conversation says.
-    The first of the three rows is the model this client chose when it attached.
+    The first two rows are the route and the model this client chose as it attached, because neither is
+    something a person did in this run.
     """
     story = await story_with(text("hello"), routes=(_route("claude"),), route="claude")
 
@@ -55,7 +56,7 @@ async def test_a_turn_says_where_the_conversation_is(story_with: Scripted) -> No
     await story.finished()
 
     said = [line for line in story.notices() if line.startswith("main")]
-    assert len(said) == 3, "the model chosen at attach, and then one where the turn began and one where it ended"
+    assert len(said) == 5, "the route and model chosen at attach, then where the turn began and where it ended"
     assert all("route claude" in line for line in said)
     assert all("workspace0" in line for line in said), "and the directory the work happens in"
 

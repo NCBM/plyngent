@@ -25,8 +25,6 @@ install has no route and refuses every turn.
 The smallest file that works names one endpoint, its dialect, and the one model to ask for:
 
 ```toml
-default_route = "local"
-
 [[route]]
 name = "local"
 dialect = "chat-completions"

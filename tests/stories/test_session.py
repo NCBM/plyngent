@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING
 
 from plyngent.kernel.model import Call, Note, Reply, Result
 from plyngent.kernel.trail import NOTICE_MARKER
+from plyngent.kernel.turn import Turn
 from plyngent_creative.model import ScriptedModel, calling, text
 from tests.stories.driver import Story
 
@@ -53,7 +54,7 @@ async def _round(story: Story, request: int, count: int) -> tuple[str, ...]:
 async def test_a_push_past_the_stack_ceiling_is_refused(story_with: Scripted) -> None:
     """a stack has as many levels as this program allows, and the refusal names both ways out.
 
-    ``depth=2`` is the ceiling here, where a program nobody configured goes to three. What the number
+    ``Turn(depth=2)`` is the ceiling here, where a program nobody configured goes to three. What the number
     protects is the one thing a stack of groups is for: the TOP group is the work being done now, and a
     breakdown deeper than this has stopped naming any.
     """
@@ -62,7 +63,7 @@ async def test_a_push_past_the_stack_ceiling_is_refused(story_with: Scripted) ->
         calling("todo_push", {"titles": ["write it"]}),
         calling("todo_push", {"titles": ["test it"]}),
         text("that is as far as this goes"),
-        depth=2,
+        turn=Turn(depth=2),
     )
 
     await story.type("plan it")
@@ -114,7 +115,7 @@ async def test_a_pause_is_recorded_at_the_next_turn_the_kernel_starts(story_with
 
 
 async def test_a_pause_with_no_turn_left_to_spend_is_recorded_at_once(story_with: Scripted) -> None:
-    """the wait is asked for only while there is a turn to protect, and ``goals=1`` has none left.
+    """the wait is asked for only while there is a turn to protect, and ``Turn(goals=1)`` has none left.
 
     What a deferral buys is the rest of a chain, so a chain at its ceiling has nothing a pause could empty:
     the answer is the layer it changed, written where it was asked.
@@ -125,7 +126,7 @@ async def test_a_pause_with_no_turn_left_to_spend_is_recorded_at_once(story_with
         calling("todo_update", {"group": 0, "number": 1, "status": "paused"}),
         text("waiting for you"),
         text("nobody asked for this"),
-        goals=1,
+        turn=Turn(goals=1),
     )
 
     await story.type("/goal on")
