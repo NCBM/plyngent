@@ -104,7 +104,7 @@ closing the one under its feet would leave it nothing to draw.
 | `submit` | say something in a conversation; the kernel answers with a turn |
 | `retry` | ask the model again from the end of the chain, without repeating a call |
 | `cancel` | stop one piece of work, or everything a conversation is doing |
-| `set-route` | point a conversation at another model route, or back at the default |
+| `route` | point a conversation at another model route, or back at the default |
 | `set-model` | choose which of that route's models answers the conversation |
 | `persist-models` | write that route's models back into the file the kernel was started from |
 | `goal` | read or move the switch that lets the kernel continue a plan on its own |
