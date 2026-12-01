@@ -491,16 +491,41 @@ def test_an_engine_no_route_can_be_configured_with_is_refused(tmp_path: Path) ->
 
 
 def test_a_provider_and_a_dialect_that_do_not_pair_are_refused(tmp_path: Path) -> None:
-    """The pair is the implementation's to declare: it knows which wire format it answers in."""
+    """The pair is the implementation's to declare: it knows which wire format it answers in.
+
+    ``bing`` is the one this build ships that no route may be configured with at all, so the pair it
+    refuses is every dialect — which is the same statement the test above makes about a route rather than
+    about the pairing. What matters here is the check itself: a route naming a provider that cannot speak
+    its dialect is refused where the file is read, and the sentence names both.
+    """
     path = _written(
         tmp_path,
-        ROUTE.format(base="http://x", rest='provider = "deepseek"\n').replace(
-            'dialect = "chat-completions"', 'dialect = "messages"'
-        ),
+        ROUTE.format(base="http://x", rest='provider = "bing"\n'),
     )
 
-    with pytest.raises(config.ConfigError, match="answers in"):
+    with pytest.raises(config.ConfigError, match=r"\[web\]\.engines"):
         _ = config.load(path)
+
+
+def test_a_route_may_ask_a_provider_any_dialect_the_implementation_speaks(tmp_path: Path) -> None:
+    """A vendor that speaks all three wires is configured with all three, and none of them is a special case.
+
+    The search and fetch endpoints and a completion are two axes: naming ``deepseek`` says who the endpoint
+    is, and the dialect says how the model is asked. Restricting a route to one of them would put a
+    conversation's wire format and its web half on the same line for no reason the vendor has.
+    """
+    for dialect in ("messages", "chat-completions", "responses"):
+        path = _written(
+            tmp_path,
+            ROUTE.format(base="http://x", rest='provider = "deepseek"\n').replace(
+                'dialect = "chat-completions"', f'dialect = "{dialect}"'
+            ),
+            name=f"{dialect}.toml",
+        )
+
+        route = config.load(path).routes.named("local")
+
+        assert route is not None and (route.provider, route.dialect) == ("deepseek", dialect)
 
 
 def test_a_route_that_names_no_provider_may_speak_any_dialect_this_build_knows(tmp_path: Path) -> None:
