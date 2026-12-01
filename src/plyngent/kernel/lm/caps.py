@@ -14,8 +14,11 @@ Three rules, and they are what makes the table worth its lines:
 * **The defaults are the conservative ones, except the answer's room.** A route that was told nothing
   gets a model that cannot see, is asked to think in no shape at all, and is asked for one call at a
   time — and its author says so where the route is declared, which keeps the discovery from arriving as
-  a truncation. ``max_output`` is the one number with a program-wide default: a file states it once and
-  overrides it where a model needs more, and the number here is what nobody wrote.
+  a truncation. ``max_output`` is the one number with a program-wide default: how much room an answer gets
+  is a decision a person makes, and a file that had to state it for every model would make them copy the
+  same decision down a table. A file says it once where a program is configured and overrides it where a
+  model needs more, so the number here is what nobody wrote rather than one this build invented behind
+  somebody's back.
 
 **What is *not* here is the model's either.** How a prompt is cached is a fact about the endpoint, not
 about the model behind it: the same model behind a second gateway caches differently, so that mechanism

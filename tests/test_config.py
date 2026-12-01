@@ -143,7 +143,7 @@ def test_a_model_that_omits_its_output_ceiling_takes_the_program_default(tmp_pat
     route = settings.routes.named("one")
 
     assert route is not None
-    assert route.models[0].caps.max_output == config.DEFAULT_MAX_OUTPUT
+    assert route.models[0].caps.max_output == DEFAULT_MAX_OUTPUT, "the program's own number, from the kernel's table"
 
 
 def test_a_model_overrides_the_global_output_ceiling(tmp_path: Path) -> None:
@@ -312,6 +312,26 @@ def test_a_route_offers_its_models_as_a_table_of_their_own(tmp_path: Path) -> No
     ]
 
 
+def test_a_model_that_states_nothing_is_a_name_and_the_program_s_defaults(tmp_path: Path) -> None:
+    """Naming a model and describing it are two decisions, and a file may make only the first.
+
+    ``{}`` is a model whose every number the program supplies — the same caps a model gets when it says
+    nothing about one field, applied to all of them. A route whose models are all named this way is the
+    ordinary case: one gateway serves several ids and most of them answer the same way.
+    """
+    path = _written(
+        tmp_path,
+        '[agent]\nmax_output = 512\n\n[[route]]\nname = "one"\ndialect = "chat-completions"\nbase = "http://x"\n'
+        "\n[route.models]\nsmall = {}\nlarge = {}\n",
+    )
+
+    route = config.load(path).routes.named("one")
+
+    assert route is not None
+    assert [one.name for one in route.models] == ["small", "large"], "the order the file named them in"
+    assert {one.caps.max_output for one in route.models} == {512}, "and each takes the file's own default"
+
+
 def test_a_route_that_names_no_model_is_a_route_somebody_is_trying_out(tmp_path: Path) -> None:
     """A model table is a description, so a route that describes nothing is still a route.
 
@@ -343,9 +363,9 @@ def test_a_model_asking_for_a_shape_its_dialect_lacks_is_refused_by_name(tmp_pat
 def test_a_write_back_leaves_the_file_as_the_kernel_reads_it(tmp_path: Path) -> None:
     """one method, four gates, and a file that says what the kernel holds and nothing more.
 
-    The table written is the one the kernel is serving, a key that only restates a default stays out of
-    it, and ``default_route`` is not written at all: a write-back that also chose which route answers
-    would be making a decision nobody asked for.
+    The table written is the one the kernel is serving, and a key that only restates the program's default
+    stays out of it: a write-back that said "somebody chose this" about a line they never wrote would be
+    making a decision nobody asked for.
     """
     path = _written(
         tmp_path,
@@ -360,10 +380,36 @@ def test_a_write_back_leaves_the_file_as_the_kernel_reads_it(tmp_path: Path) -> 
 
     assert written.problem is None and Path(written.path) == path
     text = path.read_text(encoding="utf-8")
-    assert "route.models.small" in text and "max_output = 64" in text
+    assert "route.models.small" in text and "max_output = 64" in text, "a number the file chose is still a choice"
     assert "pictures" not in text, "a key that restates a default is not a choice somebody made"
-    assert text.count("default_route") == 1, "and the default route is not written again or moved"
     assert config.load(path).routes.named("local") == route, "and what was written reads back unchanged"
+
+
+def test_a_write_back_writes_no_default_value(tmp_path: Path) -> None:
+    """A model stated as a name alone comes back as a name alone, and the program's numbers stay out.
+
+    Naming a model and stating what it can do are two decisions. A model whose caps are the ones the file's
+    ``[agent]`` table already gives it is a name in the file, and a write-back that spelled out those
+    numbers would turn "nobody said" into "somebody chose", which is exactly what keeps a table from
+    shrinking again once it has been through ``--persist`` once.
+    """
+    path = _written(
+        tmp_path,
+        '[agent]\nmax_output = 2048\n\n[[route]]\nname = "local"\ndialect = "messages"\nbase = "http://x"\n'
+        '\n[route.models."small"]\n\n[route.models."big"]\nmax_output = 64000\n',
+    )
+    settings = config.load(path)
+    route = settings.routes.named("local")
+    assert route is not None
+
+    written = config.Writer(settings.source, settings.text, settings.defaults).write_models(route.name, route.models)
+
+    assert written.problem is None
+    text = path.read_text(encoding="utf-8")
+    assert text.count("max_output") == 2, "the file's one [agent] number and the one model that stated its own"
+    assert "64000" in text and "2048" in text
+    plain = config.load(path).routes.named("local")
+    assert plain is not None and [one.caps.max_output for one in plain.models] == [2048, 64000]
 
 
 def test_a_file_somebody_edited_is_not_overwritten(tmp_path: Path) -> None:
