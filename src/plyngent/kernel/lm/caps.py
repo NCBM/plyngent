@@ -11,11 +11,14 @@ Three rules, and they are what makes the table worth its lines:
   ``max_output`` becomes the room an answer is given, ``stream`` decides whether a request asks for one,
   ``tools`` decides how many calls one answer may ask for, and ``thinking`` is the shape a request asks
   a model to think in. A cap nobody reads would be a comment with a default value.
-* **``max_output`` has no default.** How much room an answer gets is a decision somebody makes, and a
-  dialect that must state it (``messages`` does) would otherwise invent one silently.
-* **The defaults are the conservative ones.** A route that was told nothing gets a model that cannot
-  see, is asked to think in no shape at all, and is asked for one call at a time — and its author says
-  so where the route is declared, which keeps the discovery from arriving as a truncation.
+* **The defaults are the conservative ones, except the answer's room.** A route that was told nothing
+  gets a model that cannot see, is asked to think in no shape at all, and is asked for one call at a
+  time — and its author says so where the route is declared, which keeps the discovery from arriving as
+  a truncation. ``max_output`` is the one number with a program-wide default: how much room an answer gets
+  is a decision a person makes, and a file that had to state it for every model would make them copy the
+  same decision down a table. A file says it once where a program is configured and overrides it where a
+  model needs more, so the number here is what nobody wrote rather than one this build invented behind
+  somebody's back.
 
 **What is *not* here is the model's either.** How a prompt is cached is a fact about the endpoint, not
 about the model behind it: the same model behind a second gateway caches differently, so that mechanism
@@ -29,6 +32,11 @@ from enum import StrEnum
 from msgspec import Struct
 
 from plyngent.kernel.lm.thinking import Off, ThinkingSpec
+
+#: How much room an answer gets when nobody said: the program's own number, which a file states once and
+#: a model's table overrides. It sits here rather than in the configuration because it is what a
+#: :class:`Caps` is when its owner wrote nothing, and the kernel is handed caps and never a file.
+DEFAULT_MAX_OUTPUT = 1024
 
 
 class ToolCalls(StrEnum):
@@ -59,9 +67,10 @@ class Caps(Struct, frozen=True, kw_only=True):
     #: is the fact a request carries, and which shapes a dialect can write is that dialect's declaration
     #: (:attr:`plyngent.kernel.lm.codec.Codec.spells`).
     thinking: ThinkingSpec = Off()
-    #: How many tokens an answer may take. Not defaulted: it is a budget somebody picks, and a dialect
-    #: that must state it would otherwise pick for them.
-    max_output: int
+    #: How many tokens an answer may take. It has a default because a file states it once for a program
+    #: and overrides it where a model needs more: the number somebody wrote is what a route carries, and
+    #: :data:`DEFAULT_MAX_OUTPUT` is what nobody wrote.
+    max_output: int = DEFAULT_MAX_OUTPUT
     #: How many tokens this model can hold at once, counting what it was asked and what it answers. Zero
     #: is "this route never said" — a third-party endpoint's window is a fact its provider knows and this
     #: file might not, and a denominator nobody stated must not read as a small one. Nothing a request

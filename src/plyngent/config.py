@@ -49,7 +49,7 @@ from plyngent.kernel.command import DEFAULT_COMMAND_DENYLIST
 from plyngent.kernel.documents import KEEP_CHARS
 from plyngent.kernel.journal import DEFAULT_CHECKPOINT_ROWS
 from plyngent.kernel.lm import codec_named
-from plyngent.kernel.lm.caps import Caps, ToolCalls
+from plyngent.kernel.lm.caps import DEFAULT_MAX_OUTPUT, Caps, ToolCalls
 from plyngent.kernel.lm.route import DEFAULT_TIMEOUT, ModelEntry, PrefixCache, Route, Routes, RouteWeb
 from plyngent.kernel.lm.thinking import Off, ThinkingSpec, said
 from plyngent.kernel.mcp.server import McpServer
@@ -98,10 +98,6 @@ DEFAULT_NOTIFY_INTERVAL = 30.0
 #: same number the tool table falls back to: the file names it because how long a person will stand still
 #: is not a fact about a protocol.
 DEFAULT_MCP_WAIT = DEFAULT_WAIT
-
-#: How much room an answer gets when neither the file nor the model states one. The smallest file in the
-#: README uses this number, so a model that omits the field is the model that file would have named.
-DEFAULT_MAX_OUTPUT = 1024
 
 
 class ConfigError(Exception):
@@ -603,6 +599,9 @@ class Settings:
     #: How many characters of a tool result stay in the conversation. The file's number, or the one this
     #: store ships with when the file says nothing.
     max_tool_result_chars: int = KEEP_CHARS
+    #: The caps a model gets when its own table states nothing: one value, resolved once, so a write-back
+    #: can tell "the file chose this" from "nobody wrote anything and this is the program's number".
+    defaults: Caps = field(default_factory=Caps)
     #: Address ranges treated as public. Empty is "a private address is private".
     assume_public: tuple[ipaddress.IPv4Network | ipaddress.IPv6Network, ...] = ()
     #: The document this value was read from, kept as the parser built it — comments, order and spacing
@@ -681,10 +680,14 @@ class Writer:
 
     path: Path
     _text: str
+    #: What a model gets when nobody states anything. A write-back compares against it, so a value the
+    #: program would have supplied anyway never reaches the file.
+    _defaults: Caps
 
-    def __init__(self, path: Path, text: str) -> None:
+    def __init__(self, path: Path, text: str, defaults: Caps) -> None:
         self.path = path
         self._text = text
+        self._defaults = defaults
 
     def write_models(self, route: str, models: tuple[ModelEntry, ...]) -> Written:
         """Write *models* as *route*'s table, or answer why the file was left exactly as it was.
@@ -704,7 +707,7 @@ class Writer:
         declared = _declared(document, route)
         if declared is None:
             return Written(problem=PersistProblem.NOT_IN_FILE)
-        declared["models"] = _models_table(models)
+        declared["models"] = _models_table(models, self._defaults)
         written = tomlkit.dumps(document)
         try:
             _ = _decoded(written, self.path)
@@ -733,28 +736,33 @@ def _declared(document: TOMLDocument, route: str) -> Table | None:
     return None
 
 
-def _models_table(models: tuple[ModelEntry, ...]) -> Table:
-    """One route's models as the file spells them: a table per id, and inside it the keys that speak."""
+def _models_table(models: tuple[ModelEntry, ...], defaults: Caps) -> Table:
+    """One route's models as the file spells them: a table per id, and inside it the keys that speak.
+
+    A model whose caps are all the program's default is a name and nothing else, and that is written as an
+    empty table: naming a model is one decision, stating a number for it is another, so a write-back that
+    never touched a model's numbers leaves the name standing on its own.
+    """
     table = tomlkit.table()
     for one in models:
         entry = tomlkit.table()
-        _put(entry, _said_caps(one.caps))
+        _put(entry, _said_caps(one.caps, defaults))
         table[one.name] = entry
     return table
 
 
-def _said_caps(caps: Caps) -> dict[str, object]:
-    """One model's caps as the keys a file needs: what it must state, and what its default does not say.
+def _said_caps(caps: Caps, defaults: Caps) -> dict[str, object]:
+    """One model's caps as the keys a file needs: what somebody chose, and nothing the program does anyway.
 
-    A default is what a program does when nobody spoke, so writing it back would say "somebody chose
-    this" about a line they never wrote — and a table that restated every default would be longer than
-    the one it replaced, for saying the same thing. A field with no default is the other half: a file
-    that left it out is a file this build refuses, so it is always written.
+    The comparison is against *this program's* default caps, not against ``Caps``' own field defaults:
+    the two stopped being the same the moment ``[agent]`` grew the numbers a model inherits. A value equal
+    to the program's default is one nobody wrote, and writing it back would say "somebody chose this"
+    about a line they never wrote; a table restating every default would also be longer than the one it
+    replaced, for saying the same thing.
     """
-    stated = {one.name for one in msgspec.structs.fields(Caps) if one.default is msgspec.NODEFAULT}
-    plain = msgspec.structs.asdict(Caps(max_output=caps.max_output))
+    plain = msgspec.structs.asdict(defaults)
     said = msgspec.structs.asdict(caps)
-    return {name: value for name, value in said.items() if name in stated or value != plain[name]}
+    return {name: value for name, value in said.items() if value != plain[name]}
 
 
 def _put(entry: Table, said: Mapping[str, object]) -> None:
@@ -859,6 +867,7 @@ def _settings(
         journal=_resolved(journal.path, path) if journal.path else None,
         checkpoint_rows=journal.checkpoint_rows,
         max_tool_result_chars=agent.max_tool_result_chars,
+        defaults=ModelFile().into_kernel(agent),
         assume_public=(parsed.net or NetFile()).into_kernel(),
         plugins=(parsed.plugins or PluginsFile()).enable,
         mcp=(parsed.mcp or McpFile()).into_kernel(path),
@@ -1158,7 +1167,7 @@ def _from_the_file(*, root: Path | str | None, settings: Settings) -> dict[str, 
         "trash": settings.trash,
         # The one door back into the file this value was read from, and ``None`` for a program nobody
         # configured — which is what a write-back answers with when it is asked for one.
-        "writing": None if settings.source is None else Writer(settings.source, settings.text),
+        "writing": None if settings.source is None else Writer(settings.source, settings.text, settings.defaults),
         "assume_public": settings.assume_public,
         "keep_chars": settings.max_tool_result_chars,
         # How long a round waits for a group that is still coming up, spent by the tool table
