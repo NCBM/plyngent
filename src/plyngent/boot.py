@@ -44,10 +44,9 @@ from plyngent.kernel.prompt import PromptPlan
 from plyngent.kernel.providing import DEFAULT_WAIT, Tools, ToolSet
 from plyngent.kernel.pty.broker import PtyBroker
 from plyngent.kernel.pty.registry import Limits, PtyRegistry
-from plyngent.kernel.running import DEFAULT_RUNNING
 from plyngent.kernel.tools.net import net_specs
 from plyngent.kernel.tools.skills import skill_specs
-from plyngent.kernel.turn import DEFAULT_DEPTH, DEFAULT_GOAL_DEPTH, DEFAULT_GOALS, DEFAULT_ROUNDS
+from plyngent.kernel.turn import Turn
 from plyngent.kernel.workspace import MAX_TREES
 from plyngent.wire.ask import DEFAULT_ASK_TIMEOUT_SECONDS, Grades
 from plyngent.wire.bind import Bind
@@ -165,12 +164,8 @@ class _Defaults(NamedTuple):
     own number.
     """
     pty: Limits | None
-    running: int | None
-    rounds: int | None
-    soft: bool
-    goals: int | None
-    depth: int | None
-    goal_depth: int | None
+    turn: Turn
+    """How far one turn may go and how many run at once, as the one value `[turn]` is."""
     sandbox: WorkspaceConfig | None
     trash: bool
     writing: Persisting | None
@@ -276,6 +271,7 @@ class _Kernel:
         return KernelManifest(
             commands=command_specs(),
             queries=query_specs(),
+            routes=tuple(one.name for one in self.share.table.routes),
             caps=(CLIENT_OFFER,),
             epoch=self.share.epoch,
             workspaces=self._rows(),
@@ -343,14 +339,7 @@ class _Kernel:
                         "engines": self.share.engines,
                         "prompt": self.share.plan,
                         "history": versions_kept,
-                        "running": DEFAULT_RUNNING if self.defaults.running is None else self.defaults.running,
-                        "rounds": DEFAULT_ROUNDS if self.defaults.rounds is None else self.defaults.rounds,
-                        "soft": self.defaults.soft,
-                        "goals": DEFAULT_GOALS if self.defaults.goals is None else self.defaults.goals,
-                        "depth": DEFAULT_DEPTH if self.defaults.depth is None else self.defaults.depth,
-                        "goal_depth": (
-                            DEFAULT_GOAL_DEPTH if self.defaults.goal_depth is None else self.defaults.goal_depth
-                        ),
+                        **self.defaults.turn.declared(),
                         "workspace_config": self.defaults.sandbox,
                         "trash_enabled": self.defaults.trash,
                         "writing": self.defaults.writing,
@@ -713,7 +702,6 @@ async def install(
     endpoint: Path | str | None = None,
     model: Model | None = None,
     routes: Iterable[Route] | None = None,
-    route: str = "",
     engines: Engines | None = None,
     skills: Skills | None = None,
     prompt: PromptPlan | None = None,
@@ -721,12 +709,7 @@ async def install(
     checkpoint_rows: int | None = None,
     wait: float = DEFAULT_WAIT,
     pty: Limits | None = None,
-    running: int | None = None,
-    rounds: int | None = None,
-    soft: bool = False,
-    goals: int | None = None,
-    depth: int | None = None,
-    goal_depth: int | None = None,
+    turn: Turn | None = None,
     sandbox: WorkspaceConfig | None = None,
     trash: bool = True,
     deadline: float | None = None,
@@ -748,12 +731,13 @@ async def install(
     refuses turns, and pretends no model answered. It is the same move as attaching a client to
     the human channel, and a test's scripted model is installed exactly the way a real one will be.
 
-    ``routes`` and ``route`` are the other half of asking a model: the endpoints this program may use,
-    and which of them answers a session that has not chosen. They are handed in for the same reason the
-    skills directories are — which services exist and which key they take is a fact about how the program
-    was started, and nothing below this line could have guessed it. A program given no routes and no
-    model has nothing to ask, which is a program nobody configured; one given routes but no model asks
-    the route its session names. Both are what :mod:`plyngent.config` hands over.
+    ``routes`` is the other half of asking a model: the endpoints this program may use. It is handed in
+    for the same reason the skills directories are — which services exist and which key they take is a
+    fact about how the program was started, and nothing below this line could have guessed it. A program
+    given no routes and no model has nothing to ask, which is a program nobody configured; one given
+    routes but no model asks the route its session names. Both are what :mod:`plyngent.config` hands over.
+    Which of those routes answers a conversation that never chose is not decided here or anywhere in the
+    kernel: the client picks one and says so (``SetRoute``).
 
     ``engines`` is the same move for the web half of the net tools: ``None`` is "whatever the routes
     install", which is one engine per implementation a route names in ``provider``, and then ``web_fetch``
@@ -791,18 +775,12 @@ async def install(
     is the program it always was; a story that wants one terminal's worth of room says so here, and never
     reaches into a registry it did not build.
 
-    ``running`` is how many turns this kernel runs at once, and ``None`` is this tree's own number. It is a
-    budget for the process,, so it is said here,,
-    and a turn beyond it is refused.
+    ``turn`` is how far a conversation may go, and it is one parameter because it is one value: the six
+    numbers `[turn]` names only ever travel together, and a composition root that grew a parameter per
+    number is the signature this rewrite exists to end. ``None`` is this tree's own numbers, so a program
+    nobody configured runs four turns at once, ends a turn when the model is done, keeps driving a plan
+    for three turns, refuses a fourth group, and drives from any group at all.
 
-    ``rounds`` and ``soft`` are how far one turn may go: how many times it may ask the model before the
-    wall, and whether the wall asks the person first. ``None`` is this tree's own number, which is no wall
-    at all, so a program nobody configured is one whose turns end when the model is done.
-
-    ``goals``, ``depth`` and ``goal_depth`` are how far a *chain* may go: how many turns one plan may
-    start by itself, how many groups the todo stack may hold, and the lowest group a plan may drive from.
-    ``None`` is this tree's own number for each, so a program nobody configured keeps driving for three
-    turns, refuses a fourth group, and drives from any group at all.
     ``transport`` is named, and nothing is assumed: it is what a client reaches the kernel over, and a
     name this build cannot open is refused here, and never half-works somewhere further in.
     ``local`` is one connection over a socket this kernel accepted, so ``endpoint`` is where it listens:
@@ -837,7 +815,6 @@ async def install(
         host=host,
         model=model,
         routes=routes,
-        route=route,
         engines=engines,
         skills=skills,
         prompt=prompt,
@@ -845,12 +822,7 @@ async def install(
         checkpoint_rows=checkpoint_rows,
         wait=wait,
         pty=pty,
-        running=running,
-        rounds=rounds,
-        soft=soft,
-        goals=goals,
-        depth=depth,
-        goal_depth=goal_depth,
+        turn=turn,
         sandbox=sandbox,
         trash=trash,
         versions=versions,
@@ -987,7 +959,6 @@ async def serve(
     host: str = DEFAULT_HOST,
     model: Model | None = None,
     routes: Iterable[Route] | None = None,
-    route: str = "",
     engines: Engines | None = None,
     skills: Skills | None = None,
     prompt: PromptPlan | None = None,
@@ -995,12 +966,7 @@ async def serve(
     checkpoint_rows: int | None = None,
     wait: float = DEFAULT_WAIT,
     pty: Limits | None = None,
-    running: int | None = None,
-    rounds: int | None = None,
-    soft: bool = False,
-    goals: int | None = None,
-    depth: int | None = None,
-    goal_depth: int | None = None,
+    turn: Turn | None = None,
     sandbox: WorkspaceConfig | None = None,
     trash: bool = True,
     deadline: float | None = None,
@@ -1030,7 +996,6 @@ async def serve(
         host=host,
         model=model,
         routes=routes,
-        route=route,
         engines=engines,
         skills=skills,
         prompt=prompt,
@@ -1038,12 +1003,7 @@ async def serve(
         checkpoint_rows=checkpoint_rows,
         wait=wait,
         pty=pty,
-        running=running,
-        rounds=rounds,
-        soft=soft,
-        goals=goals,
-        depth=depth,
-        goal_depth=goal_depth,
+        turn=turn,
         sandbox=sandbox,
         trash=trash,
         versions=versions,
@@ -1106,7 +1066,6 @@ async def _assembled(
     host: str,
     model: Model | None,
     routes: Iterable[Route] | None,
-    route: str,
     engines: Engines | None,
     skills: Skills | None,
     prompt: PromptPlan | None,
@@ -1114,12 +1073,7 @@ async def _assembled(
     checkpoint_rows: int | None,
     wait: float,
     pty: Limits | None,
-    running: int | None,
-    rounds: int | None,
-    soft: bool,
-    goals: int | None,
-    depth: int | None,
-    goal_depth: int | None,
+    turn: Turn | None,
     sandbox: WorkspaceConfig | None,
     trash: bool,
     versions: bool,
@@ -1139,8 +1093,11 @@ async def _assembled(
     """
     registry = ComponentRegistry()
     up: dict[ComponentKey, Component] = {}
-    table = Routes(routes or (), default=route)
-    asked = model if model is not None else (Posted(table) if table.default else None)
+    table = Routes(routes or ())
+    # The program's own channel is a route table and a model, and a turn reaches it through the route its
+    # session names. A request naming no route is refused by the channel itself: filling the first one in
+    # here would be this process answering for a conversation that never said where to ask.
+    asked = model if model is not None else (Posted(table) if table.routes else None)
     # Which web engines this program has is decided before the prompt is, because the prompt names them:
     # `[web].engines` is the value domain of a search's argument, and a name a model cannot read is a name
     # it cannot pass.
@@ -1181,12 +1138,7 @@ async def _assembled(
             journal=journal,
             checkpoint_rows=checkpoint_rows,
             pty=pty,
-            running=running,
-            rounds=rounds,
-            soft=soft,
-            goals=goals,
-            depth=depth,
-            goal_depth=goal_depth,
+            turn=Turn() if turn is None else turn,
             sandbox=sandbox,
             trash=trash,
             versions=versions,

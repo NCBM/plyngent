@@ -18,6 +18,7 @@ from plyngent.kernel.catalog import RESIDENT
 from plyngent.kernel.failure import Failure
 from plyngent.kernel.model import Assistant, Result, User
 from plyngent.kernel.trail import Consent
+from plyngent.kernel.turn import Turn
 from plyngent.wire.ask import Confirmation, Selection
 from plyngent.wire.command import Open, Submit
 from plyngent_creative.model import Failing, Held, calling, text
@@ -308,7 +309,7 @@ async def test_a_retry_asks_again_and_repeats_no_call(story_with: Scripted) -> N
 async def test_a_turn_past_what_the_kernel_can_run_is_refused_and_not_queued(story_with: Scripted) -> None:
     """`[turn] running` is the process's budget, and being over it is an answer now."""
     held = Held(text("the first answer"))
-    story = await story_with(held, text("the second answer"), running=1)
+    story = await story_with(held, text("the second answer"), turn=Turn(running=1))
 
     await story.type("one")
     await story.until("turn 1 started")
@@ -342,7 +343,7 @@ async def test_a_turn_stops_at_the_round_wall_and_says_both_numbers(story_with: 
     story = await story_with(
         calling("read", {"path": "notes.txt"}),
         calling("read", {"path": "notes.txt"}),
-        rounds=2,
+        turn=Turn(rounds=2),
     )
 
     await story.type("keep looking")
@@ -366,8 +367,7 @@ async def test_a_soft_wall_asks_and_an_answered_window_keeps_the_turn_going(stor
         calling("read", {"path": "notes.txt"}),
         calling("read", {"path": "notes.txt"}),
         text("that is all"),
-        rounds=2,
-        soft=True,
+        turn=Turn(rounds=2, soft=True),
     )
 
     await story.type("keep looking")
@@ -397,8 +397,7 @@ async def test_a_soft_wall_is_answered_by_the_policy_when_nobody_is_there(story_
         calling("read", {"path": "notes.txt"}),
         calling("read", {"path": "notes.txt"}),
         text("that is all"),
-        rounds=2,
-        soft=True,
+        turn=Turn(rounds=2, soft=True),
         policy=Policy(away=True),
     )
 
@@ -415,8 +414,7 @@ async def test_a_soft_wall_that_is_told_to_stop_ends_the_turn_there(story_with: 
     story = await story_with(
         calling("read", {"path": "notes.txt"}),
         calling("read", {"path": "notes.txt"}),
-        rounds=2,
-        soft=True,
+        turn=Turn(rounds=2, soft=True),
     )
 
     await story.type("keep looking")

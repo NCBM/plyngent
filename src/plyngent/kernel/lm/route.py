@@ -249,20 +249,23 @@ class Route(Struct, frozen=True, kw_only=True):
 
 
 class Routes:
-    """The endpoints this program was started with, and which one answers when nobody says.
+    """The endpoints this program was started with, as one table a conversation names one of.
 
     A plain value, with no component around it, for the same reason a skill store is one: there is nothing to
     open and nothing to close, so there is no lifecycle a component would have answered. What a route
     table is is a fact about how the program was started, and it is handed to the host by the composition
     root exactly like the model's channel and the skills directory.
+
+    **There is no default route.** Which endpoint answers a conversation that never chose is the client's
+    decision — it is the half that knows who is sitting in front of it, and what was chosen last time —
+    so a table here resolves exactly the name it was given and nothing in its place. A conversation with
+    no route is a conversation nothing has been asked of yet, which is the truth until somebody speaks.
     """
 
     routes: tuple[Route, ...]
-    default: str
 
-    def __init__(self, routes: Iterable[Route] = (), *, default: str = "") -> None:
+    def __init__(self, routes: Iterable[Route] = ()) -> None:
         self.routes = tuple(routes)
-        self.default = default
 
     def named(self, name: str) -> Route | None:
         """The route *name* files, or ``None``: strict, because a name somebody wrote down is a fact.
@@ -276,18 +279,14 @@ class Routes:
         return None
 
     def resolve(self, name: str) -> Route | None:
-        """Which route answers a session whose setting is *name*: its own, or this host's default.
+        """Which route answers a session whose setting is *name*: that one, and nothing else.
 
-        The fallback is not laxity, it is what an empty name means — "this session never chose" — and what
-        a name this build no longer has means too: a configuration file changed, and a conversation
-        should not become unusable because a model was retired. A session is not silently moved in
-        silence, either: the turn says which route answered (``Routed`` when it changes, and the attempt
-        records the one it used).
+        An empty name is "this session never chose", and this is the one place that answer is honoured:
+        nothing stands in for it, because the choice belongs to the client that spoke first. A name this
+        build no longer has resolves to nothing for the same reason — a configuration file changed, and a
+        turn is refused rather than quietly posted somewhere the person never named.
         """
-        found = self.named(name) if name else None
-        if found is not None:
-            return found
-        return self.named(self.default) if self.default else None
+        return self.named(name) if name else None
 
     def asking(self, name: str, model: str = "") -> Asking | None:
         """What a conversation pointed at *name* asks with *model*, or ``None`` when no route answers it.

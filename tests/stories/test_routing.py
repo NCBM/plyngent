@@ -168,14 +168,14 @@ async def test_a_session_is_asked_by_the_route_it_names(story_with: Scripted) ->
 
     await story.type("a thought")
     await story.finished(1)
-    await story.type("/set-route --route two")
-    await story.until("route: two (epoch 1)")
+    await story.type("/route two")
+    await story.until("route: two (epoch 2)")
     await story.type("another thought")
     await story.finished(2)
 
     assert story.requests()[0].route == "one", "a session that never chose asks the host's default"
     assert story.requests()[1].route == "two"
-    assert "route: two (epoch 1)" in story.screen(), "the change is said out loud, with its epoch"
+    assert "route: two (epoch 2)" in story.screen(), "the change is said out loud, with its epoch"
 
 
 async def test_a_route_that_does_not_exist_is_refused_and_nothing_moves(story_with: Scripted) -> None:
@@ -188,7 +188,7 @@ async def test_a_route_that_does_not_exist_is_refused_and_nothing_moves(story_wi
 
     await story.type("a thought")
     await story.finished(1)
-    await story.type("/set-route --route nowhere")
+    await story.type("/route nowhere")
     await story.until("route refused: no route named 'nowhere' here")
     await story.type("another thought")
     await story.finished(2)
@@ -233,7 +233,7 @@ async def test_the_route_a_session_chose_outlives_a_restart(tmp_path: Path) -> N
     try:
         await first.type("a thought")
         await first.finished()
-        await first.type("/set-route --route two")
+        await first.type("/route two")
         await first.until("route: two")
     finally:
         await first.close()
@@ -284,7 +284,7 @@ async def test_a_failed_attempt_is_a_row_a_restart_can_read(tmp_path: Path) -> N
     try:
         await first.type("a thought")
         await first.until("turn 1 failed")
-        await first.type("/set-route --route two")
+        await first.type("/route two")
         await first.until("route: two")
     finally:
         await first.close()
@@ -301,7 +301,7 @@ async def test_a_failed_attempt_is_a_row_a_restart_can_read(tmp_path: Path) -> N
 
         assert attempt.turn == 1
         assert attempt.route == "one", "the route it asked, not the one the session chose afterwards"
-        assert attempt.epoch == 0, "and the epoch that route stood at"
+        assert attempt.epoch == 1, "and the epoch that route stood at: the client picked one as it started"
         assert (attempt.failure, attempt.retry) == ("busy", "same_call"), (
             "the closed-set words, so a row outlives a change to either set"
         )
@@ -466,7 +466,10 @@ async def test_a_client_with_nobody_to_ask_lists_the_models_it_could_have_meant(
     await story.type("a thought")
     await story.wrote("no model chosen for local: say /model use <id>, and it offers small")
     await story.until("no model to ask")
-    assert story.notices() == ("no model chosen for local: say /model use <id>, and it offers small",)
+    said = [line for line in story.notices() if not line.startswith("main")]
+    assert said == ["no model chosen for local: say /model use <id>, and it offers small"], (
+        "the one line this run says, beside the status rows every run has"
+    )
     assert "no model to ask" in story.screen()[-1], "and the turn is the kernel's own refusal"
 
 

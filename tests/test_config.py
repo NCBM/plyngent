@@ -47,8 +47,6 @@ if TYPE_CHECKING:
     from tests.loopback import Site
 
 ROUTE = """
-default_route = "local"
-
 [[route]]
 name = "local"
 dialect = "chat-completions"
@@ -80,7 +78,7 @@ def test_a_program_nobody_configured_is_the_one_this_tree_ships(tmp_path: Path, 
 
     settings = config.load()
 
-    assert settings.routes.routes == () and settings.routes.default == ""
+    assert settings.routes.routes == ()
     assert settings.persona is None and settings.directives is None, "nothing said is not something empty"
     assert settings.skill_paths == () and settings.discover_skills
     assert settings.journal is None
@@ -369,7 +367,7 @@ def test_a_write_back_leaves_the_file_as_the_kernel_reads_it(tmp_path: Path) -> 
     """
     path = _written(
         tmp_path,
-        'default_route = "local"\n\n[[route]]\nname = "local"\ndialect = "messages"\nbase = "http://x"\n'
+        '[[route]]\nname = "local"\ndialect = "messages"\nbase = "http://x"\n'
         '\n[route.models."small"]\nmax_output = 64\n',
     )
     settings = config.load(path)
@@ -574,6 +572,17 @@ def test_a_route_may_ask_a_provider_any_dialect_the_implementation_speaks(tmp_pa
         assert route is not None and (route.provider, route.dialect) == ("deepseek", dialect)
 
 
+def test_a_route_that_names_no_provider_may_speak_any_dialect_this_build_knows(tmp_path: Path) -> None:
+    """A third-party lookalike needs no provider, and restricting it to one dialect would refuse it."""
+    path = _written(
+        tmp_path,
+        ROUTE.format(base="http://x", rest="").replace('dialect = "chat-completions"', 'dialect = "messages"'),
+    )
+    route = config.load(path).routes.named("local")
+
+    assert route is not None and (route.provider, route.dialect) == ("", "messages")
+
+
 def test_a_provider_gives_the_whole_base_and_the_file_may_override_it(tmp_path: Path) -> None:
     """``base`` is one field with two sources, and what reaches the route is always a complete address.
 
@@ -581,6 +590,7 @@ def test_a_provider_gives_the_whole_base_and_the_file_may_override_it(tmp_path: 
     API's own address, and not a prefix this program finishes. A base the file wrote wins whole, which is
     how the same provider is reached at another region or through a gateway.
     """
+
     written = _written(
         tmp_path,
         '[[route]]\nname = "local"\ndialect = "chat-completions"\nprovider = "deepseek"\n'
@@ -615,21 +625,7 @@ def test_a_route_with_no_base_and_no_provider_has_nowhere_to_post(tmp_path: Path
         _ = config.load(path)
 
 
-def test_a_route_that_names_no_provider_may_speak_any_dialect_this_build_knows(tmp_path: Path) -> None:
-    """A third-party lookalike needs no provider, and restricting it to one dialect would refuse it."""
-    path = _written(
-        tmp_path,
-        ROUTE.format(base="http://x", rest="").replace('dialect = "chat-completions"', 'dialect = "messages"'),
-    )
-
-    route = config.load(path).routes.named("local")
-
-    assert route is not None and (route.provider, route.dialect) == ("", "messages")
-
-
 SHARING = """
-default_route = "ds-a"
-
 [[route]]
 name = "ds-a"
 dialect = "chat-completions"
@@ -711,8 +707,8 @@ def test_an_engine_the_web_table_names_but_this_build_lacks_is_refused(tmp_path:
 
 def test_a_syntax_error_says_where_it_is(tmp_path: Path) -> None:
     """A line and a column, because that is what a person needs to fix a file they just wrote."""
-    with pytest.raises(config.ConfigError, match=r"config\.toml: .*at line 1 col \d+"):
-        _ = config.load(_written(tmp_path, "default_route = \n"))
+    with pytest.raises(config.ConfigError, match=r"config\.toml: .*at line \d+ col \d+"):
+        _ = config.load(_written(tmp_path, "[agent]\npersona = \n"))
 
 
 async def test_the_credential_named_in_the_file_is_the_header_the_route_sends(tmp_path: Path, serve) -> None:
@@ -721,7 +717,7 @@ async def test_the_credential_named_in_the_file_is_the_header_the_route_sends(tm
     Nothing here is a second code path — ``Posted`` is the model a kernel with routes and no installed model
     asks — so what this asserts is what a session would do: the file says where the secret is, the
     environment holds it, the route's ``auth`` says which header, and a request arrives carrying it. The
-    route is named by ``default_route``.
+    request names the route, because a conversation is what says where it wants to be asked.
     """
     site: Site = serve()
     base = site.says(answered({}))
@@ -734,7 +730,9 @@ async def test_the_credential_named_in_the_file_is_the_header_the_route_sends(tm
     )
 
     settings = config.load(path, env={"PLYNGENT_TEST_KEY": "s3cr3t"})
-    reply = await Posted(settings.routes).respond(Request(messages=(User(text="hi"),), model="m", cache_key="main:0:0"))
+    reply = await Posted(settings.routes).respond(
+        Request(messages=(User(text="hi"),), route="local", model="m", cache_key="main:0:0")
+    )
 
     assert reply.text == "hello"
     assert site.asked == ["/v1/chat/completions"], "the dialect's path under the route's base"
@@ -864,9 +862,9 @@ def test_the_pty_table_is_the_three_a_terminal_spends(tmp_path: Path) -> None:
 
 def test_how_many_turns_run_at_once_is_one_number(tmp_path: Path) -> None:
     """`[turn] running` is the process's budget, and a number a kernel could not run one with is refused."""
-    assert config.load(_written(tmp_path, "", "none.toml")).running == DEFAULT_RUNNING
+    assert config.load(_written(tmp_path, "", "none.toml")).turn.running == DEFAULT_RUNNING
     assert DEFAULT_RUNNING == 4
-    assert config.load(_written(tmp_path, "[turn]\nrunning = 2\n", "two.toml")).running == 2
+    assert config.load(_written(tmp_path, "[turn]\nrunning = 2\n", "two.toml")).turn.running == 2
 
     with pytest.raises(config.ConfigError, match="running"):
         _ = config.load(_written(tmp_path, "[turn]\nrunning = 0\n", "zero.toml"))
@@ -881,12 +879,12 @@ def test_how_far_one_turn_may_go_is_two_numbers_and_absent_is_no_wall(tmp_path: 
     """
     plain = config.load(_written(tmp_path, "", "none.toml"))
 
-    assert plain.rounds == DEFAULT_ROUNDS == 0, "a program nobody configured stops when the model is done"
-    assert plain.soft is False, "and a wall it does not have cannot be one that asks"
+    assert plain.turn.rounds == DEFAULT_ROUNDS == 0, "a program nobody configured stops when the model is done"
+    assert plain.turn.soft is False, "and a wall it does not have cannot be one that asks"
 
     chosen = config.load(_written(tmp_path, "[turn]\nrounds = 3\nsoft = true\n", "three.toml"))
 
-    assert (chosen.rounds, chosen.soft) == (3, True)
+    assert (chosen.turn.rounds, chosen.turn.soft) == (3, True)
     with pytest.raises(config.ConfigError, match="rounds"):
         _ = config.load(_written(tmp_path, "[turn]\nrounds = -1\n", "negative.toml"))
 
@@ -898,14 +896,14 @@ def test_how_far_a_chain_may_go_is_three_numbers_and_zero_is_one_of_them(tmp_pat
     = 0`` is a floor: the bottom group is a group a plan may drive from, so a program
     that says nothing drives from any of them — which is the same answer, reached the other way.
     """
-    plain = config.load(_written(tmp_path, "", "none.toml"))
+    plain = config.load(_written(tmp_path, "", "none.toml")).turn
 
     assert (plain.goals, plain.depth, plain.goal_depth) == (DEFAULT_GOALS, DEFAULT_DEPTH, DEFAULT_GOAL_DEPTH)
     assert plain.goals == 3, "a program nobody configured drives three turns and stops"
     assert plain.depth == 3, "and its plan may be three groups deep"
     assert plain.goal_depth == 0, "and any group is deep enough to drive from"
 
-    chosen = config.load(_written(tmp_path, "[turn]\ngoals = 0\ndepth = 5\ngoal_depth = 2\n", "chain.toml"))
+    chosen = config.load(_written(tmp_path, "[turn]\ngoals = 0\ndepth = 5\ngoal_depth = 2\n", "chain.toml")).turn
 
     assert (chosen.goals, chosen.depth, chosen.goal_depth) == (0, 5, 2)
     with pytest.raises(config.ConfigError, match="goal_depth"):
