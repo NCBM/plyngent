@@ -49,7 +49,7 @@ from plyngent.kernel.command import DEFAULT_COMMAND_DENYLIST
 from plyngent.kernel.documents import KEEP_CHARS
 from plyngent.kernel.journal import DEFAULT_CHECKPOINT_ROWS
 from plyngent.kernel.lm import codec_named
-from plyngent.kernel.lm.caps import Caps, ToolCalls
+from plyngent.kernel.lm.caps import DEFAULT_MAX_OUTPUT, Caps, ToolCalls
 from plyngent.kernel.lm.route import DEFAULT_TIMEOUT, ModelEntry, PrefixCache, Route, Routes, RouteWeb
 from plyngent.kernel.lm.thinking import Off, ThinkingSpec, said
 from plyngent.kernel.mcp.server import McpServer
@@ -98,10 +98,6 @@ DEFAULT_NOTIFY_INTERVAL = 30.0
 #: same number the tool table falls back to: the file names it because how long a person will stand still
 #: is not a fact about a protocol.
 DEFAULT_MCP_WAIT = DEFAULT_WAIT
-
-#: How much room an answer gets when neither the file nor the model states one. The smallest file in the
-#: README uses this number, so a model that omits the field is the model that file would have named.
-DEFAULT_MAX_OUTPUT = 1024
 
 
 class ConfigError(Exception):
@@ -881,9 +877,9 @@ def _settings(
         sandbox=(parsed.sandbox or SandboxFile()).into_kernel(),
         trash=(parsed.trash or TrashFile()).enabled,
         journal=_resolved(journal.path, path) if journal.path else None,
-        defaults=defaults,
         checkpoint_rows=journal.checkpoint_rows,
         max_tool_result_chars=agent.max_tool_result_chars,
+        defaults=defaults,
         assume_public=(parsed.net or NetFile()).into_kernel(),
         plugins=(parsed.plugins or PluginsFile()).enable,
         mcp=(parsed.mcp or McpFile()).into_kernel(path),
