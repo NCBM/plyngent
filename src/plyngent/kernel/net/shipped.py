@@ -26,7 +26,7 @@ if TYPE_CHECKING:
 #: What this build can do on somebody else's network, by the name a file writes down.
 WEB_PROVIDERS = Providers(
     (
-        Provider(name=deepseek.NAME, dialects=deepseek.DIALECTS, engine=deepseek.engine),
+        Provider(name=deepseek.NAME, dialects=deepseek.DIALECTS, engine=deepseek.engine, base=deepseek.DEFAULT_BASE),
         Provider(name=bing.NAME, dialects=(), engine=bing.engine, routed=False),
     )
 )

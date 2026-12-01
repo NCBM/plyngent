@@ -174,12 +174,19 @@ class Provider:
     ``routed`` is what separates the two kinds of engine: one a route installs by naming it, and one a
     program has because it asked for it by name. Bing is the second — it answers queries and reads
     nothing, and there is no endpoint of a model's to configure it on.
+
+    ``base`` is where this implementation's model endpoints are when a route names it and writes none of
+    its own: a complete address such as ``https://api.deepseek.com``. A route that wrote one keeps it,
+    which is how a lookalike gateway or another region is reached. An implementation whose *other* APIs
+    live elsewhere — a vendor's platform endpoints under a version prefix its model API does not have —
+    puts that prefix in the path, because it is part of where those endpoints are.
     """
 
     name: str
     dialects: tuple[str, ...]
     engine: EngineFactory
     routed: bool = True
+    base: str = ""
 
 
 class Providers:
