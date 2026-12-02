@@ -555,6 +555,15 @@ class Stage:
         # halves of it are known, and a window nobody stated is not a small one.
         self._window = 0
 
+    def answering(self, mode: str) -> None:
+        """Say which way this run answers questions now, for the next status line to read.
+
+        It is the one row this stage cannot work out from an event: a policy is this frontend's own, so
+        a person who turns it on mid-run is the only source for it, and a status line that kept the old
+        word would be describing a run that is over.
+        """
+        self._mode = mode
+
     def push(self, event: AnyEvent, *, width: int = DEFAULT_WIDTH) -> Frame:
         """What this event puts on the screen, as the conversation and as this client's own rows."""
         if isinstance(event, Batch):
