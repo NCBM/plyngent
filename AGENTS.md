@@ -30,6 +30,12 @@ Wording that sets one reading against another stays out — `although`, `rather 
 `not X but Y`. What the tree refused is named where the refusal is made (a `Failure` member, a `Refusal`,
 the sentence in `cli/render.py`), and a claim about the code stands on its own.
 
+What documents a name is written after it. A constant, a field and a type alias carry their sentence as the
+string that follows the statement, which is where pdoc and Sphinx look for an attribute's documentation; a
+`class`, a `def` and a statement inside a body carry a plain `#`, since a string there documents nothing and
+one between decorators is a syntax error. `#:` is a mark only Sphinx consumes, and this tree wires no Sphinx,
+so it appears nowhere.
+
 A fact is said by the kernel — which refusal, which entry, which route — and the sentence is written where
 the reader is. `cli/render.py` holds one line per `Refusal`, and `set(_REFUSALS) == set(Refusal)` is
 asserted so the table cannot fall behind the set; a `Failure` travels with the message the tool wrote, and
