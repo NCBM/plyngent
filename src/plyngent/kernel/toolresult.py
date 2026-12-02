@@ -109,6 +109,18 @@ def denial_says(kind: DenialKind, *, about: str, policy: str = "") -> str:
     return DENIAL_SAYS[kind].format(about=about, policy=policy or "approval")
 
 
+PLAN_CLAUSE = "; this conversation is in plan mode, so ask the person and wait for their yes"
+"""What a refusal adds when plan mode is what refused the call: the mode is named, and so is the one thing
+that can lift it. A model learns the mode exists from this sentence and from nothing else — no prompt
+and no tool's description says it — which is why the clause has to carry an instruction.
+"""
+
+
+def with_plan(said: str, *, plan: bool) -> str:
+    """A refusal's sentence, with the plan clause when plan mode is what refused the call."""
+    return said + PLAN_CLAUSE if plan else said
+
+
 OUTCOMES: dict[Failure, tuple[Status, Retry]] = {
     Failure.ARGS: (Status.FAILED, Retry.FIX_ARGS),
     Failure.DENIED: (Status.REFUSED, Retry.NEVER),
@@ -442,15 +454,16 @@ class ToolResult:
         )
 
     @classmethod
-    def unagreed(cls, answer: Agreed, *, about: str) -> ToolResult:
+    def unagreed(cls, answer: Agreed, *, about: str, plan: bool = False) -> ToolResult:
         """A refusal built from a question's answer: the author of the answer is the kind of refusal.
 
         ``about`` is what was asked for — ``"this call"``, ``"running 'rm'"`` — and the sentence is
         :data:`DENIAL_SAYS`'. A question whose silence is a yes never gets here, so silence reaching this
-        point was a no.
+        point was a no. ``plan`` adds the plan clause, because a refusal under the mode is the only place
+        a model is told the mode exists.
         """
         kind = kind_of(answer)
-        return cls.denied(kind, denial_says(kind, about=about, policy=answer.policy))
+        return cls.denied(kind, with_plan(denial_says(kind, about=about, policy=answer.policy), plan=plan))
 
 
 def refusal(exc: PathRefused) -> ToolResult:

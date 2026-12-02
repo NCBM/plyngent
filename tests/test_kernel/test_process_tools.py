@@ -21,6 +21,7 @@ from plyngent.kernel.env import Env
 from plyngent.kernel.events import Human, NoSink
 from plyngent.kernel.failure import Failure
 from plyngent.kernel.process import Execution, FromFile, FromText
+from plyngent.kernel.session import Plan
 from plyngent.kernel.toolresult import Status
 from plyngent.kernel.tools.process import execution
 from plyngent.kernel.toolspec import Res
@@ -52,6 +53,7 @@ class _Session:
 
     grants: dict[Path, AccessMode] = field(default_factory=dict)
     session_id: str = "s1"
+    plan: Plan = field(default_factory=Plan)
 
 
 @dataclass(frozen=True)

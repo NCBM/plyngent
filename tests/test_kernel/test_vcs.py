@@ -19,6 +19,7 @@ from plyngent.kernel.catalog import ToolCatalog
 from plyngent.kernel.env import Env
 from plyngent.kernel.events import Human, NoSink
 from plyngent.kernel.failure import Failure, Retry
+from plyngent.kernel.session import Plan
 from plyngent.kernel.toolresult import Status
 from plyngent.kernel.tools import vcs
 from plyngent.kernel.toolspec import Intention, Mutation, Posture, Res
@@ -53,6 +54,7 @@ class _Session:
 
     grants: dict[Path, AccessMode] = field(default_factory=dict)
     session_id: str = "s1"
+    plan: Plan = field(default_factory=Plan)
 
 
 @dataclass(frozen=True)

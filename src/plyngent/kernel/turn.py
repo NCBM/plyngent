@@ -124,6 +124,12 @@ otherwise. **Zero is a real value here**: the bottom group is a place to drive
 from, so a plan whose TOP group is the bottom one still keeps the conversation going.
 """
 
+DEFAULT_PLAN_SECONDS = 10.0
+"""How long a plan mode's question waits, unless `[turn] plan_seconds` says otherwise. Ten seconds is
+enough for a person looking at the screen and short enough that a run nobody is watching is not
+waiting on a question that cannot be answered: the worst case is a client that will never say yes.
+"""
+
 NO_MORE_ROUNDS = "no more limit for this turn"
 """The two of the three answers to the round wall's question that are not another window: a person
 saying "this turn, no more counting" and a person saying "not any more". The words are the question's
@@ -134,11 +140,11 @@ STOP_ROUNDS = "stop here"
 
 @dataclass(frozen=True, slots=True)
 class Turn:
-    """How far a turn may go, as one value: the six numbers `[turn]` names.
+    """How far a turn may go, as one value: the seven numbers `[turn]` names.
 
-    One value because they are six answers to the same question — "how much of this host may one
+    One value because they are seven answers to the same question — "how much of this host may one
     conversation take" — and a composition root with a parameter per number is the signature this
-    rewrite exists to end. ``running`` bounds the process and the other five bound one turn, and they
+    rewrite exists to end. ``running`` bounds the process and the other six bound one turn, and they
     travel together because a program is configured as a whole: the defaults are this value's, so a
     program with no file is the program it always was.
     """
@@ -154,9 +160,11 @@ class Turn:
     """How many groups the todo stack may hold."""
     goal_depth: int = DEFAULT_GOAL_DEPTH
     """The lowest group a plan may drive from, and ``0`` is the bottom one — a real answer here."""
+    plan_seconds: float = DEFAULT_PLAN_SECONDS
+    """How long one of plan mode's questions waits before it counts as a no."""
 
-    def declared(self) -> dict[str, int | bool]:
-        """The keyword arguments a host is declared from — the one place these six names are spelled.
+    def declared(self) -> dict[str, int | bool | float]:
+        """The keyword arguments a host is declared from — the one place these seven names are spelled.
 
         It exists so that the composition root hands over a value and does not restate the field names,
         which is the same move as handing over a ``Limits``.
@@ -168,6 +176,7 @@ class Turn:
             "goals": self.goals,
             "depth": self.depth,
             "goal_depth": self.goal_depth,
+            "plan_seconds": self.plan_seconds,
         }
 
 

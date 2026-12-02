@@ -23,7 +23,7 @@ from typing import Annotated
 import msgspec
 from msgspec import Struct
 
-from plyngent.wire.event import GoalMode, SpaceVerb, TurnKind
+from plyngent.wire.event import GoalMode, PlanMode, SpaceVerb, TurnKind
 from plyngent.wire.scope import CancelReason
 
 
@@ -166,6 +166,20 @@ class Goal(Command, tag="goal", frozen=True, kw_only=True):
 
     mode: GoalMode | None = None
     depth: Annotated[int, msgspec.Meta(ge=0)] | None = None
+
+
+class Plan(Command, tag="plan", frozen=True, kw_only=True):
+    """Ask whether a write waits for a person here, or say that it does — or that it does not.
+
+    ``mode`` empty is the question, like every switch: ``/plan`` alone answers where it stands, and
+    ``/plan on`` or ``/plan off`` moves it. The answer is :class:`~plyngent.wire.event.PlanSet` either
+    way, and it always says the mode the session now *has*.
+
+    Nothing about this is a turn's business: it changes what the next call of this conversation does, and
+    a call already running keeps the answer it was given.
+    """
+
+    mode: PlanMode | None = None
 
 
 class Compact(Command, tag="compact", frozen=True, kw_only=True):
@@ -356,6 +370,7 @@ type TreeCommand = (
     | SetModel
     | PersistModels
     | Goal
+    | Plan
     | Compact
     | Prune
     | Resume

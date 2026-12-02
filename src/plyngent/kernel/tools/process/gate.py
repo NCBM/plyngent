@@ -23,7 +23,7 @@ from plyngent.kernel.command import Allowed, NeedsHuman, NeedsReview
 from plyngent.kernel.command_scan import REVIEW_SAYS, Code, Reason, Review, code_of, is_interpreter, unwrap_command
 from plyngent.kernel.failure import Failure
 from plyngent.kernel.process import FromFile, FromText, Permit, Refused
-from plyngent.kernel.toolresult import DenialKind, denial_says, kind_of
+from plyngent.kernel.toolresult import DenialKind, denial_says, kind_of, with_plan
 from plyngent.kernel.tools import lifting_hints
 from plyngent.kernel.workspace import Denied, PathRefused
 from plyngent.wire.ask import Agreed, Confirmation, Severity, as_agreed
@@ -33,6 +33,7 @@ if TYPE_CHECKING:
 
     from plyngent.kernel.env import Env
     from plyngent.kernel.process import Execution
+    from plyngent.kernel.session import Plan
     from plyngent.kernel.workspace import Workspace
 
 
@@ -135,27 +136,43 @@ async def agreed(env: Env, argv: list[str], *, where: str = "", code: Code | Non
     question when it is about to own a screen. ``code`` is the text that is about to run, when the caller
     could find it: a tree's node knows its own input and its own directory, and a caller that hands
     nothing here still gets the code an interpreter carries on its line.
+
+    Plan mode changes two things and neither is which commands are asked about: a program the scanner
+    proved is read-only still runs unasked, and what a yes answers is not kept — the mode says every
+    write is put to a person, so a program agreed to once is asked about again for the next one.
     """
+    plan = env.plan
     verdict = env.workspace.commands.verdict(argv)
     if isinstance(verdict, Allowed):
         return ()
     if isinstance(verdict, NeedsReview) or verdict.reasons:
         about = code if code is not None else code_of(unwrap_command(argv).command)
-        answer = await _asked(env, _review_prompt(argv, verdict, where=where, code=about), text=about.text)
-        return () if answer.accepted else _refusal(answer, about=f"running {shlex.join(argv)}")
+        answer = await _asked(env, _review_prompt(argv, verdict, where=where, code=about), text=about.text, plan=plan)
+        return () if answer.accepted else _refusal(answer, about=f"running {shlex.join(argv)}", plan=plan.on)
     remembered: list[str] = []
     for program in verdict.programs:
-        answer = await _asked(env, _denylist_prompt(program, where=where))
+        answer = await _asked(env, _denylist_prompt(program, where=where), plan=plan)
         if not answer.accepted:
-            return _refusal(answer, about=f"running {program!r}")
-        env.workspace.commands.approve(program)
+            return _refusal(answer, about=f"running {program!r}", plan=plan.on)
+        if not plan.on:
+            env.workspace.commands.approve(program)
         remembered.append(program)
     return tuple(remembered)
 
 
-async def _asked(env: Env, prompt: str, *, text: str = "") -> Agreed:
-    """Put one question to a person, at the level a program is, and answer what they said."""
-    question = Confirmation(prompt=prompt, severity=Severity.DANGER, executable_code=text)
+async def _asked(env: Env, prompt: str, *, plan: Plan, text: str = "") -> Agreed:
+    """Put one question to a person, at the level a program is, and answer what they said.
+
+    The level is the heaviest either way: a program is the thing this build is most careful about. Plan
+    mode adds a deadline of its own, because a question that waits forever is a turn nobody is watching
+    waiting forever — and "nobody answered" is a no at this level.
+    """
+    question = Confirmation(
+        prompt=prompt,
+        severity=Severity.DANGER,
+        executable_code=text,
+        timeout=plan.seconds if plan.on else None,
+    )
     return as_agreed(await env.ask(question, at="gate"))
 
 
@@ -189,10 +206,11 @@ def _reason_says(reason: Reason, code: Code) -> str:
     return f"{said}, and {code.says}" if code.says else reason.says()
 
 
-def _refusal(answer: Agreed, *, about: str) -> Refused:
+def _refusal(answer: Agreed, *, about: str, plan: bool = False) -> Refused:
     """A no, as the engine's refusal: the answer's author is the kind of denial, and nothing ran."""
     kind = kind_of(answer)
-    return Refused(Failure.DENIED, denial_says(kind, about=about, policy=answer.policy), denial=kind)
+    said = with_plan(denial_says(kind, about=about, policy=answer.policy), plan=plan)
+    return Refused(Failure.DENIED, said, denial=kind)
 
 
 def _refused(exc: PathRefused) -> Refused:

@@ -93,6 +93,7 @@ from plyngent.wire.command import (
     Offer,
     Open,
     PersistModels,
+    Plan,
     Prune,
     Rename,
     Resume,
@@ -121,6 +122,8 @@ from plyngent.wire.event import (
     Persisted,
     PersistProblem,
     PersistRefused,
+    PlanMode,
+    PlanSet,
     Pruned,
     PruneRefused,
     Refusal,
@@ -327,7 +330,7 @@ class Serving:
                 await self._bookkeeping(command)
             case Export(session=session, begin_after=begin_after):
                 await self._export(session, begin_after)
-            case SetRoute() | SetModel() | PersistModels() | Ungrant() | Goal() | Rename() | Delete():
+            case SetRoute() | SetModel() | PersistModels() | Ungrant() | Goal() | Plan() | Rename() | Delete():
                 await self._setting(command)
             case Resume() | Rollback():
                 await self._past(command)
@@ -499,7 +502,9 @@ class Serving:
             case Space():
                 await self._space(command)
 
-    async def _setting(self, command: SetRoute | SetModel | PersistModels | Ungrant | Goal | Rename | Delete) -> None:
+    async def _setting(
+        self, command: SetRoute | SetModel | PersistModels | Ungrant | Goal | Plan | Rename | Delete
+    ) -> None:
         """The commands that move or read what a session says about itself, and touch nothing outside it."""
         match command:
             case SetRoute(session=session, route=route):
@@ -512,6 +517,8 @@ class Serving:
                 await self._ungrant(session, path)
             case Goal(session=session, mode=mode, depth=depth):
                 await self._goal(session, mode, depth)
+            case Plan(session=session, mode=mode):
+                await self._plan(session, mode)
             case Rename(session=session, name=name):
                 await self._rename(session, name)
             case Delete(session=session):
@@ -575,6 +582,20 @@ class Serving:
                 top=found.todos.top_depth(),
             )
         )
+
+    async def _plan(self, session: str, mode: PlanMode | None) -> None:
+        """Answer whether a write waits for a person here, or move the switch first.
+
+        One refusal, the one every setting has: a conversation this kernel does not serve. What the
+        answer says is what the session now *has*, so the same event answers both halves of the word.
+        """
+        found = self._session(session)
+        if found is None:
+            self._say(SessionRefused(session=session, reason=Refusal.NO_SESSION))
+            return
+        if mode is not None:
+            _ = await found.set_plan(mode)
+        self._say(PlanSet(session=found.session_id, mode=found.plan_mode))
 
     async def _ungrant(self, session: str, path: str) -> None:
         """Take back one path this conversation was allowed, and say which of the two happened.

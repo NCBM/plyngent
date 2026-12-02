@@ -26,12 +26,13 @@ from plyngent.kernel.catalog import ToolCatalog, ToolTable
 from plyngent.kernel.env import Env
 from plyngent.kernel.events import NoSink
 from plyngent.kernel.executor import ToolExecutor, _paths
+from plyngent.kernel.failure import Retry
 from plyngent.kernel.history import History
 from plyngent.kernel.locks import Locks
 from plyngent.kernel.model import Call
 from plyngent.kernel.paths import key
 from plyngent.kernel.process import Execution, FromFile
-from plyngent.kernel.session import TurnCtx
+from plyngent.kernel.session import Plan, TurnCtx
 from plyngent.kernel.toolresult import Effects, Status, ToolResult
 from plyngent.kernel.tools import fs
 from plyngent.kernel.tools.process.execution import ExecuteArgs
@@ -100,6 +101,7 @@ class _Session:
     session_id: str = "s1"
     disclosed: frozenset[str] = frozenset({"fs"})
     grants: dict[Path, AccessMode] = field(default_factory=dict)
+    plan: Plan = field(default_factory=Plan)
 
 
 @dataclass(frozen=True)
@@ -370,6 +372,41 @@ async def test_a_step_of_a_plan_is_one_call_that_asks_nothing_and_leaves_its_own
     (row,) = [one for one in trail.rows if isinstance(one, Effect)]
     assert (row.call, row.tool, row.changed) == ("tool-3/s1", "write", ("notes.txt",)), (
         "the row names the step the plan named, and says it on its own"
+    )
+
+
+async def test_a_program_cannot_write_around_the_mode(tmp_path) -> None:
+    """A step of a program does not ask, so under plan mode it is refused before it runs.
+
+    The program's own question covered every step, and under plan mode there was no program-wide yes to
+    cover one: a step that would write is refused, and the sentence says where the call can go instead.
+    """
+    ran: list[str] = []
+
+    async def write(env: Env, args: object) -> ToolResult:
+        _ = (env, args)
+        ran.append("wrote")
+        return ToolResult.ok("wrote it")
+
+    spec = ToolSpec(
+        name="write",
+        group=Group.FS,
+        args=_PathArgs,
+        run=write,
+        uses=Res.PATHS,
+        mutates=Mutation.WORKSPACE,
+        roles={"path": Role.WRITE},
+    )
+    executor = ToolExecutor(ToolTable(ToolCatalog([spec])))
+    asking = _Ctx(_Host(Workspace(tmp_path)), session=_Session(plan=Plan(on=True)))
+    ctx = cast("TurnCtx", cast("object", asking))
+
+    result = await executor.one(ctx, "write", json.dumps({"path": "notes.txt"}), segments=("tool-3", "s1"))
+
+    assert ran == [], "the write never happened"
+    assert (result.status, result.retry) == (Status.REFUSED, Retry.NEVER), "and it is not worth trying again"
+    assert "plan mode" in result.summary and "make the call in the round" in result.summary, (
+        "the mode is named, and so is the one place the call can go"
     )
 
 
