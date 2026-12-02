@@ -57,6 +57,8 @@ from plyngent.wire.event import (
     Persisted,
     PersistProblem,
     PersistRefused,
+    PlanMode,
+    PlanSet,
     Pruned,
     PruneRefused,
     Refusal,
@@ -179,6 +181,7 @@ type _Reported = (
     | Noticed
     | GoalSet
     | GoalRefused
+    | PlanSet
     | SessionRefused
 )
 
@@ -203,6 +206,7 @@ type _Settled = (
     | Seeded
     | Noticed
     | GoalSet
+    | PlanSet
     | Renamed
     | Deleted
 )
@@ -881,6 +885,7 @@ def _reported(event: _Reported) -> tuple[_Row, ...]:
             | Seeded()
             | Noticed()
             | GoalSet()
+            | PlanSet()
             | Renamed()
             | Deleted()
         ):
@@ -965,6 +970,9 @@ def _setting(event: _Settled) -> tuple[_Row, ...]: # noqa: PLR0911, C901 — one
             said = "an unfinished plan keeps this conversation going" if mode is GoalMode.ON else "the plan waits"
             here = "the plan is empty" if top < 0 else f"the top group is {top}"
             return ((session, Shown(f"goal {mode}: {said} (from group {depth} up; {here})", "notice")),)
+        case PlanSet(session=session, mode=mode):
+            said = "a write waits for a person's yes" if mode is PlanMode.ON else "a write runs as it did"
+            return ((session, Shown(f"plan {mode}: {said}", "notice")),)
         case RolledBack(session=session, revision=revision, target=target, restored=restored):
             counted = "1 path" if len(restored) == 1 else f"{len(restored)} paths"
             said = f"rolled back to {target[:8]}: {counted} put back ({revision[:8]})"

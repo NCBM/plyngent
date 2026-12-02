@@ -84,6 +84,18 @@ class GoalMode(StrEnum):
     OFF = "off"
 
 
+class PlanMode(StrEnum):
+    """Whether a write in this conversation waits for a person's yes.
+
+    The same two words as ``GoalMode`` and a type of its own, because the two switches are read at
+    different times and by different code: a goal decides whether another turn starts, and this decides
+    whether one call may happen at all.
+    """
+
+    ON = "on"
+    OFF = "off"
+
+
 class Refusal(StrEnum):
     """Why a command or a turn did nothing, as the closed set of answers a client can switch on.
 
@@ -622,6 +634,22 @@ class GoalRefused(Event, tag="goal-refused", frozen=True, kw_only=True):
     reason: Refusal = Refusal.NO_SESSION
 
 
+class PlanSet(Event, tag="plan-set", frozen=True, kw_only=True):
+    """Whether this conversation asks before it writes, and what it is now.
+
+    One line for a person and one setting for the session: ``on`` means every call that changes something
+    is put to a person at the heaviest level and refused when nobody answers in time, while a call that
+    changes nothing runs as it always did. The mode is never said to a model: what it learns is the
+    refusal, and the sentence of a refusal names it.
+
+    Said only as a change, and never as the answer to attaching, like every switch: a frontend that has
+    just attached asks with ``/plan``.
+    """
+
+    session: str = ""
+    mode: PlanMode = PlanMode.OFF
+
+
 class Routed(Event, tag="routed", frozen=True, kw_only=True):
     """This session now asks *route*, and which epoch that is.
 
@@ -912,5 +940,6 @@ type AnyEvent = (
     | RouteRefused
     | GoalSet
     | GoalRefused
+    | PlanSet
     | Batch
 )

@@ -24,6 +24,7 @@ from plyngent.kernel.failure import Failure
 from plyngent.kernel.pty.broker import PtyBroker
 from plyngent.kernel.pty.policy import PtyPolicy
 from plyngent.kernel.pty.registry import PtyRegistry
+from plyngent.kernel.session import Plan
 from plyngent.kernel.toolresult import Status, Text
 from plyngent.kernel.tools.process import pty
 from plyngent.kernel.toolspec import Res
@@ -60,6 +61,7 @@ class _Session:
 
     session_id: str = "s1"
     grants: dict[Path, AccessMode] = field(default_factory=dict)
+    plan: Plan = field(default_factory=Plan)
 
 
 @dataclass(frozen=True)

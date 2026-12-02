@@ -64,7 +64,7 @@ from plyngent.kernel.paths import display, key
 from plyngent.kernel.toolresult import DenialKind, Document, Effects, Hint, ToolResult
 from plyngent.kernel.toolspec import ArgsError, Mutation, Posture, Remember, Res, Role, argument
 from plyngent.kernel.workspace import PathRefused
-from plyngent.wire.ask import By, Confirmation, as_agreed
+from plyngent.wire.ask import By, Confirmation, Severity, as_agreed
 from plyngent.wire.event import Changed, DocumentStored, ToolCalled, ToolReturned, TurnKind
 
 if TYPE_CHECKING:
@@ -409,30 +409,49 @@ class ToolExecutor:
         A call naming a path the workspace will not resolve is let through unasked and refused by its own
         handler: asking somebody to allow a path that is refused before it is looked at would be the wrong
         question.
+
+        Plan mode is the other axis, and it is not a posture: it says that a call which *changes* something
+        is put to a person whatever the table remembers, at the heaviest level, with the deadline this
+        program was started with — so a run nobody is watching refuses it instead of waiting. Nothing is
+        written down from that answer, because a yes to one write is not a yes to the next one.
         """
         spec, args = node.spec, node.args
         assert spec is not None
+        plan = ctx.session.plan
+        # A program decides per node whether it changes something, and its gate is where that is asked:
+        # asking here as well would put one call to a person twice, and the second answer would be about
+        # a command line the first one never saw.
+        writing = plan.on and spec.mutates is not Mutation.NONE and not spec.uses & Res.EXEC
         if node.planned:
-            return None
+            # A program's step does not ask: the one question that allowed the program covered it. Under
+            # plan mode nothing covered it, so a step that would write is stopped before it runs — which
+            # is why a program cannot be used to write around the mode.
+            return ToolResult.denied(DenialKind.RULE, _PLAN_STEP) if writing else None
         asking = spec.asking(args)
-        if asking.posture is Posture.AUTO or node.refused:
+        if node.refused or (asking.posture is Posture.AUTO and not writing):
             return None
         subjects, scoped = _subjects(ctx, spec, node.args, asking.remember, node.held)
         approvals = ctx.session.approvals
-        if not approvals.needs(asking.posture, remember=asking.remember, key=scoped, severity=asking.severity):
+        if not writing and not approvals.needs(
+            asking.posture, remember=asking.remember, key=scoped, severity=asking.severity
+        ):
             return None
         question = f"allow {spec.name}" + (f" on {subjects}" if subjects else "") + "?"
         answer = as_agreed(
             await ctx.ask(
-                Confirmation(prompt=question, severity=asking.severity),
+                Confirmation(
+                    prompt=question,
+                    severity=Severity.DANGER if writing else asking.severity,
+                    timeout=plan.seconds if writing else None,
+                ),
                 tool=spec.name,
                 call=node.segments,
                 at="approve",
             )
         )
         if not answer.accepted:
-            return ToolResult.unagreed(answer, about="this call")
-        if answer.by is not By.POLICY:
+            return ToolResult.unagreed(answer, about="this call", plan=writing)
+        if answer.by is not By.POLICY and not writing:
             # A policy's yes is not a person's: it is what this program was started to do, so it says
             # nothing about the next call and is not written into what this conversation has been told.
             approvals.agree(asking.posture, remember=asking.remember, key=scoped, severity=asking.severity)
@@ -473,18 +492,18 @@ def _subjects(
 ) -> tuple[str, tuple[str, ...]]:
     """What an approval of this call is about: something to say, and something to remember it by.
 
-    A path is keyed by :func:`~plyngent.kernel.paths.key` — the same normalization a lock uses — so
-    ``a/../b`` and ``b`` are one approval. A conversation-wide approval is keyed by nothing, because the
-    table it is written into already belongs to that conversation; its row still differs from a
-    ``Remember.HOST`` one, since the scope a person meant is part of the key.
+     A path is keyed by :func:`~plyngent.kernel.paths.key` — the same normalization a lock uses — so
+     ``a/../b`` and ``b`` are one approval. A conversation-wide approval is keyed by nothing, because the
+     table it is written into already belongs to that conversation; its row still differs from a
+     ``Remember.HOST`` one, since the scope a person meant is part of the key.
 
-    A tool whose subject is one of its arguments (:attr:`~plyngent.kernel.toolspec.ToolSpec.subject`)
-    names that value instead, so the person is asked about the one skill or directory the call is about,
-   .
+     A tool whose subject is one of its arguments (:attr:`~plyngent.kernel.toolspec.ToolSpec.subject`)
+     names that value instead, so the person is asked about the one skill or directory the call is about,
+    .
 
-    A tool that says where its own paths are (:attr:`~plyngent.kernel.toolspec.ToolSpec.holds`) is keyed
-    by them like any other: the question a batch's locks answer and the question a person answers have to
-    be about the same paths, or a yes would be remembered for something the call never touched.
+     A tool that says where its own paths are (:attr:`~plyngent.kernel.toolspec.ToolSpec.holds`) is keyed
+     by them like any other: the question a batch's locks answer and the question a person answers have to
+     be about the same paths, or a yes would be remembered for something the call never touched.
     """
     if spec.holds is not None or any(role in _ACCESS for role in (spec.roles or {}).values()):
         if not held:
@@ -594,6 +613,13 @@ def _reachable_part(part: Part, catalog: ToolCatalog, view: ToolView) -> Part:
     if group is None:
         return part
     return Hint(tool=ASKING, given=(("group", group),), why=part.why)
+
+
+#: What a program's step is told when plan mode stops it: the mode, and the one place the call can go.
+_PLAN_STEP = (
+    "this conversation is in plan mode, so a program's step may not change anything: make the call in the "
+    "round, where the person is asked"
+)
 
 
 def _asking_every_time(node: _Call) -> ToolResult | None:

@@ -68,7 +68,14 @@ from plyngent.kernel.pty.registry import (
 from plyngent.kernel.resources import Root
 from plyngent.kernel.running import DEFAULT_RUNNING
 from plyngent.kernel.skills import Skills
-from plyngent.kernel.turn import DEFAULT_DEPTH, DEFAULT_GOAL_DEPTH, DEFAULT_GOALS, DEFAULT_ROUNDS, Turn
+from plyngent.kernel.turn import (
+    DEFAULT_DEPTH,
+    DEFAULT_GOAL_DEPTH,
+    DEFAULT_GOALS,
+    DEFAULT_PLAN_SECONDS,
+    DEFAULT_ROUNDS,
+    Turn,
+)
 from plyngent.kernel.workspace import WorkspaceConfig
 from plyngent.kernel.writing import Written
 from plyngent.wire.ask import Severity
@@ -192,6 +199,10 @@ class TurnFile(Struct, forbid_unknown_fields=True, kw_only=True):
     before the chain stops (``0`` is "never said", so it goes on), ``depth`` how many groups the todo
     stack may hold, and ``goal_depth`` the lowest group a plan may drive from — where ``0``, unlike
     the others, is a real answer: the bottom group.
+
+    ``plan_seconds`` is the wall under a plan mode's own question: a write waits for a person, and a
+    person who is not there is a no after this long, so a run nobody is watching is never waiting on a
+    question that cannot be answered.
     """
 
     running: Annotated[int, msgspec.Meta(ge=1)] = DEFAULT_RUNNING
@@ -200,9 +211,10 @@ class TurnFile(Struct, forbid_unknown_fields=True, kw_only=True):
     goals: Annotated[int, msgspec.Meta(ge=0)] = DEFAULT_GOALS
     depth: Annotated[int, msgspec.Meta(ge=0)] = DEFAULT_DEPTH
     goal_depth: Annotated[int, msgspec.Meta(ge=0)] = DEFAULT_GOAL_DEPTH
+    plan_seconds: Annotated[float, msgspec.Meta(gt=0)] = DEFAULT_PLAN_SECONDS
 
     def into_kernel(self) -> Turn:
-        """These six numbers as the one value a host is told how far a turn may go with."""
+        """These seven numbers as the one value a host is told how far a turn may go with."""
         return Turn(
             running=self.running,
             rounds=self.rounds,
@@ -210,6 +222,7 @@ class TurnFile(Struct, forbid_unknown_fields=True, kw_only=True):
             goals=self.goals,
             depth=self.depth,
             goal_depth=self.goal_depth,
+            plan_seconds=self.plan_seconds,
         )
 
 

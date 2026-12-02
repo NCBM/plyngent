@@ -33,7 +33,13 @@ from plyngent.kernel.pty.registry import PtyRegistry  # noqa: TC001
 from plyngent.kernel.running import DEFAULT_RUNNING, Running
 from plyngent.kernel.skills import Skills  # noqa: TC001
 from plyngent.kernel.trail import Notice
-from plyngent.kernel.turn import DEFAULT_DEPTH, DEFAULT_GOAL_DEPTH, DEFAULT_GOALS, DEFAULT_ROUNDS
+from plyngent.kernel.turn import (
+    DEFAULT_DEPTH,
+    DEFAULT_GOAL_DEPTH,
+    DEFAULT_GOALS,
+    DEFAULT_PLAN_SECONDS,
+    DEFAULT_ROUNDS,
+)
 from plyngent.kernel.workspace import Workspace, WorkspaceConfig
 from plyngent.kernel.writing import Persisting  # noqa: TC001 — a component's field annotation is resolved here
 
@@ -109,6 +115,11 @@ class Host(Component):
     # The lowest group a plan may drive from. Unlike ``goals``, `0` here is a real floor — the bottom
     # group — because a plan whose TOP group is the bottom one is still a plan.
     goal_depth: int
+    # How long one of plan mode's questions waits before it counts as a no. A number of this program's,
+    # because it is the same kind of number as the round's wall: how long a person is given before the
+    # kernel decides. Without it, a plan set to ask before every write would wait forever on a client
+    # that will never answer.
+    plan_seconds: float
     # The skills this host can read, or ``None`` when it was started without any. A plain field: a skill
     # has no lifecycle, so there is nothing to open or close and nothing that a component would answer.
     # ``None`` is a value — a kernel with no skills directory has no skill tools at all, which is decided
@@ -148,6 +159,7 @@ class Host(Component):
         goals: int = DEFAULT_GOALS,
         depth: int = DEFAULT_DEPTH,
         goal_depth: int = DEFAULT_GOAL_DEPTH,
+        plan_seconds: float = DEFAULT_PLAN_SECONDS,
         workspace_config: WorkspaceConfig | None = None,
         writing: Persisting | None = None,
         assume_public: Sequence[ipaddress.IPv4Network | ipaddress.IPv6Network] = (),
@@ -162,6 +174,7 @@ class Host(Component):
         self.goals = goals
         self.depth = depth
         self.goal_depth = goal_depth
+        self.plan_seconds = plan_seconds
         self.net = NetPolicy(assume_public=assume_public)
         self.locks = Locks()
         self.skills = skills
