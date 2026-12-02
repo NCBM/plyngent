@@ -201,7 +201,17 @@ async def test_an_edit_of_what_is_not_in_the_file_points_at_reading_it(story_wit
 async def test_a_numbered_edit_changes_the_lines_a_numbered_read_showed(story_with: Scripted) -> None:
     story = await story_with(
         calling("read", {"path": "notes.txt", "with_lineno": True}),
-        calling("edit_lineno", {"path": "notes.txt", "start_line": 2, "end_line": 2, "new_content": "TWO\n"}),
+        calling(
+            "edit_lineno",
+            {
+                "path": "notes.txt",
+                "start_line": 2,
+                "end_line": 2,
+                "new_content": "TWO\n",
+                "before": "one",
+                "after": "three",
+            },
+        ),
         text("done"),
     )
     note = _file(story, "notes.txt", "one\ntwo\nthree\n")
@@ -219,7 +229,17 @@ async def test_a_numbered_edit_changes_the_lines_a_numbered_read_showed(story_wi
 async def test_a_numbered_edit_appends_after_the_last_line(story_with: Scripted) -> None:
     story = await story_with(
         calling("read", {"path": "notes.txt", "with_lineno": True}),
-        calling("edit_lineno", {"path": "notes.txt", "start_line": 4, "end_line": 4, "new_content": "four\n"}),
+        calling(
+            "edit_lineno",
+            {
+                "path": "notes.txt",
+                "start_line": 4,
+                "end_line": 4,
+                "new_content": "four\n",
+                "before": "three",
+                "after": None,
+            },
+        ),
         text("done"),
     )
     note = _file(story, "notes.txt", "one\ntwo\nthree\n")
@@ -234,7 +254,17 @@ async def test_a_numbered_edit_appends_after_the_last_line(story_with: Scripted)
 
 async def test_an_append_into_an_empty_file_needs_no_read(story_with: Scripted) -> None:
     story = await story_with(
-        calling("edit_lineno", {"path": "new.txt", "start_line": 1, "end_line": 1, "new_content": "hello\n"}),
+        calling(
+            "edit_lineno",
+            {
+                "path": "new.txt",
+                "start_line": 1,
+                "end_line": 1,
+                "new_content": "hello\n",
+                "before": None,
+                "after": None,
+            },
+        ),
         text("done"),
     )
     note = _file(story, "new.txt", "")
@@ -249,7 +279,17 @@ async def test_an_append_into_an_empty_file_needs_no_read(story_with: Scripted) 
 
 async def test_a_numbered_edit_will_not_touch_lines_that_were_not_read(story_with: Scripted) -> None:
     story = await story_with(
-        calling("edit_lineno", {"path": "notes.txt", "start_line": 2, "end_line": 2, "new_content": "TWO\n"}),
+        calling(
+            "edit_lineno",
+            {
+                "path": "notes.txt",
+                "start_line": 2,
+                "end_line": 2,
+                "new_content": "TWO\n",
+                "before": "one",
+                "after": "three",
+            },
+        ),
         text("fair"),
     )
     note = _file(story, "notes.txt", "one\ntwo\nthree\n")
@@ -268,7 +308,17 @@ async def test_a_numbered_edit_of_a_file_that_changed_since_it_was_read_is_refus
     story = await story_with(
         calling("read", {"path": "notes.txt", "with_lineno": True}),
         calling("write_file", {"path": "notes.txt", "content": "one\ntwo\nthree\n", "overwrite": True}),
-        calling("edit_lineno", {"path": "notes.txt", "start_line": 2, "end_line": 2, "new_content": "TWO\n"}),
+        calling(
+            "edit_lineno",
+            {
+                "path": "notes.txt",
+                "start_line": 2,
+                "end_line": 2,
+                "new_content": "TWO\n",
+                "before": "one",
+                "after": "three",
+            },
+        ),
         text("done"),
     )
     note = _file(story, "notes.txt", "one\ntwo\nthree\n")
@@ -288,7 +338,17 @@ async def test_a_numbered_edit_of_a_file_that_changed_since_it_was_read_is_refus
 async def test_a_numbered_edit_keeps_the_line_endings_the_file_had(story_with: Scripted) -> None:
     story = await story_with(
         calling("read", {"path": "notes.txt", "with_lineno": True}),
-        calling("edit_lineno", {"path": "notes.txt", "start_line": 2, "end_line": 2, "new_content": "X\n"}),
+        calling(
+            "edit_lineno",
+            {
+                "path": "notes.txt",
+                "start_line": 2,
+                "end_line": 2,
+                "new_content": "X\n",
+                "before": "one",
+                "after": "three",
+            },
+        ),
         text("done"),
     )
     note = _file(story, "notes.txt", "one\r\ntwo\r\nthree\r\n")
@@ -303,7 +363,17 @@ async def test_a_numbered_edit_keeps_the_line_endings_the_file_had(story_with: S
 async def test_an_empty_new_content_takes_the_range_away(story_with: Scripted) -> None:
     story = await story_with(
         calling("read", {"path": "notes.txt", "with_lineno": True}),
-        calling("edit_lineno", {"path": "notes.txt", "start_line": 2, "end_line": 2, "new_content": ""}),
+        calling(
+            "edit_lineno",
+            {
+                "path": "notes.txt",
+                "start_line": 2,
+                "end_line": 2,
+                "new_content": "",
+                "before": "one",
+                "after": "three",
+            },
+        ),
         text("done"),
     )
     note = _file(story, "notes.txt", "one\ntwo\nthree\n")
@@ -319,7 +389,17 @@ async def test_an_empty_new_content_takes_the_range_away(story_with: Scripted) -
 async def test_a_range_past_the_end_is_the_arguments(story_with: Scripted) -> None:
     story = await story_with(
         calling("read", {"path": "notes.txt", "with_lineno": True}),
-        calling("edit_lineno", {"path": "notes.txt", "start_line": 9, "end_line": 9, "new_content": "x\n"}),
+        calling(
+            "edit_lineno",
+            {
+                "path": "notes.txt",
+                "start_line": 9,
+                "end_line": 9,
+                "new_content": "x\n",
+                "before": None,
+                "after": None,
+            },
+        ),
         text("fair"),
     )
     _ = _file(story, "notes.txt", "one\ntwo\nthree\n")
@@ -330,6 +410,255 @@ async def test_a_range_past_the_end_is_the_arguments(story_with: Scripted) -> No
 
     assert _told_of(story.requests()[-1]) == "start_line 9 is past the end of the file (3 lines)", (
         "the file says how long it is, so the next number is the model's to choose"
+    )
+
+
+async def test_a_numbered_edit_takes_the_whole_edge_line_or_its_last_fifty(story_with: Scripted) -> None:
+    long = "x" * 80
+    story = await story_with(
+        calling("read", {"path": "notes.txt", "with_lineno": True}),
+        calling(
+            "edit_lineno",
+            {
+                "path": "notes.txt",
+                "start_line": 2,
+                "end_line": 2,
+                "new_content": "MID\n",
+                "before": long,
+                "after": "end",
+            },
+        ),
+        calling("read", {"path": "notes.txt", "with_lineno": True}),
+        calling(
+            "edit_lineno",
+            {
+                "path": "notes.txt",
+                "start_line": 2,
+                "end_line": 2,
+                "new_content": "MID\n",
+                "before": long[-50:],
+                "after": "end",
+            },
+        ),
+        text("done"),
+    )
+    note = _file(story, "notes.txt", f"{long}\nmid\nend\n")
+
+    await story.type("change the middle line, naming the line above it both ways")
+    await story.answer("y")
+    await story.finished()
+
+    assert note.read_text(encoding="utf-8") == f"{long}\nMID\nend\n", (
+        "a line is a whole line and also its own last fifty characters, so neither form is refused"
+    )
+
+
+async def test_a_numbered_edit_refuses_an_edge_line_that_is_not_the_one_there(story_with: Scripted) -> None:
+    story = await story_with(
+        calling("read", {"path": "notes.txt", "with_lineno": True}),
+        calling(
+            "edit_lineno",
+            {
+                "path": "notes.txt",
+                "start_line": 2,
+                "end_line": 2,
+                "new_content": "TWO\n",
+                "before": "onf",
+                "after": "three",
+            },
+        ),
+        text("fair"),
+    )
+    note = _file(story, "notes.txt", "one\ntwo\nthree\n")
+
+    await story.type("edit by the line I remember above the range")
+    await story.answer("y")
+
+    said = (await _told(story)).splitlines()
+    assert said == [
+        "notes.txt: the line before line 2 is not what this call says it is",
+        "hint: read(path=notes.txt, offset=0, limit=3, with_lineno=true) — read it before changing it",
+    ], "the refusal says which edge, and offers the read that would show it"
+    assert "one" not in said[0], "a sentence that quoted the line would let a caller read the file without reading it"
+    assert note.read_text(encoding="utf-8") == "one\ntwo\nthree\n", "nothing was written"
+
+
+async def test_an_anchor_shorter_than_its_line_is_the_arguments(story_with: Scripted) -> None:
+    long = "x" * 80
+    story = await story_with(
+        calling("read", {"path": "notes.txt", "with_lineno": True}),
+        calling(
+            "edit_lineno",
+            {
+                "path": "notes.txt",
+                "start_line": 2,
+                "end_line": 2,
+                "new_content": "MID\n",
+                "before": "one",
+                "after": long[:30],
+            },
+        ),
+        text("fair"),
+    )
+    note = _file(story, "notes.txt", f"one\nmid\n{long}\n")
+
+    await story.type("name only a corner of the line below")
+    await story.answer("y")
+    await story.finished()
+
+    assert _told_of(story.requests()[-1]) == (
+        "notes.txt: after is 30 characters, and an anchor is the whole line or its first 50"
+    ), "the rule is stated with the length the call gave, so the next call can meet it"
+    assert note.read_text(encoding="utf-8") == f"one\nmid\n{long}\n", "an argument the tool cannot use changes nothing"
+
+
+async def test_a_range_that_is_the_whole_file_names_the_tool_that_replaces_one(story_with: Scripted) -> None:
+    story = await story_with(
+        calling("read", {"path": "notes.txt", "with_lineno": True}),
+        calling(
+            "edit_lineno",
+            {
+                "path": "notes.txt",
+                "start_line": 1,
+                "end_line": 1,
+                "new_content": "two\n",
+                "before": None,
+                "after": None,
+            },
+        ),
+        text("fair"),
+    )
+    _ = _file(story, "notes.txt", "one\n")
+
+    await story.type("replace the only line in the file")
+    await story.answer("y")
+    await story.finished()
+
+    assert _told_of(story.requests()[-1]) == (
+        "notes.txt: this range is the whole file, which has no edge to anchor on; write_file replaces a file"
+    ), "a range with no edge is not an edit, and the tool that does it is named"
+
+
+async def test_an_edge_line_inside_the_file_cannot_be_claimed_absent(story_with: Scripted) -> None:
+    story = await story_with(
+        calling("read", {"path": "notes.txt", "with_lineno": True}),
+        calling(
+            "edit_lineno",
+            {
+                "path": "notes.txt",
+                "start_line": 3,
+                "end_line": 3,
+                "new_content": "TWO\n",
+                "before": "x",
+                "after": None,
+            },
+        ),
+        calling(
+            "edit_lineno",
+            {
+                "path": "notes.txt",
+                "start_line": 3,
+                "end_line": 3,
+                "new_content": "TWO\n",
+                "before": None,
+                "after": None,
+            },
+        ),
+        calling(
+            "edit_lineno",
+            {
+                "path": "notes.txt",
+                "start_line": 3,
+                "end_line": 3,
+                "new_content": "TWO\n",
+                "before": "",
+                "after": None,
+            },
+        ),
+        text("done"),
+    )
+    note = _file(story, "notes.txt", "one\n\ntwo\n")
+
+    await story.type("anchor on an empty line the three ways there are")
+    await story.answer("y")
+    await story.finished()
+
+    assert note.read_text(encoding="utf-8") == "one\n\nTWO\n", (
+        "an empty line is an empty string, so claiming it holds text and claiming it is absent are both refused"
+    )
+
+
+async def test_a_line_before_the_first_cannot_be_named(story_with: Scripted) -> None:
+    story = await story_with(
+        calling("read", {"path": "notes.txt", "with_lineno": True}),
+        calling(
+            "edit_lineno",
+            {
+                "path": "notes.txt",
+                "start_line": 1,
+                "end_line": 1,
+                "new_content": "ONE\n",
+                "before": "",
+                "after": "two",
+            },
+        ),
+        calling(
+            "edit_lineno",
+            {
+                "path": "notes.txt",
+                "start_line": 1,
+                "end_line": 1,
+                "new_content": "ONE\n",
+                "before": "zero",
+                "after": "two",
+            },
+        ),
+        calling(
+            "edit_lineno",
+            {
+                "path": "notes.txt",
+                "start_line": 1,
+                "end_line": 1,
+                "new_content": "ONE\n",
+                "before": None,
+                "after": "two",
+            },
+        ),
+        text("done"),
+    )
+    note = _file(story, "notes.txt", "one\ntwo\n")
+
+    await story.type("edit the first line, saying what is above it")
+    await story.answer("y")
+    await story.finished()
+
+    assert note.read_text(encoding="utf-8") == "ONE\ntwo\n", "nothing above the first line is the one way to say it"
+
+
+async def test_an_anchor_may_drop_the_spaces_at_the_end_of_its_line(story_with: Scripted) -> None:
+    story = await story_with(
+        calling("read", {"path": "notes.txt", "with_lineno": True}),
+        calling(
+            "edit_lineno",
+            {
+                "path": "notes.txt",
+                "start_line": 2,
+                "end_line": 2,
+                "new_content": "TWO\n",
+                "before": "one",
+                "after": "three",
+            },
+        ),
+        text("done"),
+    )
+    note = _file(story, "notes.txt", "one   \ntwo\nthree\n")
+
+    await story.type("change the middle line, copying the one above without its trailing spaces")
+    await story.answer("y")
+    await story.finished()
+
+    assert note.read_text(encoding="utf-8") == "one   \nTWO\nthree\n", (
+        "trailing spaces are invisible in a numbered read, so dropping them cannot be a refusal"
     )
 
 

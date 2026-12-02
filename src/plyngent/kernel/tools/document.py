@@ -51,6 +51,10 @@ _LINENO_WIDTH = 6
 #: How many unread line numbers a refusal quotes before it says how many there are in all.
 _UNREAD_PREVIEW = 8
 
+#: How much of the line at either edge of an edited range the call has to repeat, when that line is
+#: longer than this: the end of the line above the range, the start of the line below it.
+_ANCHOR_CHARS = 50
+
 #: How much of a matching line a search shows: enough to recognise it,.
 _LINE_PREVIEW = 200
 
@@ -707,6 +711,8 @@ class EditLinenoArgs(ToolArgs, kw_only=True):
     start_line: Annotated[int, msgspec.Meta(ge=1)]
     end_line: Annotated[int, msgspec.Meta(ge=1)]
     new_content: str
+    before: str | None
+    after: str | None
 
 
 async def edit_lineno(env: Env, args: EditLinenoArgs) -> ToolResult:
@@ -758,6 +764,72 @@ def _unappliable(args: EditLinenoArgs, count: int) -> str | None:
     return None
 
 
+def _unanchored(args: EditLinenoArgs, lines: list[str]) -> ToolResult | None:
+    """Why the call's account of the lines at its range's edges does not hold, or ``None`` when it does.
+
+    A numbered edit is the one edit that carries none of the text it replaces, so the call repeats
+    what sits just outside the range: ``before`` is the line above it and ``after`` the line below,
+    with ``None`` saying there is no such line. Both are compared the way a reader copies them, so
+    the line above is taken by its end with its trailing spaces gone, and the line below from its
+    start, where the indentation is the evidence.
+
+    A range that reaches both ends of a file that has lines is a whole-file replacement: it has no
+    edge to anchor on, and ``write_file`` is the tool that replaces a file.
+    """
+    count = len(lines)
+    above = lines[args.start_line - 2].rstrip() if args.start_line > 1 else None
+    below = lines[args.end_line].rstrip("\r\n") if args.end_line < count else None
+    if above is None and below is None and count > 0:
+        return ToolResult.of(
+            Failure.ARGS,
+            f"{args.path}: this range is the whole file, which has no edge to anchor on; "
+            f"{WRITE_FILE.name} replaces a file",
+        )
+    for side, said, line, number, at_end in (
+        ("before", args.before, above, args.start_line, True),
+        ("after", args.after, below, args.end_line, False),
+    ):
+        unmet = _edge_problem(side, said, line, number=number, at_end=at_end)
+        if unmet is None:
+            continue
+        failure, said_so = unmet
+        if failure is Failure.ARGS:
+            return ToolResult.of(failure, f"{args.path}: {said_so}")
+        return ToolResult.of(
+            failure,
+            f"{args.path}: {said_so}",
+            hints=(_read_hint(args.path, args.start_line, args.end_line, count),),
+        )
+    return None
+
+
+def _edge_problem(
+    side: str, said: str | None, line: str | None, *, number: int, at_end: bool
+) -> tuple[Failure, str] | None:
+    """What is wrong with one edge's restatement: the shape of it, the line it names, or nothing.
+
+    The three states are told apart by the one sentence that says the edge is not what the call says
+    it is, and never by quoting the line: an answer that quoted it would let a caller learn the file
+    from a refusal and stop reading.
+    """
+    if line is None and said is None:
+        return None
+    if line is None or said is None:
+        return Failure.BLOCKED, f"the line {side} line {number} is not what this call says it is"
+    anchor = said.rstrip() if at_end else said
+    needed = min(_ANCHOR_CHARS, len(line.rstrip()))
+    if len(anchor) < needed:
+        edge = "last" if at_end else "first"
+        return (
+            Failure.ARGS,
+            f"{side} is {len(anchor)} characters, and an anchor is the whole line or its {edge} {_ANCHOR_CHARS}",
+        )
+    agrees = line.endswith(anchor) if at_end else line.startswith(anchor)
+    if not agrees:
+        return Failure.BLOCKED, f"the line {side} line {number} is not what this call says it is"
+    return None
+
+
 async def _numbered_edit(env: Env, target: Path, args: EditLinenoArgs, lines: list[str]) -> ToolResult:
     """The edit itself, once the range is one the model was allowed to name."""
     count = len(lines)
@@ -776,6 +848,9 @@ async def _numbered_edit(env: Env, target: Path, args: EditLinenoArgs, lines: li
             f"{args.path} changed since it was read: its line numbers may be stale",
             hints=(_read_hint(args.path, args.start_line, args.end_line, count),),
         )
+    unanchored = _unanchored(args, lines)
+    if unanchored is not None:
+        return unanchored
     try:
         summary = await env.scope().blocking(_applied_edit, target, args, lines)
     except OSError as exc:
