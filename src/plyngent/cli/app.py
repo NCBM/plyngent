@@ -59,7 +59,7 @@ from plyngent.cli.profile import read as read_profile
 from plyngent.cli.profile import write as write_profile
 from plyngent.cli.render import Stage, held, notice, unfinished
 from plyngent.cli.screen import Screen
-from plyngent.wire.ask import Agreed, Picked, Selection, Written, unanswered
+from plyngent.wire.ask import Agreed, FreeText, Picked, Selection, Written, unanswered
 from plyngent.wire.command import (
     Cancel,
     CloseWorkspace,
@@ -815,30 +815,34 @@ class App:
         """Choose a model for the conversation that just attached without one.
 
         Three ways, in this order: the pair this frontend remembers, when it is the same route and that
-        id is still offered; a person, when there is one in front of the run; and the list of ids it could
-        have meant, when there is nobody to ask. A program that waited for an answer nobody was typing
-        would hang a script, and saying what the choices are is the only useful thing left.
+        id is still offered; a person, when there is one in front of the run; and a line saying what
+        could be typed, when there is nobody to ask. A program that waited for an answer nobody was
+        typing would hang a script.
 
-        The kernel chooses nothing (:class:`~plyngent.wire.event.Refusal.NO_MODEL` is what a turn is
-        refused with until somebody does), so this is where a default would have to live — and it lives
-        here, in the frontend, rather than in a route that then could not say what it offers.
+        A route that describes no model has no list to draw, and that is the ordinary new profile rather
+        than a broken one: the endpoint knows its ids and this file never had to. So the question is one
+        line of prose — the id — and the sentence a script gets says the same word the person would type.
         """
         if not self.choosing or event.session != self.session or event.model:
             return None
         table = await self._offered()
-        if table is None or not table.models:
+        if table is None or not table.route:
             return None
         names = [one.name for one in table.models]
         remembered = read_profile(self.profile) if self.profile is not None else Profile()
-        if remembered.route == table.route and remembered.model in names:
+        if names and remembered.route == table.route and remembered.model in names:
             self._picked(table.route, remembered.model)
             return None
         if not self.interactive:
-            said = f"no model chosen for {table.route}: say /model use <id>, and it offers {', '.join(names)}"
+            said = (
+                f"no model chosen for {table.route}: say /model use <id>, and it offers {', '.join(names)}"
+                if names
+                else f"no model chosen for {table.route}: say /model use <id>"
+            )
             await self._screen.tell(notice(said))
             self._failed = True
             return None
-        chosen = await self._asked(table)
+        chosen = await self._asked(table) if names else await self._typed(table)
         if chosen:
             self._picked(table.route, chosen)
         return None
@@ -866,6 +870,18 @@ class App:
         )
         answer = await self.editor.ask(question)
         return answer.value or "" if isinstance(answer, Picked) else ""
+
+    async def _typed(self, table: ModelTable) -> str:
+        """Ask a person for the id itself, when the route describes none to choose from.
+
+        A ``FreeText`` and not a ``Selection``: there is nothing to list, and a menu of zero options is a
+        question with no answer. The person is asked for the word the endpoint knows, and nothing here
+        checks it — which ids exist is the endpoint's answer, and a turn that names one it does not have
+        is refused with its own sentence.
+        """
+        question = FreeText(session=self.session, prompt=f"which model should {table.route} answer with")
+        answer = await self.editor.ask(question)
+        return (answer.text or "").strip() if isinstance(answer, Written) else ""
 
     def _picked(self, route: str, model: str) -> None:
         """Say which id this conversation asks for, and remember the pair for the next run."""

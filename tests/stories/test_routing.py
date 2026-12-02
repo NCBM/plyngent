@@ -509,6 +509,36 @@ async def test_a_client_with_no_memory_asks_which_model_to_ask_for(tmp_path: Pat
     assert read(profile) == Profile(route="local", model="big"), "and the next run says it without asking"
 
 
+async def test_a_route_that_describes_no_model_asks_a_person_for_the_id(tmp_path: Path) -> None:
+    """Nothing to choose from is not nothing to ask: the person is asked for the id itself.
+
+    A new profile names an endpoint and no model, because the ids are the endpoint's fact and rarely
+    something a person can type from memory. The question is prose rather than a menu — a list of no
+    options is a question with no answer — and what the person says becomes the id the next request
+    carries, exactly as a remembered one would.
+    """
+    route = Route(name="local", dialect="messages", base="http://local.invalid/v1")
+    profile = tmp_path / "profile.toml"
+
+    story = await Story.start(
+        tmp_path / "ws",
+        model=ScriptedModel([text("hello")]),
+        routes=[route],
+        route="local",
+        journal=tmp_path / "journal.db",
+        profile=profile,
+        choosing=True,
+    )
+
+    await story.answer("some-id")
+    await story.type("a thought")
+    await story.finished()
+
+    assert [question.prompt for question in story.editor.asked] == ["which model should local answer with"]
+    assert story.requests()[-1].model == "some-id", "the id the person gave is what the endpoint is asked for"
+    assert read(profile) == Profile(route="local", model="some-id"), "and it is remembered like any other"
+
+
 async def _read_a_picture(story: Story) -> Result:
     """Put a picture in the workspace, read it, and answer the message the model was left with.
 
