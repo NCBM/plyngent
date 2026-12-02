@@ -40,7 +40,7 @@ import click
 import msgspec
 from prompt_toolkit.completion import CompleteEvent, Completer, Completion
 
-from plyngent.cli.policy import AwayMode
+from plyngent.cli.policy import AfkMode
 from plyngent.wire.command import AnyCommand, Command, PersistModels, SetModel, SetRoute, Submit
 from plyngent.wire.event import TurnKind
 from plyngent.wire.manifest import command_classes
@@ -291,7 +291,7 @@ class Answers:
     switch, so the same word says where it stands and moves it.
     """
 
-    mode: AwayMode | None = None
+    mode: AfkMode | None = None
 
 
 #: What one line came to. Seven outcomes, seven different things for the loop to do.
@@ -561,8 +561,8 @@ def _answering(rest: str, *, catalog: Catalog) -> Intent:
     match parts:
         case []:
             return Answers()
-        case [one] if one in {mode.value for mode in AwayMode}:
-            return Answers(mode=AwayMode(one))
+        case [one] if one in {mode.value for mode in AfkMode}:
+            return Answers(mode=AfkMode(one))
         case _:
             return Wrong(text=f"{SLASH}{AFK} takes {AFK_USAGE} and nothing else")
 
