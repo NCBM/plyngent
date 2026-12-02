@@ -194,6 +194,13 @@ def test_a_numbered_edit_asks_for_the_lines_at_its_edges_by_name() -> None:
     )
 
 
+def test_the_numbered_edit_tells_the_model_what_its_two_edges_mean() -> None:
+    description = str(EDIT_LINENO.schema().get("description", ""))
+
+    assert "null" in description and "empty" in description, "the three states a line may be in are named here"
+    assert "delete" in description, "and the empty string in new_content is told apart from the empty line"
+
+
 def test_a_tool_that_has_to_be_told_why_refuses_a_call_that_does_not_say() -> None:
     required = _spec(intention=Intention.REQUIRED)
 
