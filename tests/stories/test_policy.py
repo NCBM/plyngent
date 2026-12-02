@@ -1,9 +1,9 @@
 """A client that answers some of the kernel's questions itself, and says which ones it answered.
 
-Both names here are flags, so these are stories about one run: what was answered
-without a person, what was deliberately still put to them, and what the screen says afterwards. The
-kernel half of the promise is that it cannot tell the difference — an answer is an answer with an
-author, and every one of these carries ``policy``.
+The names here are two flags and one word a person types: these are stories about one run, and about
+what changes when the run is already going. What was answered without a person, what was deliberately
+still put to them, and what the screen says afterwards. The kernel half of the promise is that it cannot
+tell the difference — an answer is an answer with an author, and every one of these carries ``policy``.
 """
 
 from __future__ import annotations
@@ -113,3 +113,41 @@ async def test_afk_without_the_second_switch_refuses_the_heaviest(story_with: Sc
     assert (story.workspace / "gone.txt").exists()
     assert "afk: refused" in story.notices()
     assert "nobody answered in time" not in story.screen()[-1], "the policy answered; no deadline ran out"
+
+
+async def test_the_policy_word_turns_the_switch_on_while_a_run_is_going(story_with: Scripted) -> None:
+    """A person about to leave says so on the line, and the question after it is one nobody is asked."""
+    story = await story_with(
+        calling("write_file", {"path": "notes.txt", "content": "hi"}),
+        text("done"),
+    )
+
+    await story.type("/afk on")
+    await story.wrote("afk: on")
+    await story.type("write it")
+    await story.finished()
+
+    assert story.questions() == (), "the switch was on before the question came, so nobody was asked"
+    assert (story.workspace / "notes.txt").read_text(encoding="utf-8") == "hi"
+    assert "afk: allowed" in story.notices()
+
+
+async def test_the_switch_can_be_turned_off_and_the_next_question_waits_for_a_person(story_with: Scripted) -> None:
+    """The other direction of the same word: back at the terminal, the questions are theirs again."""
+    story = await story_with(
+        calling("write_file", {"path": "notes.txt", "content": "hi"}),
+        text("done"),
+        policy=Policy(afk=True),
+    )
+
+    await story.type("/afk off")
+    await story.wrote("afk: off")
+    await story.type("write it")
+    await story.answer("y")
+    await story.finished()
+
+    assert [question.prompt for question in story.questions()] == ["allow write_file on notes.txt?"], (
+        "the switch was off before the question came, so the person was asked it"
+    )
+    assert (story.workspace / "notes.txt").read_text(encoding="utf-8") == "hi"
+    assert "afk: allowed" not in story.notices(), "nothing was answered here, so nothing says it was"

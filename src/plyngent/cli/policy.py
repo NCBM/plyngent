@@ -26,7 +26,8 @@ wrote a row naming the policy that answered it.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from enum import StrEnum
 from typing import TYPE_CHECKING
 
 from plyngent.wire.ask import SILENCE, Agreed, AnyAsk, By, Confirmation, Picked, Selection, Severity
@@ -46,6 +47,19 @@ answered by ``afk``, but a run that was started with it is a different run to be
 line says which one this is. That line says this word alone, since ``danger`` already means the
 switch is on.
 """
+
+
+class AwayMode(StrEnum):
+    """How this run answers the questions put to it while nobody is at the terminal.
+
+    Three words, and they are also the ones a person types: a switch with no name for its state is a
+    switch nobody can read, and a state with no word is one nobody can ask for. ``danger`` is not a
+    third switch but the loudest setting of this one, which is why it implies ``on``.
+    """
+
+    OFF = "off"
+    ON = "on"
+    DANGER = "danger"
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -119,6 +133,21 @@ class Policy:
     def speaking(self) -> bool:
         """Whether anything is being answered here at all — a program with no policy says nothing."""
         return self.yolo or self.afk
+
+    @property
+    def away(self) -> AwayMode:
+        """Which of the three states the afk switch is in, as the word this run is described by."""
+        if self.afk_danger:
+            return AwayMode.DANGER
+        return AwayMode.ON if self.afk else AwayMode.OFF
+
+    def with_away(self, mode: AwayMode) -> Policy:
+        """This policy with the afk switch set to *mode*, and every other switch left where it is.
+
+        One word for the switch means one state at a time: ``off`` takes the loudest setting with it,
+        and ``danger`` sets what it implies rather than trusting a caller to set both.
+        """
+        return replace(self, afk=mode is not AwayMode.OFF, afk_danger=mode is AwayMode.DANGER)
 
     @property
     def mode(self) -> str:
