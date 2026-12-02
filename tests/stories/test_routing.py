@@ -158,6 +158,25 @@ async def test_a_cut_the_provider_chose_is_not_something_to_carry_on_from(story_
     assert not any(isinstance(message, Note) for message in second.messages), "nothing was said about it"
 
 
+async def test_an_answer_cut_before_it_said_anything_names_the_room_it_used(story_with: Scripted) -> None:
+    """A cut is not an answer by itself: one that stopped having said nothing is a turn that failed.
+
+    The kind is the endpoint's own — it named the limit, so the limit is what a person and a program are
+    told — and the sentence carries the number that explains the shape: the answer used the whole room it
+    was given, on something nobody can read.
+    """
+    story = await story_with(Reply(cut=Failure.LIMIT, usage=Usage(prompt=20, completion=64)), routes=[_route("one")])
+
+    await story.type("say something long")
+    await story.until("turn 1 failed")
+
+    failed = [line for line in story.screen() if line.startswith("turn 1 failed")]
+    assert failed == [
+        "turn 1 failed (limit): the model answered with nothing: no words, and no call to run; "
+        "it used all 64 tokens the answer was given"
+    ], f"the cut names itself and the room it spent: {story.screen()!r}"
+
+
 async def test_a_session_is_asked_by_the_route_it_names(story_with: Scripted) -> None:
     """The name a session chose is what reaches the model, and changing it is one line on the screen.
 

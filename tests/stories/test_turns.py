@@ -16,8 +16,8 @@ from typing import TYPE_CHECKING
 from plyngent.cli.policy import Policy
 from plyngent.kernel.catalog import RESIDENT
 from plyngent.kernel.failure import Failure
-from plyngent.kernel.model import Assistant, Result, User
-from plyngent.kernel.trail import Consent
+from plyngent.kernel.model import Assistant, Reply, Result, User
+from plyngent.kernel.trail import Attempt, Consent
 from plyngent.kernel.turn import Turn
 from plyngent.wire.ask import Confirmation, Selection
 from plyngent.wire.command import Open, Submit
@@ -61,6 +61,37 @@ async def test_the_model_is_given_the_conversation_so_far(story_with: Scripted) 
         Assistant(text="one"),
         User(text="second"),
     ), "the second turn continues the chain the first one left, and nothing had to be handed over"
+
+
+async def test_an_answer_that_says_nothing_is_a_turn_that_failed(story_with: Scripted) -> None:
+    """A reply that neither says nor asks anything is not a row: nothing was answered, so the turn says so.
+
+    An endpoint can answer with a well-formed body that carries no message and no call, and writing that
+    into the history is the worst of the three outcomes — the chain then holds an answer nobody can read,
+    the round after it asks the same question again, and a person is told the turn finished. So the turn
+    ends saying the model answered nothing, the row that would have held the silence is never written, and
+    the line that asks again is what the chain holds.
+    """
+    story = await story_with(Reply(), text("the second one"))
+
+    await story.type("the first question")
+    await story.until("turn 1 failed")
+
+    assert story.screen()[-1] == (
+        "turn 1 failed (protocol): the model answered with nothing: no words, and no call to run"
+    )
+    rows = [row.payload for row in await story.host.trail.entries(story.session)]
+    assert not [row for row in rows if isinstance(row, Assistant)], "the silence is not a row in the history"
+    (attempt,) = [row for row in rows if isinstance(row, Attempt)]
+    assert (attempt.failure, attempt.retry) == ("protocol", "fix_args"), "in the words a program switches on"
+
+    await story.type("the question again")
+    await story.finished(2)
+    _first, second = story.requests()
+    assert second.messages == (
+        User(text="the first question"),
+        User(text="the question again"),
+    ), "so the round after it asks the question the failed one could not have answered"
 
 
 async def test_the_model_is_offered_the_residents_and_told_what_is_missing(story_with: Scripted) -> None:

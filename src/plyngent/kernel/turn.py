@@ -1169,6 +1169,9 @@ class TurnRunner:
         The calls run as far in parallel as the paths they hold allow
         (:meth:`~plyngent.kernel.executor.ToolExecutor.batch`), and their results are written in the order
         the model asked for them — one round has to leave one history, whichever call came back first.
+
+        A reply that neither said nor asked anything writes no row: it is the one end of a round that is
+        not an end, so the turn stops here saying the model answered nothing (:meth:`_nothing_said`).
         """
         ctx = state.ctx
         thought = self._thought_said
@@ -1179,6 +1182,8 @@ class TurnRunner:
             for one in reply.thoughts:
                 if one.text:
                     self._emit(AssistantThought(session=ctx.session.session_id, turn=ctx.turn_id, text=one.text))
+        if not reply.text.strip() and not reply.calls:
+            raise self._nothing_said(state, reply)
         said = await self._append(state, Assistant(text=reply.text, calls=reply.calls, thoughts=reply.thoughts))
         if reply.text:
             self._emit(AssistantText(session=ctx.session.session_id, turn=ctx.turn_id, text=reply.text))
@@ -1198,6 +1203,27 @@ class TurnRunner:
                 Result(call=call.id, tool=call.tool, status=result.status, text=text, documents=result.handles),
             )
         return replace(said, more=True)
+
+    def _nothing_said(self, state: TurnState, reply: Reply) -> ModelFailed:
+        """The failure a reply that neither said nor asked anything is, and why it is one.
+
+        A model answers to be read or to be acted on, so a reply that does neither is not an answer at
+        all: written into the history it would be a row nobody can read, and the round after it would ask
+        the same question again. It is not a cut either — the endpoint said it had finished — so the word
+        is the cut's when the endpoint did name one, and ``PROTOCOL`` when it claimed an answer it did
+        not give.
+
+        The sentence names the one number that explains the shape: an answer that used its whole room and
+        said nothing ran out of room in something nobody can read. Without it a person is left with a turn
+        that ended and no reason, which is what makes an endpoint's silence look like a bug in here.
+        """
+        ctx = state.ctx
+        said = "the model answered with nothing: no words, and no call to run"
+        asked = ctx.host.routes.asking(ctx.session.route, ctx.session.model)
+        allowed = 0 if asked is None else asked.caps.max_output
+        if allowed and reply.usage.completion >= allowed:
+            said = f"{said}; it used all {allowed} tokens the answer was given"
+        return ModelFailed(reply.cut or Failure.PROTOCOL, said)
 
     async def _changed(self, state: TurnState, call: Call, result: ToolResult) -> TurnState:
         """Write what this call left different, directly below the result it belongs to.
