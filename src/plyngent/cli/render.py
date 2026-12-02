@@ -648,7 +648,7 @@ class Stage:
             fields.append(self._mode)
         if self._context:
             fields.append(self._fullness())
-        return self._bar(" ".join(fields))
+        return self._bar("  ".join(fields))
 
     def _fullness(self) -> str:
         """How much of what the route can hold the last request used: a share when the window is known.
@@ -666,7 +666,7 @@ class Stage:
         fields = [f"turn {turn}", _counted(self._steps, "step"), _counted(self._calls, "call")]
         if self._steps:
             fields.append(f"{self._prompt}+{self._completion} tokens")
-        return self._end(" ".join(fields))
+        return self._end("  ".join(fields))
 
     def _cost(self, elapsed_ms: int) -> str:
         """How long one call took, said the way this lane says a thing."""
@@ -784,19 +784,19 @@ def _model_table(route: str, current: str, models: tuple[ModelRow, ...], *, brie
     if brief:
         return (said,)
     if not models:
-        return (said, "and it offers none")
-    return (said, *(f" {one.name}{_room(one)}{_mine(one, current)}" for one in models))
+        return (said, "and it describes none: any id its endpoint knows may be named")
+    return (said, *(f"  {one.name}{_room(one)}{_mine(one, current)}" for one in models))
 
 
 def _room(one: ModelRow) -> str:
     """How much room one model's answers get, and how much it holds when that was stated."""
     hold = f", holds {one.context_window}" if one.context_window else ""
-    return f" answers up to {one.max_output}{hold}"
+    return f"  answers up to {one.max_output}{hold}"
 
 
 def _mine(one: ModelRow, current: str) -> str:
     """Whether this row is the one the conversation asks for."""
-    return " (this conversation)" if one.name == current and current else ""
+    return "  (this conversation)" if one.name == current and current else ""
 
 
 def unfinished(forest: Forest, live: tuple[LiveTurn, ...]) -> tuple[str, ...]:
@@ -843,7 +843,7 @@ def _skill_table(
     """
     width = max((len(row.name) for row in skills), default=0)
     rows = [
-        f"{row.name.ljust(width)} [{row.root}] {row.path} — {row.description or '(no description)'}" for row in skills
+        f"{row.name.ljust(width)}  [{row.root}]  {row.path} — {row.description or '(no description)'}" for row in skills
     ]
     if not skills:
         rows = ["no skills were found"]
