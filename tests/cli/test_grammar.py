@@ -28,7 +28,7 @@ from plyngent.cli.grammar import (
     help_text,
     word_help,
 )
-from plyngent.cli.policy import AwayMode
+from plyngent.cli.policy import AfkMode
 from plyngent.wire.command import Goal, Inherit, Open, PersistModels, Rollback, SetModel, SetRoute, Submit
 from plyngent.wire.event import GoalMode
 from plyngent.wire.manifest import KernelManifest, command_specs
@@ -267,9 +267,9 @@ def test_the_policy_word_is_a_switch_with_three_words_of_its_own() -> None:
     catalog = _catalog()
 
     assert decode("/afk", catalog, session="main") == Answers(), "no argument is the question"
-    assert decode("/afk off", catalog, session="main") == Answers(mode=AwayMode.OFF)
-    assert decode("/afk on", catalog, session="main") == Answers(mode=AwayMode.ON)
-    assert decode("/afk danger", catalog, session="main") == Answers(mode=AwayMode.DANGER)
+    assert decode("/afk off", catalog, session="main") == Answers(mode=AfkMode.OFF)
+    assert decode("/afk on", catalog, session="main") == Answers(mode=AfkMode.ON)
+    assert decode("/afk danger", catalog, session="main") == Answers(mode=AfkMode.DANGER)
     assert decode("/afk maybe", catalog, session="main") == Wrong(text="/afk takes [off|on|danger] and nothing else")
     assert decode("/afk on off", catalog, session="main") == Wrong(
         text="/afk takes [off|on|danger] and nothing else"
