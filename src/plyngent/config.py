@@ -196,13 +196,14 @@ class RouteFile(Struct, forbid_unknown_fields=True, kw_only=True):
     """``[[route]]``: one endpoint, spelled the way :class:`~plyngent.kernel.lm.route.Route` is.
 
     The fields are the route's, with two differences and both are the point of having a file at all: the
-    credential arrives as *the name of the variable that holds it*, and ``models`` is required because a
-    budget is a decision a person makes, and this program does not guess it.
+    credential arrives as *the name of the variable that holds it*, and a model's table may be empty.
 
     ``[route.models."<id>"]`` is one model this endpoint answers for, each with its own caps: one gateway
     serves several ids, what one of them can do is nobody else's fact, and *which* of them answers a
-    conversation is that conversation's setting. A route that names none is refused, because an
-    endpoint nothing can be asked of is not a route.
+    conversation is that conversation's setting. It is a table of descriptions and never an admission
+    list — a route that names none is the ordinary new profile, and an id it does not name is asked with
+    the program's own defaults. Requiring it would make a file that cannot be typed from memory the price
+    of trying an endpoint out, and it is what ``--persist`` fills in by asking the endpoint.
 
     ``provider`` is a different axis from ``dialect``: the first says *who* the endpoint is (and so what its
     web half can do), the second how it talks. Empty is a plain compatible endpoint, which is what a
@@ -266,6 +267,9 @@ class Settings:
     sandbox: WorkspaceConfig = field(default_factory=WorkspaceConfig)
     trash: bool = True
     journal: Path | None = None
+    #: The caps a model gets when its own table states nothing: one value, resolved once, so a write-back
+    #: can tell "the file chose this" from "nobody wrote anything and this is the program's number".
+    defaults: Caps = field(default_factory=Caps)
     #: The document this value was read from, kept as the parser built it — comments, order and spacing
     #: included — so a later write-back can edit it, and never reflow somebody's file.
     #: ``None`` for a program nobody configured. It takes no part in equality: two settings values are the
@@ -342,10 +346,14 @@ class Writer:
 
     path: Path
     _text: str
+    #: What a model gets when nobody states anything. A write-back compares against it, so a value the
+    #: program would have supplied anyway never reaches the file.
+    _defaults: Caps
 
-    def __init__(self, path: Path, text: str) -> None:
+    def __init__(self, path: Path, text: str, defaults: Caps) -> None:
         self.path = path
         self._text = text
+        self._defaults = defaults
 
     def write_models(self, route: str, models: tuple[ModelEntry, ...]) -> Written:
         """Write *models* as *route*'s table, or answer why the file was left exactly as it was.
@@ -365,7 +373,7 @@ class Writer:
         declared = _declared(document, route)
         if declared is None:
             return Written(problem=PersistProblem.NOT_IN_FILE)
-        declared["models"] = _models_table(models)
+        declared["models"] = _models_table(models, self._defaults)
         written = tomlkit.dumps(document)
         try:
             _ = _decoded(written, self.path)
@@ -394,28 +402,34 @@ def _declared(document: TOMLDocument, route: str) -> Table | None:
     return None
 
 
-def _models_table(models: tuple[ModelEntry, ...]) -> Table:
-    """One route's models as the file spells them: a table per id, and inside it the keys that speak."""
+def _models_table(models: tuple[ModelEntry, ...], defaults: Caps) -> Table:
+    """One route's models as the file spells them: a table per id, and inside it the keys that speak.
+
+    A model whose caps are all the program's default is a name and nothing else, and that is written as an
+    empty table: naming a model is one decision, stating a number for it is another. An id discovered from
+    the endpoint is exactly that case — a listing says which ids exist and nothing about their room — so a
+    table written by ``--persist`` is a list of names, which is the whole of what the endpoint said.
+    """
     table = tomlkit.table()
     for one in models:
         entry = tomlkit.table()
-        _put(entry, _said_caps(one.caps))
+        _put(entry, _said_caps(one.caps, defaults))
         table[one.name] = entry
     return table
 
 
-def _said_caps(caps: Caps) -> dict[str, object]:
-    """One model's caps as the keys a file needs: what it must state, and what its default does not say.
+def _said_caps(caps: Caps, defaults: Caps) -> dict[str, object]:
+    """One model's caps as the keys a file needs: what somebody chose, and nothing the program does anyway.
 
-    A default is what a program does when nobody spoke, so writing it back would say "somebody chose
-    this" about a line they never wrote — and a table that restated every default would be longer than
-    the one it replaced, for saying the same thing. A field with no default is the other half: a file
-    that left it out is a file this build refuses, so it is always written.
+    The comparison is against *this program's* default caps, not against ``Caps``' own field defaults:
+    the two stopped being the same the moment ``[agent]`` grew the numbers a model inherits. A value equal
+    to the program's default is one nobody wrote, and writing it back would say "somebody chose this"
+    about a line they never wrote; a table restating every default would also be longer than the one it
+    replaced, for saying the same thing.
     """
-    stated = {one.name for one in msgspec.structs.fields(Caps) if one.default is msgspec.NODEFAULT}
-    plain = msgspec.structs.asdict(Caps(max_output=caps.max_output))
+    plain = msgspec.structs.asdict(defaults)
     said = msgspec.structs.asdict(caps)
-    return {name: value for name, value in said.items() if name in stated or value != plain[name]}
+    return {name: value for name, value in said.items() if value != plain[name]}
 
 
 def _put(entry: Table, said: Mapping[str, object]) -> None:
@@ -494,7 +508,11 @@ def _settings(
     only what a type cannot express waits for :func:`_refused`.
     """
     _refused(parsed, environment)
-    routes = tuple(_route(one, environment) for one in parsed.route)
+    # One value for both doors: the row an undescribed id is asked with, and the row a write-back compares
+    # against. They are the same caps, so an id whose room nobody stated is written as a name and reads back
+    # as one — which is what a table discovered from an endpoint is made of.
+    defaults = Caps()
+    routes = tuple(_route(one, environment, defaults) for one in parsed.route)
     skills = parsed.skills or SkillsFile()
     pty = parsed.pty or PtyFile()
     turn = parsed.turn or TurnFile()
@@ -523,6 +541,7 @@ def _settings(
         ),
         trash=(parsed.trash or TrashFile()).enabled,
         journal=_resolved(journal.path, path) if journal.path else None,
+        defaults=defaults,
         document=document,
         source=path,
         text=text,
@@ -543,9 +562,6 @@ def _refused(parsed: ConfigFile, environment: Mapping[str, str]) -> None:
         codec = codec_named(one.dialect)
         if codec is None:
             msg = f"route {one.name!r} names the dialect {one.dialect!r}, which this build does not speak"
-            raise ConfigError(msg)
-        if not one.models:
-            msg = f'route {one.name!r} names no model, so there is nothing to ask it for; add a [route.models."<id>"]'
             raise ConfigError(msg)
         for model, caps in one.models.items():
             if type(caps.thinking) not in codec.spells:
@@ -575,7 +591,7 @@ def _once(name: str, seen: set[str], said: str) -> None:
     seen.add(name)
 
 
-def _route(one: RouteFile, environment: Mapping[str, str]) -> Route:
+def _route(one: RouteFile, environment: Mapping[str, str], defaults: Caps) -> Route:
     """One declared route as the kernel's own value: three fields a file spells differently, and no judgement.
 
     All three are the point of having a file at all. The credential arrives as *the name of the variable that
@@ -583,6 +599,10 @@ def _route(one: RouteFile, environment: Mapping[str, str]) -> Route:
     be a second place that decides what this program talks to. The headers arrive as a table
     this file's order is read out of, into the tuple a request is sent with. And the models arrive as a table
     of their own, whose order is the order the list is read in.
+
+    ``unlisted`` is the row an id this table does not describe is asked with, and it is what ``[agent]``
+    says: a route that describes nothing is a route whose every id is asked with the program's own numbers,
+    which is the profile somebody writes to try an endpoint out.
     """
     route = Route(
         name=one.name,
@@ -590,6 +610,7 @@ def _route(one: RouteFile, environment: Mapping[str, str]) -> Route:
         base=one.base,
         secret=environment.get(one.secret_from_env.strip(), ""),
         models=tuple(ModelEntry(name=name, caps=caps) for name, caps in one.models.items()),
+        unlisted=defaults,
         prefix_cache=one.prefix_cache,
         attempts=one.attempts,
         timeout=one.timeout,
@@ -721,5 +742,5 @@ def _from_the_file(*, root: Path | str | None, settings: Settings) -> dict[str, 
         "trash": settings.trash,
         # The one door back into the file this value was read from, and ``None`` for a program nobody
         # configured — which is what a write-back answers with when it is asked for one.
-        "writing": None if settings.source is None else Writer(settings.source, settings.text),
+        "writing": None if settings.source is None else Writer(settings.source, settings.text, settings.defaults),
     }

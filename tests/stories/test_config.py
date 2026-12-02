@@ -19,6 +19,7 @@ import pytest
 
 from plyngent.config import load
 from plyngent.kernel.prompt import CORE, PERSONA
+from tests.loopback import listed
 from tests.stories.driver import Story
 from tests.stories.model import ScriptedModel, calling, text, told
 
@@ -82,13 +83,20 @@ async def test_the_file_names_the_route_a_session_asks(tmp_path: Path, transport
         await story.close()
 
 
-async def test_a_write_back_reaches_the_file_the_kernel_was_started_from(tmp_path: Path, transport: str) -> None:
-    """``/model list --persist`` writes on the machine the kernel runs on, and says which file.
+async def test_a_write_back_asks_the_endpoint_and_writes_what_it_said(tmp_path: Path, transport: str, serve) -> None:
+    """``/model list --persist`` asks the route for its ids, and the file becomes that list.
 
-    The client asked, the kernel wrote, and the file is the one the program was started with: a frontend
-    at the far end of a socket could not have done this itself, which is why the door is the kernel's.
+    Three facts, and each of them is somebody's: which ids exist is the endpoint's (one GET), what room one
+    gets is this file's, and the writing machine is the kernel's — a frontend at the far end of a socket
+    could not have done this itself, which is why the door is the kernel's. A file that described nothing
+    is the ordinary new profile, so this is also what makes one of those into a table.
     """
-    settings = _settings(tmp_path, 'default_route = "one"\n' + ROUTES)
+    site = serve()
+    base = site.says(listed("alpha", "beta"))
+    settings = _settings(
+        tmp_path,
+        f'default_route = "one"\n[[route]]\nname = "one"\ndialect = "chat-completions"\nbase = "{base}/v1"\n',
+    )
 
     story = await Story.start(
         tmp_path / "workspace",
@@ -100,7 +108,9 @@ async def test_a_write_back_reaches_the_file_the_kernel_was_started_from(tmp_pat
         await story.type("/model list --persist")
         await story.until("written back to")
 
-        assert '[route.models."m"]' in (tmp_path / "config.toml").read_text(encoding="utf-8"), (
+        assert site.asked == ["/v1/models"], "the ids are the endpoint's answer, and asking is one request"
+        written = (tmp_path / "config.toml").read_text(encoding="utf-8")
+        assert "[route.models.alpha]" in written and "[route.models.beta]" in written, (
             "the table is there in the file, not only in the kernel"
         )
     finally:

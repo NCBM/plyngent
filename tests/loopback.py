@@ -55,6 +55,17 @@ def handler(site: Site) -> type[BaseHTTPRequestHandler]:
             site.asked.append(self.path)
             site.bodies.append(json.loads(said.decode("utf-8")) if said else {})
             site.headers.append({name.lower(): value for name, value in self.headers.items()})
+            self._answered()
+
+        def do_GET(self) -> None:
+            # A read has no body and still goes through the same queue: what a test is asserting is the
+            # path, the header and what came back, and neither shape adds a third thing to keep in step.
+            site.asked.append(self.path)
+            site.bodies.append({})
+            site.headers.append({name.lower(): value for name, value in self.headers.items()})
+            self._answered()
+
+        def _answered(self) -> None:
             answer = site.answers.pop(0) if site.answers else Answer(status=500, body=b"{}")
             if answer.sleepy:
                 time.sleep(answer.sleepy)
@@ -74,4 +85,10 @@ def handler(site: Site) -> type[BaseHTTPRequestHandler]:
 def answered(body: dict[str, object], *, say: str = "hello") -> Answer:
     """A chat-completions answer that said *say*."""
     said = {"choices": [{"message": {"content": say, "finish_reason": "stop"}}], "usage": {"prompt_tokens": 3}}
+    return Answer(body=json.dumps(said).encode(), status=200)
+
+
+def listed(*ids: str) -> Answer:
+    """What an endpoint answers a listing with: the ids it has, and nothing about any of them."""
+    said = {"data": [{"id": name, "object": "model"} for name in ids]}
     return Answer(body=json.dumps(said).encode(), status=200)

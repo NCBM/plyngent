@@ -47,9 +47,11 @@ from plyngent.kernel.client import ClientOffers, Offers, specs_from
 from plyngent.kernel.documents import MAX_TEXT_CHARS
 from plyngent.kernel.events import HumanChannel
 from plyngent.kernel.executor import ToolExecutor
+from plyngent.kernel.failure import Failure
 from plyngent.kernel.history import Unreadable, Unwilling
 from plyngent.kernel.host import Host
 from plyngent.kernel.link import LinkHuman
+from plyngent.kernel.model import ModelFailed
 from plyngent.kernel.notices import ELIDED, elided, elision_summary
 from plyngent.kernel.paths import display, normalize
 from plyngent.kernel.running import TooManyTurns
@@ -866,12 +868,18 @@ class Serving:
         self._say_model(found)
 
     async def _persisting(self, session: str) -> None:
-        """Write this conversation's route back into the file, or say why the file was left alone.
+        """Write this conversation's route's table into the file, or say why the file was left alone.
+
+        The ids come from the endpoint, because that is whose fact they are: a file's table says what room
+        some ids get, and which ids exist is answered by ``GET {base}/models``. What goes into the file is
+        therefore what the endpoint said, with the numbers a person had already chosen kept on the ids they
+        still name — so a write-back adds ids and never throws away a decision somebody wrote down.
 
         The kernel writes the file it was started from, wherever that file is: a client connected over a
         socket asks here and the write happens on the machine serving it, which is the only machine where
-        the answer means anything. Every refusal is the writer's own — this method decides nothing about
-        what a file may contain, and a route that cannot be resolved is one the file does not declare.
+        the answer means anything. Every refusal is either the endpoint's own or the writer's — a route
+        that cannot be resolved is one the file does not declare, and an endpoint that cannot be reached is
+        a listing that never arrived.
         """
         found = self._session(session)
         if found is None:
@@ -882,7 +890,12 @@ class Serving:
             name = "" if route is None else route.name
             self._say(PersistRefused(session=session, route=name, problem=PersistProblem.NO_FILE))
             return
-        written = found.host.writing.write_models(route.name, route.models)
+        try:
+            offered = await route.listed()
+        except ModelFailed as failed:
+            self._say(PersistRefused(session=session, route=route.name, problem=_listing_problem(failed)))
+            return
+        written = found.host.writing.write_models(route.name, route.described(offered))
         if written.problem is not None:
             self._say(PersistRefused(session=session, route=route.name, problem=written.problem))
             return
@@ -1282,6 +1295,16 @@ def _unfinished(entries: Sequence[Entry]) -> tuple[int, ...]:
     """
     ended = {entry.turn for entry in entries if entry.kind == TURN_ENDED_TAG}
     return tuple(sorted({entry.turn for entry in entries if entry.turn} - ended))
+
+
+def _listing_problem(failed: ModelFailed) -> PersistProblem:
+    """What a listing that never arrived means, as the word this wire already has for it.
+
+    Two kinds, and the difference is what a person does next: an endpoint that answered something this
+    build cannot read has a gateway to check (``INVALID``), and one that refused the request or could not
+    be reached at all has a route to look at (``REFUSED``).
+    """
+    return PersistProblem.INVALID if failed.failure is Failure.PROTOCOL else PersistProblem.REFUSED
 
 
 def _resident(offered: Iterable[OfferedTool], attached: tuple[ToolSpec, ...]) -> frozenset[str]:

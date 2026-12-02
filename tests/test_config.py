@@ -22,6 +22,7 @@ from plyngent import config
 from plyngent.__main__ import main
 from plyngent.kernel.command import DEFAULT_COMMAND_DENYLIST
 from plyngent.kernel.lm import ToolCalls
+from plyngent.kernel.lm.caps import DEFAULT_MAX_OUTPUT, Caps
 from plyngent.kernel.lm.route import Posted, RouteWeb
 from plyngent.kernel.lm.thinking import Budget
 from plyngent.kernel.model import Request, User
@@ -111,8 +112,13 @@ def test_a_key_this_build_does_not_know_is_refused(tmp_path: Path) -> None:
         _ = config.load(path)
 
 
-def test_a_route_without_its_output_ceiling_is_refused(tmp_path: Path) -> None:
-    """``caps.max_output`` has no default anywhere: how much room an answer gets is somebody's decision."""
+def test_a_model_that_omits_its_output_ceiling_takes_the_program_default(tmp_path: Path) -> None:
+    """``max_output`` is a program-wide number: a model that states nothing gets the one nobody had to write.
+
+    A file that had to write a ceiling for every id would make a person copy one decision down a table, and
+    an id discovered from an endpoint states no number at all — so the cap has a default, and a table
+    written by ``--persist`` is a list of names.
+    """
     path = _written(
         tmp_path,
         # The route's own keys first and the model's table last: everything after a sub-table is its own.
@@ -120,8 +126,11 @@ def test_a_route_without_its_output_ceiling_is_refused(tmp_path: Path) -> None:
         '\n[route.models."m"]\npictures = true\n',
     )
 
-    with pytest.raises(config.ConfigError, match="max_output"):
-        _ = config.load(path)
+    route = config.load(path).routes.named("one")
+
+    assert route is not None
+    assert route.models[0].caps.max_output == DEFAULT_MAX_OUTPUT, "the kernel's own number, and not an absence"
+    assert route.models[0].caps.pictures is True, "and what the table did state is still what it gets"
 
 
 def test_a_route_that_never_states_its_window_is_a_route_without_a_denominator(tmp_path: Path) -> None:
@@ -225,12 +234,20 @@ def test_a_route_offers_its_models_as_a_table_of_their_own(tmp_path: Path) -> No
     ]
 
 
-def test_a_route_that_names_no_model_is_refused(tmp_path: Path) -> None:
-    """a route is the models it offers, so one that offers none is an endpoint nothing can ask."""
+def test_a_route_that_names_no_model_is_a_route_somebody_is_trying_out(tmp_path: Path) -> None:
+    """A model table is a description, so a route that describes nothing is still a route.
+
+    A new profile is a base, a dialect and a key — the ids an endpoint answers are usually not something a
+    person can type from memory, and a file that could not be started without them would make "try this
+    endpoint" impossible. What an id it does not describe is asked with is the ``[agent]`` defaults, which
+    is the row the write-back also uses: a table discovered from an endpoint is a list of names.
+    """
     path = _written(tmp_path, '[[route]]\nname = "one"\ndialect = "messages"\nbase = "http://x"\n')
 
-    with pytest.raises(config.ConfigError, match="names no model"):
-        _ = config.load(path)
+    route = config.load(path).routes.named("one")
+
+    assert route is not None and route.models == (), "nothing was described, and nothing had to be"
+    assert route.unlisted == Caps(), "and an id nobody described is asked with the program's own numbers"
 
 
 def test_a_model_asking_for_a_shape_its_dialect_lacks_is_refused_by_name(tmp_path: Path) -> None:
@@ -261,7 +278,7 @@ def test_a_write_back_leaves_the_file_as_the_kernel_reads_it(tmp_path: Path) -> 
     route = settings.routes.named("local")
     assert route is not None
 
-    written = config.Writer(settings.source, settings.text).write_models(route.name, route.models)
+    written = config.Writer(settings.source, settings.text, settings.defaults).write_models(route.name, route.models)
 
     assert written.problem is None and Path(written.path) == path
     text = path.read_text(encoding="utf-8")
@@ -283,7 +300,7 @@ def test_a_file_somebody_edited_is_not_overwritten(tmp_path: Path) -> None:
     assert route is not None
     _ = path.write_text(path.read_text(encoding="utf-8") + "\n# mine\n", encoding="utf-8")
 
-    written = config.Writer(settings.source, settings.text).write_models(route.name, route.models)
+    written = config.Writer(settings.source, settings.text, settings.defaults).write_models(route.name, route.models)
 
     assert written.problem is PersistProblem.STALE
     assert path.read_text(encoding="utf-8").endswith("# mine\n"), "and the other person's edit is still there"
@@ -297,7 +314,7 @@ def test_a_route_the_file_does_not_declare_has_no_table_to_write(tmp_path: Path)
     )
     settings = config.load(path)
 
-    written = config.Writer(settings.source, settings.text).write_models("elsewhere", ())
+    written = config.Writer(settings.source, settings.text, settings.defaults).write_models("elsewhere", ())
 
     assert written.problem is PersistProblem.NOT_IN_FILE
 
@@ -320,7 +337,7 @@ def test_a_write_that_would_not_read_back_is_not_made(tmp_path: Path, monkeypatc
     monkeypatch.setattr(config, "_decoded", refuse)
     before = path.read_text(encoding="utf-8")
 
-    written = config.Writer(settings.source, settings.text).write_models(route.name, route.models)
+    written = config.Writer(settings.source, settings.text, settings.defaults).write_models(route.name, route.models)
 
     assert written.problem is PersistProblem.INVALID
     assert path.read_text(encoding="utf-8") == before, "and nothing was replaced"

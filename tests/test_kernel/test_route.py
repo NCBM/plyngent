@@ -20,7 +20,7 @@ from plyngent.kernel.failure import Failure
 from plyngent.kernel.lm import Caps, Route, Routes
 from plyngent.kernel.lm.route import ModelEntry, Posted
 from plyngent.kernel.model import ModelFailed, Request, User
-from tests.loopback import Answer, answered
+from tests.loopback import Answer, answered, listed
 
 
 def _request(route: str = "") -> Request:
@@ -171,11 +171,14 @@ def test_which_route_answers_is_the_sessions_own_or_the_hosts_default() -> None:
 
 
 def test_a_conversation_asks_for_a_model_and_the_route_answers_with_its_caps() -> None:
-    """an id the route lists brings that model's numbers, and an id it does not is nothing to ask.
+    """An id the route lists brings that model's numbers; an id it does not brings the route's fallback.
 
-    ``None``: a conversation that never chose a model, or chose one the file no
-    longer lists, has no request to make — the route holds no caps of its own to fall back on.
+    The table is a description and not an admission list, so the only empty name that is nothing to ask
+    is the empty one: a conversation that never chose has no id for a request to carry, and choosing one
+    is the client's business. An id nobody described is a model nothing is known about, and the caps it
+    is asked with are the file's ``[agent]`` defaults rather than a refusal.
     """
+    fallback = Caps(max_output=512)
     route = Route(
         name="one",
         dialect="messages",
@@ -184,10 +187,68 @@ def test_a_conversation_asks_for_a_model_and_the_route_answers_with_its_caps() -
             ModelEntry(name="small", caps=Caps(max_output=64)),
             ModelEntry(name="big", caps=Caps(max_output=4096)),
         ),
+        unlisted=fallback,
     )
     table = Routes([route], default="one")
 
     big = table.asking("one", "big")
     assert big is not None and (big.model, big.caps.max_output) == ("big", 4096)
-    assert table.asking("one", "retired") is None, "an id the file does not list is nothing to ask"
-    assert table.asking("one", "") is None, "and so is never having chosen one"
+    undescribed = table.asking("one", "retired")
+    assert undescribed is not None and undescribed.caps is fallback, (
+        "an id the file does not describe is still asked, with the program's own numbers"
+    )
+    assert table.asking("one", "") is None, "and never having chosen one is still nothing to ask"
+
+
+async def test_a_route_asks_its_endpoint_which_ids_it_has(serve) -> None:
+    """A listing is one GET, and what comes back is ids in the order the endpoint gave them.
+
+    The ids are the endpoint's fact, which is why nothing about them is read from a file. What a route
+    sends is the same credential a request would carry, because the endpoint is the same endpoint.
+    """
+    site = serve()
+    base = site.says(listed("alpha", "beta"))
+    route = Route(name="local", dialect="chat-completions", base=base, secret="s3cr3t")
+
+    assert await route.listed() == ("alpha", "beta")
+    assert site.asked == ["/models"], "one path, whatever the dialect is"
+    assert site.headers[0]["authorization"] == "Bearer s3cr3t", "the listing carries the route's own credential"
+
+
+async def test_a_listing_this_build_cannot_read_is_a_failure_and_not_an_empty_table(serve) -> None:
+    """A body with no ``data`` is a gateway saying something else, and that is not "no models here".
+
+    The difference matters: an empty table would be written back as an empty table, and the file would
+    say the endpoint has nothing — a claim the endpoint never made.
+    """
+    site = serve()
+    base = site.says(Answer(body=b'{"models": ["alpha"]}'))
+
+    with pytest.raises(ModelFailed) as told:
+        _ = await Route(name="local", dialect="chat-completions", base=base).listed()
+
+    assert told.value.failure is Failure.PROTOCOL
+    assert "data" in told.value.says
+
+
+def test_a_written_table_keeps_what_the_file_chose_and_adds_what_the_endpoint_listed() -> None:
+    """Two facts from two places: which ids exist is the endpoint's, and their room is the file's.
+
+    An id the file already describes keeps the numbers somebody wrote for it; a new one is named with
+    nothing stated, which is the row :attr:`Route.unlisted` already describes. An id the endpoint no
+    longer lists goes away, because a write-back is "these are the ones it has".
+    """
+    fallback = Caps(max_output=512)
+    route = Route(
+        name="one",
+        dialect="messages",
+        base="http://x",
+        models=(ModelEntry(name="small", caps=Caps(max_output=64)), ModelEntry(name="gone", caps=Caps(max_output=8))),
+        unlisted=fallback,
+    )
+
+    described = route.described(("small", "fresh"))
+
+    assert [one.name for one in described] == ["small", "fresh"], "the endpoint's order, and only its ids"
+    assert described[0].caps.max_output == 64, "the number somebody wrote for an id that still exists"
+    assert described[1].caps is fallback, "and a new id is asked with the program's own numbers"

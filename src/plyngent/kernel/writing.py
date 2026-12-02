@@ -6,6 +6,11 @@ the host is assembled, implemented where files are read. A frontend that edited 
 would be a second place deciding what this program is, and a frontend that was told to write one on
 another machine could not do it at all.
 
+**What is written comes from the endpoint.** A file's model table is a *description* — the room these ids
+get — and the ids themselves are the endpoint's own fact, which is why ``--persist`` asks the route
+(:meth:`plyngent.kernel.lm.route.Route.listed`) and writes what came back. The writer still decides
+nothing about the network: it is handed the table and edits the document.
+
 **What is not here is the point.** There is no setter for a key, no path a caller may name and no
 document a caller may hold: "what can be written" is the same list as "which command writes it", and that
 list has one entry. A general ``set(key, value)`` would make ``[sandbox]`` writable — the line drawn
