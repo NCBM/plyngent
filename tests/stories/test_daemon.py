@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from plyngent.boot import NoKernelError, connect, endpoint_for, serve
+from plyngent.boot import Configured, NoKernelError, connect, endpoint_for, serve
 from plyngent.kernel import local
 from plyngent.kernel.local import temporary_endpoint
 from plyngent.wire.bind import Bind
@@ -72,7 +72,7 @@ async def daemon(tmp_path: Path):
             tmp_path / "workspace" if trees else None,
             endpoint=endpoint,
             model=asked,
-            journal=tmp_path / "journal.db",
+            program=Configured(journal=tmp_path / "journal.db"),
         )
         serving.append(daemon)
         return str(endpoint)

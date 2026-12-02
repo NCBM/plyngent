@@ -23,7 +23,7 @@ from typing import TYPE_CHECKING, Any, cast
 import pytest
 from msgspec.structs import replace
 
-from plyngent.boot import connect, serve
+from plyngent.boot import Configured, connect, serve
 from plyngent.kernel import local
 from plyngent.kernel.local import temporary_endpoint
 from plyngent.wire.bind import Bind
@@ -58,7 +58,11 @@ ANSWER = "a stand-in kernel said this"
 @pytest.fixture
 async def talking(tmp_path: Path):
     """A kernel serving one address, with nothing installed as a model: no turn is needed here."""
-    serving = await serve(tmp_path / "workspace", endpoint=temporary_endpoint(), journal=tmp_path / "journal.db")
+    serving = await serve(
+        tmp_path / "workspace",
+        endpoint=temporary_endpoint(),
+        program=Configured(journal=tmp_path / "journal.db"),
+    )
     try:
         yield serving
     finally:

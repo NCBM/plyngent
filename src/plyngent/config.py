@@ -42,7 +42,7 @@ from tomlkit.exceptions import ParseError
 from tomlkit.items import Table
 
 from plyngent import plugins
-from plyngent.boot import engines_for
+from plyngent.boot import Configured, engines_for
 from plyngent.boot import install as install_kernel
 from plyngent.boot import serve as serve_kernel
 from plyngent.kernel.command import DEFAULT_COMMAND_DENYLIST
@@ -1058,10 +1058,10 @@ async def install(
 ) -> Installed:
     """Bring a kernel up configured by *settings*, which is what a program does at its one entry point.
 
-    Every parameter is a value out of the file, so this is the whole of "the file became a kernel": the
-    routes and the one a session that never chose asks, the skills roots, the prompt plan with the sections
-    the file replaced, the journal, and the host's terminal budgets. Nothing here decides anything — it
-    translates, which is why it can be read as the list of what the file is allowed to say.
+    The file becomes one value, ``program`` — the routes, the skills roots, the prompt plan with the
+    sections the file replaced, the journal, and the numbers a host runs on — and this function is only
+    the crossing: everything that value says, it says as :class:`~plyngent.boot.Configured`, so the list
+    of what a file may say is that type's fields and nothing here decides anything.
 
     ``model`` is the same door :func:`~plyngent.boot.install` has, and it is how a story asks a scripted
     model while everything else is configured by a file: ``None`` is the routes' own model, which is what a
@@ -1078,8 +1078,8 @@ async def install(
         root,
         transport=transport,
         model=model,
+        program=_from_the_file(root=root, settings=settings),
         components=(*components, *_mcp_declarations(settings), *_plugin_declarations(settings)),
-        **_from_the_file(root=root, settings=settings),
     )
 
 
@@ -1099,8 +1099,8 @@ async def serve(
     return await serve_kernel(
         endpoint=endpoint,
         model=model,
+        program=_from_the_file(root=None, settings=settings),
         components=(*components, *_mcp_declarations(settings), *_plugin_declarations(settings)),
-        **_from_the_file(root=None, settings=settings),
     )
 
 
@@ -1147,11 +1147,12 @@ def _mcp_declarations(settings: Settings) -> tuple[Declaration, ...]:
     )
 
 
-def _from_the_file(*, root: Path | str | None, settings: Settings) -> dict[str, Any]:
-    """Everything a settings value says, as the keywords a kernel is brought up with.
+def _from_the_file(*, root: Path | str | None, settings: Settings) -> Configured:
+    """Everything a settings value says, as the one value a kernel is brought up with.
 
     It is one function so that the two ways a program starts — one frontend, or an address — cannot
-    disagree about what the file means; the list of names is the list of what the file may say.
+    disagree about what the file means, and it answers the very type the kernel takes, so the fields of
+    :class:`~plyngent.boot.Configured` are the list of what a file may say.
     ``root`` is the tree the program was pointed at, and ``None`` is the daemon that was pointed at none.
     """
     skills = settings.skills(root)
@@ -1161,23 +1162,21 @@ def _from_the_file(*, root: Path | str | None, settings: Settings) -> dict[str, 
         plan = replace(plan, persona=settings.persona)
     if settings.directives is not None:
         plan = replace(plan, directives=settings.directives)
-    return {
-        "routes": settings.routes.routes,
-        "engines": engines,
-        "skills": skills,
-        "prompt": plan,
-        "journal": settings.journal,
-        "checkpoint_rows": settings.checkpoint_rows,
-        "pty": settings.pty,
-        "turn": settings.turn,
-        "sandbox": settings.sandbox,
-        "trash": settings.trash,
+    return Configured(
+        routes=settings.routes.routes,
+        engines=engines,
+        skills=skills,
+        prompt=plan,
+        journal=settings.journal,
+        checkpoint_rows=settings.checkpoint_rows,
+        wait=settings.mcp.wait_seconds,
+        pty=settings.pty,
+        turn=settings.turn,
+        sandbox=settings.sandbox,
+        trash=settings.trash,
         # The one door back into the file this value was read from, and ``None`` for a program nobody
         # configured — which is what a write-back answers with when it is asked for one.
-        "writing": None if settings.source is None else Writer(settings.source, settings.text, settings.defaults),
-        "assume_public": settings.assume_public,
-        "keep_chars": settings.max_tool_result_chars,
-        # How long a round waits for a group that is still coming up, spent by the tool table
-        # the round: the number is the file's, and one round may not decide it for the next.
-        "wait": settings.mcp.wait_seconds,
-    }
+        writing=None if settings.source is None else Writer(settings.source, settings.text, settings.defaults),
+        assume_public=settings.assume_public,
+        keep_chars=settings.max_tool_result_chars,
+    )

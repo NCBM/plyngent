@@ -27,8 +27,8 @@ from plyngent.kernel.trail import BY_BUDGET, Deleted, Withheld
 async def _ledger(data: Path, root: Path, *, weigh: bool = True, room: int = 8000, gone: str | None = None) -> Path:
     """A ledger for *root* under *data*, holding a conversation, as a kernel would have left one.
 
-    *gone* is a conversation somebody took out of the list, which is one more row at the end of its chain
-.
+    *gone* is a conversation somebody took out of the list, which is one more row at the end of its
+    chain.
     """
     root.mkdir(parents=True, exist_ok=True)
     journal = workspace_dir(root, data=data) / "journal.db"
@@ -239,7 +239,7 @@ async def test_a_kernel_says_which_tree_a_ledger_is_about(tmp_path: Path) -> Non
     """
     tree = tmp_path / "tree"
     tree.mkdir()
-    installed = await boot.install(tree, journal=tmp_path / "journal.db", versions=False)
+    installed = await boot.install(tree, program=boot.Configured(journal=tmp_path / "journal.db"), versions=False)
     try:
         assert label_of(tmp_path) == str(tree.resolve())
     finally:
