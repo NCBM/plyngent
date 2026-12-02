@@ -36,7 +36,7 @@ if TYPE_CHECKING:
     from plyngent.kernel.pty.policy import PtyPolicy
     from plyngent.kernel.pty.registry import PtyRegistry
     from plyngent.kernel.reads import Reads
-    from plyngent.kernel.session import Session, TurnCtx
+    from plyngent.kernel.session import Plan, Session, TurnCtx
     from plyngent.kernel.skills import Skills
     from plyngent.kernel.toolresult import ToolResult
     from plyngent.kernel.workspace import Workspace
@@ -120,6 +120,17 @@ class Env:
         answers: a plan that records something at the next turn has to know which one it is in.
         """
         return self._ctx.turn_id
+
+    @property
+    def plan(self) -> Plan:
+        """Whether this conversation asks before it writes, and how long one of its questions waits.
+
+        Part of the address in the sense :attr:`route` is: it is what this conversation is doing, not a
+        resource a tool is granted. The gate reads it to decide how long its own question waits and how
+        its refusal reads; the executor puts the question for a writing call and reads the session
+        itself.
+        """
+        return self._ctx.session.plan
 
     @property
     def reads(self) -> Reads:

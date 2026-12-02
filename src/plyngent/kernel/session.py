@@ -36,8 +36,9 @@ from plyngent.kernel.notices import PLAN, Notices
 from plyngent.kernel.reads import Reads
 from plyngent.kernel.todos import Todos
 from plyngent.kernel.trail import Consent, Effect, StateChange
+from plyngent.kernel.turn import DEFAULT_PLAN_SECONDS
 from plyngent.wire.ask import Agreed, AskSite, Confirmation
-from plyngent.wire.event import GoalMode, TurnKind
+from plyngent.wire.event import GoalMode, PlanMode, TurnKind
 from plyngent.wire.scope import CancelReason, CancelScope
 
 if TYPE_CHECKING:
@@ -66,6 +67,11 @@ PROMPT_PLAN = "prompt-plan"
 #: A setting like the plan itself, and beside it for the same reason — it is something this conversation
 #: is doing.
 GOAL = "goal"
+
+#: The key plan mode is written under: whether a write in this conversation waits for a person's yes.
+#: Its own key, and not a mode of the goal switch: a goal keeps a conversation going after a turn, and
+#: this decides whether one call may happen at all — different readers at different times.
+PLAN_MODE = "plan"
 
 #: The key the goal's own floor is written under: the lowest group a plan may drive from, when this
 #: conversation wants a different answer from the one the program was started with. Beside the switch
@@ -96,6 +102,20 @@ NAME = "name"
 #: this conversation — it is written because a person said yes once, and it has to outlive the
 #: process for that to mean anything.
 GRANTS = "grants"
+
+
+@dataclass(frozen=True, slots=True)
+class Plan:
+    """What plan mode is right now: whether a write waits for a person, and how long that wait is.
+
+    One value because the two are read together at both places that put the question — the executor for
+    a call, the gate for a program — and neither may see the switch from one turn and the deadline from
+    another. ``seconds`` is the host's number, not this conversation's: how long a person is given is a
+    fact about the program, like the round's wall.
+    """
+
+    on: bool = False
+    seconds: float = DEFAULT_PLAN_SECONDS
 
 
 @dataclass(frozen=True, slots=True)
@@ -537,6 +557,31 @@ class Session(Component):
             return mode.value, mode
 
         return await self.change(GOAL, mutate)
+
+    @property
+    def plan_mode(self) -> PlanMode:
+        """Whether this conversation asks before it writes: the switch a person threw."""
+        return PlanMode.ON if self._state.get(PLAN_MODE) == PlanMode.ON.value else PlanMode.OFF
+
+    @property
+    def plan(self) -> Plan:
+        """Whether this conversation asks before it writes, and how long one of its questions waits.
+
+        Read where a call is about to happen and nowhere else: the two places that put a question — a
+        writing call and a program the scanner cannot prove is read-only — so what the mode changes is
+        one call, not a turn.
+        """
+        return Plan(on=self.plan_mode is PlanMode.ON, seconds=self.host.plan_seconds)
+
+    async def set_plan(self, mode: PlanMode) -> PlanMode:
+        """Turn plan mode on or off, and answer what it is now. A mode it already has writes nothing."""
+
+        def mutate(before: str | None) -> tuple[str | None, PlanMode]:
+            if before == mode.value:
+                return None, mode
+            return mode.value, mode
+
+        return await self.change(PLAN_MODE, mutate)
 
     @property
     def goal_depth(self) -> int:

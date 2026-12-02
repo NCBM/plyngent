@@ -71,6 +71,7 @@ from plyngent.wire.command import ListSessions as ListSessions
 from plyngent.wire.command import Offer as Offer
 from plyngent.wire.command import OfferedTool as OfferedTool
 from plyngent.wire.command import Open as Open
+from plyngent.wire.command import Plan as Plan
 from plyngent.wire.command import Prune as Prune
 from plyngent.wire.command import Resume as Resume
 from plyngent.wire.command import Retry as Retry
@@ -98,6 +99,8 @@ from plyngent.wire.event import KernelLeaving as KernelLeaving
 from plyngent.wire.event import ListedSession as ListedSession
 from plyngent.wire.event import Noticed as Noticed
 from plyngent.wire.event import OfferRefused as OfferRefused
+from plyngent.wire.event import PlanMode as PlanMode
+from plyngent.wire.event import PlanSet as PlanSet
 from plyngent.wire.event import Pruned as Pruned
 from plyngent.wire.event import PruneRefused as PruneRefused
 from plyngent.wire.event import Refusal as Refusal

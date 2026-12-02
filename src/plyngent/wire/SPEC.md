@@ -108,6 +108,7 @@ closing the one under its feet would leave it nothing to draw.
 | `set-model` | choose which of that route's models answers the conversation |
 | `persist-models` | write that route's models back into the file the kernel was started from |
 | `goal` | read or move the switch that lets the kernel continue a plan on its own |
+| `plan` | read or move the switch that makes every write wait for a person's yes |
 | `compact` | write one summary entry standing in for a stretch of the conversation |
 | `prune` | stop showing a set of entries to the model, reversibly |
 | `resume` | continue in the store a conversation was left in |
@@ -177,7 +178,7 @@ do not fan out — a question a turn asks goes back to the connection that start
   `tool-returned`.
 - **The bookkeeping a person asked for**: `sessions-listed`, `compacted`, `compact-refused`, `pruned`,
   `prune-refused`, `export-refused`, `document-stored`, `seeded`, `seed-refused`, `rolled-back`,
-  `rollback-refused`, `grant-revoked`, `goal-set`, `goal-refused`, `routed`, `route-refused`,
+  `rollback-refused`, `grant-revoked`, `goal-set`, `goal-refused`, `plan-set`, `routed`, `route-refused`,
   `model-set`, `persisted`, `persist-refused`, `changed`, `noticed`, `offer-refused`.
 - **The connection itself**: `kernel-leaving` (the stream ends after it), `workspace-refused` (a command
   named a tree this kernel does not serve, or one it will not open or close: `session`, `workspace` as the
