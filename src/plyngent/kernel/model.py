@@ -297,7 +297,7 @@ class Delta(Struct, frozen=True, kw_only=True):
     part: Part = Part.TEXT
 
 
-class NoModel(Exception): # noqa: N818 — a missing model is a state of the kernel
+class NoModel(Exception):  # noqa: N818 — a missing model is a state of the kernel
     """There is nothing to ask: a kernel brought up without a model refuses turns, and nothing waits."""
 
 

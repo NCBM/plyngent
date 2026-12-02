@@ -63,9 +63,8 @@ class PrefixCache(StrEnum):
 
     The distinction is not cosmetic: it decides *which field a request carries*, and an endpoint handed a
     mechanism it does not implement either ignores it (a miss nobody accounts for) or refuses the request.
-    Each one fails for a reason of its own. It lives on the route
-   : the same model behind a second gateway caches differently, and what a request carries is a
-    fact about the endpoint it is sent to.
+    Each one fails for a reason of its own. It lives on the route, because the same model behind a second
+    gateway caches differently, and what a request carries is a fact about the endpoint it is sent to.
     """
 
     #: Nothing is said: the gateway's own implicit behaviour, or none at all.

@@ -36,7 +36,7 @@ if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
 
 
-class PathRefused(Exception): # noqa: N818 — a refusal is the workspace's answer
+class PathRefused(Exception):  # noqa: N818 — a refusal is the workspace's answer
     """A path this workspace will not hand out. The subclasses say whether anything can lift it."""
 
 

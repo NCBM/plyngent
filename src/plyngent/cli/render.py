@@ -489,26 +489,26 @@ def workspace_label(root: str, /, *, home: str | None = None) -> str:
 class Stage:
     """Where this conversation is, and what it has cost so far — the stateful half of the screen.
 
-    :func:`render` is a function of one event, and that is what lets a screen be compared without a
-    terminal; but "where am I" and "what did this turn cost" are questions about a *stretch* of events,
-   , so they live here. One per client, like :class:`Fold`, and what it hands back
-    is still lines and roles: nothing here decides a width, a colour, or a cursor.
+     :func:`render` is a function of one event, and that is what lets a screen be compared without a
+     terminal; but "where am I" and "what did this turn cost" are questions about a *stretch* of events,
+    , so they live here. One per client, like :class:`Fold`, and what it hands back
+     is still lines and roles: nothing here decides a width, a colour, or a cursor.
 
-    Three things are added, each as a row of its own, and no row that already exists is rewritten. That
-    is deliberate: a frontend's idea of how a call *reads* must not change what a call *said*, because
-    those words are the kernel's, and the one place they are written is :func:`render`.
+     Three things are added, each as a row of its own, and no row that already exists is rewritten. That
+     is deliberate: a frontend's idea of how a call *reads* must not change what a call *said*, because
+     those words are the kernel's, and the one place they are written is :func:`render`.
 
-    * a **status line** where a turn starts and ends and where a route changes — the session, the
-      workspace, the route answering it, the way this run answers questions, and how full the context
-      was at the last ask;
-    * a **cost row** under a call's result: how long it took, from the kernel's own measurement
-      (:attr:`~plyngent.wire.event.ToolReturned.elapsed_ms`), because a number this client timed would
-      be how long the *terminal* waited;
-    * a **tally** where a turn ends: how many steps, how many calls, how many tokens.
+     * a **status line** where a turn starts and ends and where a route changes — the session, the
+       workspace, the route answering it, the way this run answers questions, and how full the context
+       was at the last ask;
+     * a **cost row** under a call's result: how long it took, from the kernel's own measurement
+       (:attr:`~plyngent.wire.event.ToolReturned.elapsed_ms`), because a number this client timed would
+       be how long the *terminal* waited;
+     * a **tally** where a turn ends: how many steps, how many calls, how many tokens.
 
-    ``decorated`` is whether this lane may draw: the same rows carry a box-drawing bar here and the word
-    that says the same thing on a stream that is not a terminal, which is the distinction
-    :class:`~plyngent.cli.screen.Screen` already makes for a block that grows in place.
+     ``decorated`` is whether this lane may draw: the same rows carry a box-drawing bar here and the word
+     that says the same thing on a stream that is not a terminal, which is the distinction
+     :class:`~plyngent.cli.screen.Screen` already makes for a block that grows in place.
     """
 
     _fold: Fold
@@ -729,7 +729,7 @@ def _turned(event: _Turned) -> tuple[_Row, ...]:
             assert_never(never)
 
 
-def held(answer: AnyReply, *, brief: bool = False) -> tuple[str, ...]: # noqa: PLR0911 — one kind of answer, on purpose
+def held(answer: AnyReply, *, brief: bool = False) -> tuple[str, ...]:  # noqa: PLR0911 — one kind of answer, on purpose
     """What one read's answer says, as the lines this client prints for it.
 
     A row per path with the permission on it, because that is what a person has to be able to check
@@ -951,7 +951,7 @@ def _space(verb: SpaceVerb, changed: str, members: tuple[TreeRow, ...]) -> str:
     return f"{act} {changed}; this space reaches: {listed}"
 
 
-def _setting(event: _Settled) -> tuple[_Row, ...]: # noqa: PLR0911, C901 — one line per kind of news, on purpose
+def _setting(event: _Settled) -> tuple[_Row, ...]:  # noqa: PLR0911, C901 — one line per kind of news, on purpose
     """What one of this session's settings is now: what it was compressed into, what it hides, what it
     kept, which route answers it, what was copied into it, and what the harness told the model.
 
@@ -1037,7 +1037,7 @@ def _difference(line: str) -> Role:
     return "assistant"
 
 
-def _declined(event: _Declined) -> tuple[_Row, ...]: # noqa: PLR0911, C901 — one word per refusal, on purpose
+def _declined(event: _Declined) -> tuple[_Row, ...]:  # noqa: PLR0911, C901 — one word per refusal, on purpose
     """What the kernel would not do, and why: the same sentence with a different word at the front.
 
     The kernel sent a value :class:`~plyngent.wire.event.Refusal`), so the words are

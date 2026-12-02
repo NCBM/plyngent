@@ -1037,6 +1037,8 @@ def _provider_refused(one: RouteFile) -> None:
     if one.dialect not in known.dialects:
         msg = f"route {one.name!r} speaks {one.dialect!r}, and {name!r} answers in {' or '.join(known.dialects)}"
         raise ConfigError(msg)
+
+
 def _base_refused(one: RouteFile) -> None:
     """Refuse a route with nowhere to post, before anything is asked of it.
 

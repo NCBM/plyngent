@@ -20,7 +20,7 @@ from __future__ import annotations
 DEFAULT_RUNNING = 4
 
 
-class TooManyTurns(Exception): # noqa: N818 — a refusal
+class TooManyTurns(Exception):  # noqa: N818 — a refusal
     """A turn was not started because this host is already running as many as it may.
 
     ``limit`` travels on the exception because the refusal says both numbers: the one that was asked for,

@@ -97,7 +97,7 @@ async def _arriving(env: Env, group: str) -> ToolResult:
         # finding out.
         env.session_state.arriving.add(group)
         return ToolResult.of(Failure.TIMEOUT, f"{group} did not come up in its time; ask again if you still need it")
-    except Exception as exc: # noqa: BLE001 — a provider that failed is a result
+    except Exception as exc:  # noqa: BLE001 — a provider that failed is a result
         return ToolResult.of(Failure.BUSY, f"{group} could not be brought up: {exc}. Ask again if you still need it")
     shown = await env.session_state.disclose([group])
     if not shown:
