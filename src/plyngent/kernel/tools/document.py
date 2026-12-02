@@ -705,6 +705,12 @@ class EditLinenoArgs(ToolArgs, kw_only=True):
     again before its numbers mean anything.
 
     To append, use ``start_line = end_line = one past the last line``, with the last line already read.
+
+    ``before`` and ``after`` say what sits at the range's edges: ``before`` is the line above it and
+    ``after`` the line below it, each given as the whole of that line, or its last fifty characters
+    above the range and its first fifty below. ``null`` is that there is no such line, ``""`` is that
+    it is an empty one, so the empty string in ``new_content`` is an instruction to delete while the
+    empty string here is a fact about the file.
     """
 
     path: str
