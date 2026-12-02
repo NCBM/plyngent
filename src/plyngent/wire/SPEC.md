@@ -74,6 +74,17 @@ every refusal. `session` names the conversation, `workspace` names the tree, and
 means the caller's default — the tree this connection declared, and (in a kernel serving one tree) that
 one.
 
+`id` is the connection's number, stamped by the link and left at `0` by a caller, exactly as a read's is.
+It is what pairs a command with the answer only its sender is told: the refusals, the new value of a
+setting, and a listing a command was written to produce all carry it back in `cause`, and `0` means
+nothing sent one. Two of the twenty-one are the exception, and it is worth knowing before wondering where
+the answer went: `submit` and `retry` answer with a `turn-started` the whole tree hears, so a client
+recognises its own by turn number, and only a `turn-refused` says which command it was.
+
+Commands of one connection are handled in the order that connection sent them, and an answer is not a
+receipt for the ones after it: a client that wants to know everything it said has been dealt with counts
+the answers it is still owed.
+
 A tree that is not open is opened by `open` and by nothing else. Every other command naming a tree this
 kernel does not serve is refused whole (`no-workspace`): a command that opened a tree
 behind the client's back would start writing a conversation somewhere nobody asked for.

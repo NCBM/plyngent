@@ -11,21 +11,28 @@ saying it here, because "the last one died" is only provable by a timestamp this
 
 from __future__ import annotations
 
+import asyncio
+import json
 import sys
+import threading
 from typing import TYPE_CHECKING
 
 import pytest
 from composat import Declaration
 
+from plyngent.config import load
 from plyngent.kernel.model import Note
 from plyngent.kernel.pty.broker import PtyBroker
 from plyngent.kernel.trail import Notice
 from plyngent_creative.model import Held, ScriptedModel, calling, text
+from tests.loopback import Answer
 from tests.stories.driver import Story
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
     from pathlib import Path
+
+    from tests.loopback import Site
 
     type Scripted = Callable[..., Awaitable[Story]]
 
@@ -34,6 +41,60 @@ async def _said(story: Story) -> tuple[Notice, ...]:
     """The rows this conversation's chain holds that a model is told something in."""
     rows = await story.host.trail.entries(story.session)
     return tuple(entry.payload for entry in rows if isinstance(entry.payload, Notice))
+
+
+async def _arrived(site: Site) -> None:
+    """Wait until the endpoint has been asked something — the request that is being held open."""
+    for _ in range(1000):
+        if site.asked:
+            return
+        await asyncio.sleep(0.005)
+    msg = "the endpoint was never asked, so nothing was in flight to hold"
+    raise AssertionError(msg)
+
+
+async def test_a_command_is_heard_while_a_write_back_waits_on_its_endpoint(
+    tmp_path: Path, transport: str, serve
+) -> None:
+    """The lane keeps reading while a command waits on another machine, so the next one is answered at once.
+
+    A write-back asks its endpoint which ids it has, and an endpoint may take as long as it likes. That wait
+    is a task of its own, so the command it belongs to is done as soon as the asking starts: the answer to
+    the next command arrives while the file is untouched, and an interruption is not queued behind a network
+    round trip it has nothing to do with.
+    """
+    gate = threading.Event()
+    site = serve()
+    base = site.says(Answer(body=json.dumps({"data": [{"id": "alpha"}]}).encode(), gate=gate))
+    path = tmp_path / "config.toml"
+    _ = path.write_text(
+        f'[[route]]\nname = "one"\ndialect = "chat-completions"\nbase = "{base}/v1"\n'
+        '\n[route.models."m"]\nmax_output = 8\n'
+        f'\n[journal]\npath = "{tmp_path / "journal.db"}"\n',
+        encoding="utf-8",
+    )
+    story = await Story.start(
+        tmp_path / "workspace",
+        transport=transport,
+        model=ScriptedModel([text("answered")]),
+        config=load(path),
+    )
+    try:
+        await story.type("/model list --persist")
+        await _arrived(site)
+        await story.press("ctrl-c")
+        await story.type("/goal")
+        await story.until("goal off")
+
+        assert "written back to" not in " ".join(story.screen()), (
+            "the command after the interruption was answered while the endpoint was still holding the write-back"
+        )
+
+        gate.set()
+        await story.until("written back to")
+    finally:
+        gate.set()
+        await story.close()
 
 
 async def test_a_conversation_is_told_the_scratch_it_loses_with_the_process(tmp_path: Path, transport: str) -> None:

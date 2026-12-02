@@ -12,6 +12,7 @@ that never gets an answer cannot be held open by the server that was supposed to
 from __future__ import annotations
 
 import json
+import threading
 import time
 from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler
@@ -20,11 +21,17 @@ from typing import override
 
 @dataclass
 class Answer:
-    """What a server says: a status and a body, and whether it says it at all."""
+    """What a server says: a status and a body, and whether it says it yet.
+
+    ``gate`` is how a test holds one answer open without a clock: the request is read, and the reply waits
+    until the test opens the gate. ``sleepy`` is the clock, and it is for the few cases where a duration is
+    what is being measured.
+    """
 
     status: int = 200
     body: bytes = b""
     sleepy: float = 0.0
+    gate: threading.Event | None = None
 
 
 @dataclass
@@ -69,6 +76,8 @@ def handler(site: Site) -> type[BaseHTTPRequestHandler]:
             answer = site.answers.pop(0) if site.answers else Answer(status=500, body=b"{}")
             if answer.sleepy:
                 time.sleep(answer.sleepy)
+            if answer.gate is not None:
+                answer.gate.wait()
             self.send_response(answer.status)
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(answer.body)))

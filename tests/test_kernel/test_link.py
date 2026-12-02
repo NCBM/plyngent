@@ -18,7 +18,8 @@ from plyngent.kernel.channel import InProcChannel
 from plyngent.kernel.ledger import Ledger
 from plyngent.kernel.link import Link
 from plyngent.wire.ask import Agreed, By, FreeText, Invocation, Returned, Written
-from plyngent.wire.event import TurnStarted
+from plyngent.wire.command import Cancel, Open
+from plyngent.wire.event import Deleted, TurnStarted
 from plyngent.wire.flow import Ack, Mark
 from plyngent.wire.manifest import KernelManifest
 
@@ -196,6 +197,48 @@ async def test_a_mark_names_the_tree_whose_count_it_carries() -> None:
                     _ = await asyncio.wait_for(anext(link.events()), 0.05)
         finally:
             link.close()
+
+
+async def test_a_command_is_handed_over_with_the_number_an_answer_will_carry() -> None:
+    """Every command this client sends gets a number of its own, and the one it arrives with is kept.
+
+    The number is the link's for the same reason a read's is: it is what pairs a command with the answer
+    only its sender is told (:class:`~plyngent.wire.event.Answer`), so a caller cannot choose one. The
+    return is not a receipt — ``0`` is the connection already being gone, and nothing else is a refusal.
+    """
+    link = _link()
+    try:
+        first = link.submit(Open(session="main"))
+        second = link.submit(Open(session="main"))
+        mine = link.submit(Open(session="main", id=41))
+
+        assert (first, second) == (1, 2), "two commands, two numbers, in the order they were sent"
+        assert mine == 41, "and a number that arrived on the value is the one it travels with"
+
+        handed = await asyncio.wait_for(anext(link.commands()), 1.0)
+        assert handed.id == 1, "what crossed the lane carries the number, which is what an answer names"
+
+        link.close()
+        assert link.submit(Open(session="main")) == 0, "a gone connection takes nothing, and says so with no number"
+    finally:
+        link.close()
+
+
+async def test_an_answer_is_told_apart_from_what_a_whole_tree_hears() -> None:
+    """The two halves of one connection: an answer arrives stamped with a command, a turn's news does not."""
+    link = _link()
+    try:
+        number = link.submit(Cancel(session="main"))
+        link.emit(Deleted(session="main", cause=number))
+        link.emit(TurnStarted(session="main", turn=1))
+
+        heard = [await asyncio.wait_for(anext(link.events()), 1.0) for _ in range(2)]
+
+        assert [type(one).__name__ for one in heard] == ["Deleted", "TurnStarted"]
+        assert heard[0].cause == number, "only the answer says which command it belongs to"
+        assert "cause" not in TurnStarted.__struct_fields__, "and a broadcast event has no field to carry one"
+    finally:
+        link.close()
 
 
 async def test_an_event_with_no_tree_gets_a_number_and_a_mark_for_no_tree_gets_the_count_back() -> None:

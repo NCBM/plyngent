@@ -59,11 +59,13 @@ class KernelLink(Protocol):
         """
         ...
 
-    def submit(self, command: AnyCommand) -> bool:
-        """Hand a command over; ``False`` when this connection is already gone.
+    def submit(self, command: AnyCommand) -> int:
+        """Hand a command over, and answer with the number it was given; ``0`` when the connection is gone.
 
-        Not a receipt: the return says whether the connection took it, never whether the kernel
-        agreed. What the kernel makes of it arrives as an event.
+        Not a receipt: the number says which answer to watch for, never whether the kernel agreed. What
+        the kernel makes of it arrives as an event, and the events that are about one command carry that
+        number (:class:`plyngent.wire.event.Answer`). A command that arrives with a number on it keeps it,
+        which is how a frontend that keeps its own count is not overruled by this one.
         """
         ...
 

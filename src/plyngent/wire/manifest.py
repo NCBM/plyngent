@@ -163,11 +163,15 @@ def _kinds(union: object) -> tuple[type[object], ...]:
 
 
 def _spec(cls: type[Command]) -> CommandSpec:
-    """One command as a client needs it: what to send, what it takes, and what it is for."""
+    """One command as a client needs it: what to send, what it takes, and what it is for.
+
+    The number is dropped from the schema, for the reason a read's is: it belongs to the connection, and a
+    table that told a frontend to choose one would be telling it how to answer somebody else's command.
+    """
     return CommandSpec(
         name=_tagged(cls),
         summary=_summary(cls),
-        args=json.dumps(msgspec.json.schema(cls), sort_keys=True, separators=(",", ":")),
+        args=json.dumps(_without_id(msgspec.json.schema(cls)), sort_keys=True, separators=(",", ":")),
     )
 
 
@@ -196,7 +200,7 @@ def _summary(cls: type[Command | Query]) -> str:
 
 
 def _without_id(schema: dict[str, Any]) -> dict[str, Any]:
-    """A read's arguments without the reply's number: that one is stamped by the link."""
+    """A value's arguments without the connection's number: that one is stamped by the link."""
     reference = schema.get("$ref")
     if not isinstance(reference, str):
         return schema

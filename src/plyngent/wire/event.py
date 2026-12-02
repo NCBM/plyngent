@@ -204,6 +204,26 @@ class Event(Struct, frozen=True, kw_only=True, tag_field="event"):
     workspace: str = ""
 
 
+class Answer(Event, frozen=True, kw_only=True):
+    """The one kind of event that is about one command, and the number that says which.
+
+    A command changes something and everything watching the tree is told what happened. A few of those
+    events are about the *asking* instead: a refusal, a setting's new value, a listing a command was
+    written to produce. Those are what a client that sent the command is waiting for, and only it can
+    tell which of its own commands the answer belongs to — so they carry ``cause``, the number the link
+    stamped on that command (:class:`plyngent.wire.command.Command.id`), and ``0`` on anything a command
+    did not ask for.
+
+    It is a base class and not a field on every event, because the isolation is the type: what a turn
+    says goes to the whole tree (``TurnStarted``, ``AssistantText``) and has no number to carry, so
+    "which connection is this for" cannot be guessed wrong. The one exception is written where it
+    happens: a `submit` that succeeds is announced by the broadcast `TurnStarted`, and a client pairs it
+    by turn number, because there is no answer of its own.
+    """
+
+    cause: int = 0
+
+
 class TurnStarted(Event, tag="turn-started", frozen=True, kw_only=True):
     """A turn began, and where it began.
 
@@ -290,7 +310,7 @@ class Noticed(Event, tag="noticed", frozen=True, kw_only=True):
     summary: str = ""
 
 
-class TurnRefused(Event, tag="turn-refused", frozen=True, kw_only=True):
+class TurnRefused(Answer, tag="turn-refused", frozen=True, kw_only=True):
     """A turn was not started.
 
     invent nothing. The kernel does not queue: retrying is the caller's business.
@@ -324,27 +344,27 @@ class ListedSession(Struct, frozen=True, kw_only=True):
     name: str = ""
 
 
-class SessionsListed(Event, tag="sessions-listed", frozen=True, kw_only=True):
+class SessionsListed(Answer, tag="sessions-listed", frozen=True, kw_only=True):
     """The conversations this journal holds, and the ones opened but not yet used — the answer to
     ``ListSessions``."""
 
     sessions: tuple[ListedSession, ...] = ()
 
 
-class Renamed(Event, tag="renamed", frozen=True, kw_only=True):
+class Renamed(Answer, tag="renamed", frozen=True, kw_only=True):
     """What a conversation is called now, after a ``Rename`` — the empty name included."""
 
     session: str = ""
     name: str = ""
 
 
-class Deleted(Event, tag="deleted", frozen=True, kw_only=True):
+class Deleted(Answer, tag="deleted", frozen=True, kw_only=True):
     """A conversation is out of the list, and everything it said is still in the file."""
 
     session: str = ""
 
 
-class SessionRefused(Event, tag="session-refused", frozen=True, kw_only=True):
+class SessionRefused(Answer, tag="session-refused", frozen=True, kw_only=True):
     """A command about one conversation was not done: this kernel does not serve that one.
 
     One event for ``Rename`` and ``Delete`` because the fact is one — there is nothing here to rename,
@@ -356,7 +376,7 @@ class SessionRefused(Event, tag="session-refused", frozen=True, kw_only=True):
     reason: Refusal = Refusal.NO_SESSION
 
 
-class WorkspaceRefused(Event, tag="workspace-refused", frozen=True, kw_only=True):
+class WorkspaceRefused(Answer, tag="workspace-refused", frozen=True, kw_only=True):
     """A command named a tree this kernel does not serve, and says which tree and why.
 
     Five answers, because they are five facts and a client acts differently on each: a
@@ -387,7 +407,7 @@ class WorkspaceClosed(Event, tag="workspace-closed", frozen=True, kw_only=True):
     sessions: tuple[str, ...] = ()
 
 
-class SpaceSet(Event, tag="space-set", frozen=True, kw_only=True):
+class SpaceSet(Answer, tag="space-set", frozen=True, kw_only=True):
     """What one tree's space reaches now, and which act made it so.
 
     The table itself, because the answer to ``list`` and the answer to ``add`` are the
@@ -403,7 +423,7 @@ class SpaceSet(Event, tag="space-set", frozen=True, kw_only=True):
     members: tuple[TreeRow, ...] = ()
 
 
-class Compacted(Event, tag="compacted", frozen=True, kw_only=True):
+class Compacted(Answer, tag="compacted", frozen=True, kw_only=True):
     """A summary was written, and where it sits.
 
     ``entry`` is the summary itself, and a frontend needs it: a summary is a place a conversation may
@@ -417,7 +437,7 @@ class Compacted(Event, tag="compacted", frozen=True, kw_only=True):
     chars: int = 0
 
 
-class CompactRefused(Event, tag="compact-refused", frozen=True, kw_only=True):
+class CompactRefused(Answer, tag="compact-refused", frozen=True, kw_only=True):
     """A compaction wrote nothing, and why.
 
     An event, for the reason every outcome here is one: a command has no reply,
@@ -431,7 +451,7 @@ class CompactRefused(Event, tag="compact-refused", frozen=True, kw_only=True):
     entry: str = ""
 
 
-class Pruned(Event, tag="pruned", frozen=True, kw_only=True):
+class Pruned(Answer, tag="pruned", frozen=True, kw_only=True):
     """A prune was written: these entries are no longer shown to the model, and where it sits.
 
     ``entry`` is the prune itself, and a frontend needs it for the reason a compaction's entry is needed:
@@ -450,7 +470,7 @@ class Pruned(Event, tag="pruned", frozen=True, kw_only=True):
     reason: str = ""
 
 
-class PruneRefused(Event, tag="prune-refused", frozen=True, kw_only=True):
+class PruneRefused(Answer, tag="prune-refused", frozen=True, kw_only=True):
     """A prune wrote nothing, and why — a target this session does not have, or nothing named at all."""
 
     session: str = ""
@@ -458,7 +478,7 @@ class PruneRefused(Event, tag="prune-refused", frozen=True, kw_only=True):
     entry: str = ""
 
 
-class ExportRefused(Event, tag="export-refused", frozen=True, kw_only=True):
+class ExportRefused(Answer, tag="export-refused", frozen=True, kw_only=True):
     """An export wrote nothing, and why: there is no such conversation to write, or nothing in it.
 
     An export that worked is said with :class:`DocumentStored`, because that is what happened — a
@@ -473,7 +493,7 @@ class ExportRefused(Event, tag="export-refused", frozen=True, kw_only=True):
     limit: int = 0
 
 
-class ResumeRefused(Event, tag="resume-refused", frozen=True, kw_only=True):
+class ResumeRefused(Answer, tag="resume-refused", frozen=True, kw_only=True):
     """A resume did nothing, and why.
 
     A refusal: the command is answered, so a person who typed it learns that the
@@ -488,7 +508,7 @@ class ResumeRefused(Event, tag="resume-refused", frozen=True, kw_only=True):
     """The journal the command named, when it named one: an empty name is the other half of the answer."""
 
 
-class Seeded(Event, tag="seeded", frozen=True, kw_only=True):
+class Seeded(Answer, tag="seeded", frozen=True, kw_only=True):
     """A new conversation was given another one's text, and how much of it.
 
     ``entry`` is where the copy ends, so a client that seeded a session and then said something knows
@@ -504,7 +524,7 @@ class Seeded(Event, tag="seeded", frozen=True, kw_only=True):
     count: int = 0
 
 
-class SeedRefused(Event, tag="seed-refused", frozen=True, kw_only=True):
+class SeedRefused(Answer, tag="seed-refused", frozen=True, kw_only=True):
     """A conversation was not seeded, and why — nothing to copy, or nowhere to put it.
 
     The copy is one act and it either happened whole or not at all: a session half-filled with another
@@ -519,7 +539,7 @@ class SeedRefused(Event, tag="seed-refused", frozen=True, kw_only=True):
     entry: str = ""
 
 
-class RolledBack(Event, tag="rolled-back", frozen=True, kw_only=True):
+class RolledBack(Answer, tag="rolled-back", frozen=True, kw_only=True):
     """A workspace went back a version, and what that cost.
 
     ``target`` is the version the content was taken *from*, ``revision`` the version the putting-back was
@@ -535,7 +555,7 @@ class RolledBack(Event, tag="rolled-back", frozen=True, kw_only=True):
     restored: tuple[str, ...] = ()
 
 
-class RollbackRefused(Event, tag="rollback-refused", frozen=True, kw_only=True):
+class RollbackRefused(Answer, tag="rollback-refused", frozen=True, kw_only=True):
     """A rollback did nothing, and why — there is no version, or the disk moved on since.
 
     The second reason is the one worth having: putting a version back over bytes somebody else wrote
@@ -551,7 +571,7 @@ class RollbackRefused(Event, tag="rollback-refused", frozen=True, kw_only=True):
     detail: str = ""
 
 
-class GrantRevoked(Event, tag="grant-revoked", frozen=True, kw_only=True):
+class GrantRevoked(Answer, tag="grant-revoked", frozen=True, kw_only=True):
     """One path this conversation was allowed is allowed no longer — or was never allowed at all.
 
     ``revoked`` says which of the two happened, because they are different facts about the world and one
@@ -585,7 +605,7 @@ class PersistProblem(StrEnum):
     """The machine refused: no permission, no space, or a rename that did not happen."""
 
 
-class Persisted(Event, tag="persisted", frozen=True, kw_only=True):
+class Persisted(Answer, tag="persisted", frozen=True, kw_only=True):
     """A route's models were written back into the file this program was started from.
 
     ``path`` is the file, said whole, because a person asking for a write-back is asking about a file on
@@ -598,7 +618,7 @@ class Persisted(Event, tag="persisted", frozen=True, kw_only=True):
     path: str = ""
 
 
-class PersistRefused(Event, tag="persist-refused", frozen=True, kw_only=True):
+class PersistRefused(Answer, tag="persist-refused", frozen=True, kw_only=True):
     """A write-back that did not happen, and which of the closed set of reasons it was.
 
     The sentence is the client's: ``problem`` is a value, and the words for each one are written where
@@ -610,7 +630,7 @@ class PersistRefused(Event, tag="persist-refused", frozen=True, kw_only=True):
     problem: PersistProblem = PersistProblem.NO_FILE
 
 
-class GoalSet(Event, tag="goal-set", frozen=True, kw_only=True):
+class GoalSet(Answer, tag="goal-set", frozen=True, kw_only=True):
     """Whether an unfinished plan keeps this conversation going, and what it is now.
 
     One line for a person and one setting for the session: ``on`` means the kernel starts the next turn
@@ -636,14 +656,14 @@ class GoalSet(Event, tag="goal-set", frozen=True, kw_only=True):
     """Which group the plan's TOP one is, or ``-1`` when the stack holds nothing."""
 
 
-class GoalRefused(Event, tag="goal-refused", frozen=True, kw_only=True):
+class GoalRefused(Answer, tag="goal-refused", frozen=True, kw_only=True):
     """The switch was not moved: this kernel does not serve that conversation."""
 
     session: str = ""
     reason: Refusal = Refusal.NO_SESSION
 
 
-class PlanSet(Event, tag="plan-set", frozen=True, kw_only=True):
+class PlanSet(Answer, tag="plan-set", frozen=True, kw_only=True):
     """Whether this conversation asks before it writes, and what it is now.
 
     One line for a person and one setting for the session: ``on`` means every call that changes something
@@ -659,7 +679,7 @@ class PlanSet(Event, tag="plan-set", frozen=True, kw_only=True):
     mode: PlanMode = PlanMode.OFF
 
 
-class Routed(Event, tag="routed", frozen=True, kw_only=True):
+class Routed(Answer, tag="routed", frozen=True, kw_only=True):
     """This session now asks *route*, and which epoch that is.
 
     ``route`` is the name the host resolved, which may have been
@@ -683,7 +703,7 @@ class Routed(Event, tag="routed", frozen=True, kw_only=True):
     opening: bool = False
 
 
-class ModelSet(Event, tag="model-set", frozen=True, kw_only=True):
+class ModelSet(Answer, tag="model-set", frozen=True, kw_only=True):
     """This session now asks for *model*, and which epoch that is.
 
     Said twice for the same two reasons the route is: an opening answers "where is this conversation",
@@ -704,7 +724,7 @@ class ModelSet(Event, tag="model-set", frozen=True, kw_only=True):
     """How many tokens this model can hold at once, or zero when nobody stated one."""
 
 
-class RouteRefused(Event, tag="route-refused", frozen=True, kw_only=True):
+class RouteRefused(Answer, tag="route-refused", frozen=True, kw_only=True):
     """A session's route was not changed, and why. Said on the same lane every outcome is said on.
 
     ``route`` is the name the command carried when the name is what was wrong with it — route names are
@@ -716,7 +736,7 @@ class RouteRefused(Event, tag="route-refused", frozen=True, kw_only=True):
     route: str = ""
 
 
-class DocumentStored(Event, tag="document-stored", frozen=True, kw_only=True):
+class DocumentStored(Answer, tag="document-stored", frozen=True, kw_only=True):
     """A body was kept outside the conversation; ``document`` is the handle that reaches it back.
 
     It is said out loud because somebody may want to look: the model gets the handle in its result, and
@@ -856,7 +876,7 @@ class ToolReturned(Event, tag="tool-returned", frozen=True, kw_only=True):
     elapsed_ms: int = 0
 
 
-class OfferRefused(Event, tag="offer-refused", frozen=True, kw_only=True):
+class OfferRefused(Answer, tag="offer-refused", frozen=True, kw_only=True):
     """One tool a client offered was not taken, and why.
 
     ``name`` is the tool, and it is empty when the refusal is about the whole offer — a connection that

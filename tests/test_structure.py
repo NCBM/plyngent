@@ -83,7 +83,7 @@ from plyngent.kernel.trail import (
 )
 from plyngent.kernel.workspace import Denied, OutsideWorkspace
 from plyngent.wire.ask import SEVERITIES, Severity
-from plyngent.wire.event import Batch, Event, TurnStarted
+from plyngent.wire.event import Answer, Batch, Event, TurnStarted
 from tests.stories import driver
 
 if TYPE_CHECKING:
@@ -400,6 +400,9 @@ def _sample(cls: type[Event]) -> Event:
 
 def test_every_command_says_what_it_is_for() -> None:
     assert all(spec.summary for spec in wire.command_specs()), "a command with no summary is one /help cannot offer"
+    assert all('"id"' not in spec.args for spec in wire.command_specs()), (
+        "the command's number is the link's, so a table tells a frontend nothing about it"
+    )
 
 
 def test_every_read_is_a_row_a_frontend_can_offer() -> None:
@@ -422,6 +425,22 @@ def test_every_read_is_a_row_a_frontend_can_offer() -> None:
     }, "the eight reads, one of which is not about a tree"
     assert all(spec.summary for spec in specs), "a read with no summary is one a frontend cannot offer"
     assert all('"id"' not in spec.args for spec in specs), "the reply's number is the link's, not a client's"
+
+
+def test_only_an_answer_carries_the_number_of_a_command() -> None:
+    """What a command's number comes back on is a closed set, and the type is what says so.
+
+    An answer is about one command and only its sender is told; everything else a turn says goes to the
+    whole tree and has no number to carry. A field on every event would make "which connection is this
+    for" a thing a writer had to remember, so the two are different classes and this asserts the split is
+    whole: no broadcast event has a cause, and no answer lacks one.
+    """
+    events = get_args(wire.AnyEvent.__value__)
+    with_a_cause = {cls.__name__ for cls in events if "cause" in cls.__struct_fields__}
+    answers = {cls.__name__ for cls in events if issubclass(cls, Answer)}
+
+    assert with_a_cause == answers, "an event either is an answer or has nothing to pair with"
+    assert "TurnStarted" not in with_a_cause, "a turn start is the tree's, and a `submit` pairs it by turn"
 
 
 SPEC = pathlib.Path(wire.__file__).parent / "SPEC.md"

@@ -196,9 +196,10 @@ _ASKS: dict[type[AnyQuery], Callable[[str], AnyQuery]] = {
 PAIR_LENGTH = 2
 """How many entries an option that stands for a tuple takes, when the schema fixes its length."""
 
-_BASE = frozenset({"cmd", "session", "workspace"})
-"""The fields every command has and no command spells as an option: the tag it is sent under, and the two
-addresses the connection already carries (``session`` is an option too, added once at the end).
+_BASE = frozenset({"cmd", "id", "session", "workspace"})
+"""The fields every command has and no command spells as an option: the tag it is sent under, the number
+the link stamps on it, and the two addresses the connection already carries (``session`` is an option
+too, added once at the end).
 """
 
 _BY_TYPE: dict[str, type] = {"string": str, "integer": int}

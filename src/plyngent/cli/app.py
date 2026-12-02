@@ -42,7 +42,6 @@ import contextlib
 import math
 import signal
 import time
-from collections import deque
 from enum import StrEnum
 from typing import TYPE_CHECKING
 
@@ -67,12 +66,22 @@ from plyngent.wire.command import (
     ListSessions,
     Offer,
     Open,
+    PersistModels,
     Retry,
     SetModel,
     SetRoute,
     Submit,
 )
-from plyngent.wire.event import Compacted, ModelSet, Pruned, Routed, SessionsListed, TurnFinished, TurnKind
+from plyngent.wire.event import (
+    Answer,
+    Compacted,
+    ModelSet,
+    Pruned,
+    Routed,
+    SessionsListed,
+    TurnFinished,
+    TurnKind,
+)
 from plyngent.wire.flow import Ack
 from plyngent.wire.flow import Mark as TreeMark
 from plyngent.wire.query import (
@@ -136,8 +145,9 @@ class _Asked(StrEnum):
     A client asks for the whole list of conversations in three states of mind: when it attaches, to
     learn where its own conversation ends; when a person types the word for it; and on the way out, to
     know that everything it was told has been handled. Only the middle one is something a person asked
-    to see — the other two are read and dropped — so the answers are paired with the asking in the
-    order the kernel answers them, which is the order they were asked in.
+    to see — the other two are read and dropped — so each answer is put on the command that asked for it,
+    by number, and never by the order answers arrive in: commands are handled in tasks of their own, so
+    an order is not a thing a client may read.
     """
 
     SEED = "seed"
@@ -167,7 +177,7 @@ class App:
     _spoken: float | None
     _leaving: asyncio.Event
     _cursor: str | None
-    _listings: deque[_Asked]
+    _owed: dict[int, _Asked | None]
     _goodbye: asyncio.Event
     _stirred: asyncio.Event
     _stage: Stage
@@ -241,11 +251,11 @@ class App:
         # frontend is looking at is the frontend's own state, so the kernel neither keeps it nor guesses
         # it: a message says which entry it continues, and ``None`` is a new root.
         self._cursor = None
-        # The listings this client has asked for, in the order it asked: an
-        # answer to one of these is state, so the client has to know which of the three it is
-        # reading (:class:`_Asked`). The last one is the goodbye, whose answer is what lets the loop
-        # leave knowing it has read everything it asked for.
-        self._listings = deque()
+        # The answers this client is still waiting for, by the number the link stamped on the command that
+        # asked: a listing is one of these (:class:`_Asked`), and so is a write-back, whose answer comes
+        # when some endpoint has answered. The goodbye listing is what lets the loop leave knowing it has
+        # read everything it asked for.
+        self._owed = {}
         self._goodbye = asyncio.Event()
         # Set by whatever the kernel says, and read as "something arrived", with no count in it: a
         # client waiting out a turn only needs to know it should ask again, and the watermark it compares
@@ -301,17 +311,16 @@ class App:
         """Open the session, say what this client can run, and loop until somebody says goodbye."""
         if not self._resuming():
             return GONE
-        if not self.client.submit(Open(session=self.session)):
+        if self._send(Open(session=self.session)) is None:
             return GONE
-        self._listings.append(_Asked.SEED)
-        if not self.client.submit(ListSessions()):
+        if self._send(ListSessions(), asked=_Asked.SEED) is None:
             return GONE
         background = [
             asyncio.create_task(self._events()),
             asyncio.create_task(self._questions()),
             asyncio.create_task(self._invocations()),
         ]
-        if not self.client.submit(Offer(tools=self.tools.offer)):
+        if self._send(Offer(tools=self.tools.offer)) is None:
             return GONE
         # The terminal is the first task and the last thing let go: it owns the cursor, so a row written
         # before it is running would be written beside the region rather than through it. ``strays`` takes
@@ -341,7 +350,7 @@ class App:
             _ = await asyncio.gather(*background, return_exceptions=True)
             self._terminal.close()
             _ = await asyncio.gather(drawing, return_exceptions=True)
-            _ = self.client.submit(Cancel(session=self.session, scope=None, reason=CancelReason.CLIENT_GONE))
+            _ = self._send(Cancel(session=self.session, scope=None, reason=CancelReason.CLIENT_GONE))
             self.client.close()
             self._remember()
         return code or (FAILED if self._failed else LEFT)
@@ -441,25 +450,26 @@ class App:
         self._leaving.set()
 
     def _swallowed(self, event: AnyEvent) -> bool:
-        """Take one listing this client asked for off its own list, and answer whether nobody asked for it.
+        """Take one answer this client was waiting for off its own list, and answer whether nobody asked for it.
 
         Two of the three listings are the client's own business: the one it asks on attaching, whose
         answer is where its conversation ends, and the one it asks on the way out, whose answer is "what
         you said has been handled" (:meth:`_drained`). The third — the word a person typed — is drawn
         like any other answer, which is why this answers ``False`` for it and leaves the reading to another
-        silently.
-
-        Answering *in order* is what makes the three tellable apart: the kernel answers commands one at
-        a time, so the listings come back in the order they were asked for.
+        silently. A write-back's answer is the third case: it is drawn, and its number is what told this
+        client that nothing is owed any more.
         """
-        if not isinstance(event, SessionsListed) or not self._listings:
+        if not isinstance(event, Answer) or not event.cause or event.cause not in self._owed:
             return False
-        match self._listings.popleft():
+        asked = self._owed.pop(event.cause)
+        if not isinstance(event, SessionsListed):
+            return False
+        match asked:
             case _Asked.SEED:
                 self._cursor = _ends_at(event, self.session)
             case _Asked.GOODBYE:
                 self._goodbye.set()
-            case _Asked.LINE:
+            case _Asked.LINE | None:
                 return False
         return True
 
@@ -609,7 +619,7 @@ class App:
         a pipe, a script or another process hands over both arrive here, so what a person pressed and
         what a person signalled cannot drift into meaning two things.
         """
-        _ = self.client.submit(Cancel(session=self.session, scope=None, reason=CancelReason.USER))
+        _ = self._send(Cancel(session=self.session, scope=None, reason=CancelReason.USER))
 
     async def _lines(self) -> int:
         """Read, decide, send — until the human is done or the connection is."""
@@ -639,10 +649,29 @@ class App:
         waits through), so this is not a second driver: a script and a person arrive at the same place,
         and the code they leave with is the same judgement about the same run.
         """
-        if not self.client.submit(self._message(self.session, said)):
+        if self._send(self._message(self.session, said)) is None:
             return GONE
         await self._drained()
         return LEFT
+
+    def _send(self, command: AnyCommand, *, asked: _Asked | None = None) -> int | None:
+        """Hand one command over, and remember which answer this client is still waiting for.
+
+        Two answers arrive after the command that asked for them has been dealt with: a listing the client
+        reads itself, and a write-back whose answer comes when some endpoint has answered. Both are kept by
+        the command's number, which is the only thing that pairs them; everything else answers
+        before its own command is done, so the lane's order is still a fact about it.
+
+        ``None`` is the connection already being gone, which every caller treats as the departure it is.
+        """
+        number = self.client.submit(command)
+        if not number:
+            return None
+        if isinstance(command, ListSessions):
+            self._owed[number] = _Asked.LINE if asked is None else asked
+        elif isinstance(command, PersistModels):
+            self._owed[number] = None
+        return number
 
     async def _drained(self) -> None:
         """Read what is still on its way, because the end of the input is not a hang-up.
@@ -651,12 +680,15 @@ class App:
         listening" are not the same thing: a pipe written in one go — ``printf '/sessions\\n' | plyngent``
         — would otherwise end the program one event before the answer that line asked for was drawn.
 
-        The wait is one more listing, asked after everything else, and the reason it is enough is the
-        shape of the kernel's command lane: it handles one command at a time, in the order they arrived,
-        and it is what emits. So the answer to this listing arriving proves every command before it has
-        been handled, and reading it in order proves their answers have been read. It is asked and
-        dropped, and nothing is drawn — which conversations this kernel serves is this client's own business
-        on the way out.
+        The wait is one more listing, asked after everything else. What makes it enough is the shape of
+        one tree's command lane: a command is handled in a task of its own, but the lane takes the tree's
+        turn before it starts one, so this listing is handled after every command before it has finished
+        changing anything. Its answer arrives after their answers, and reading it in order proves their
+        events have been read. It is asked and dropped, and nothing is drawn — which conversations this
+        kernel serves is this client's own business on the way out.
+
+        An answer that comes later than its own command is the one thing the listing cannot prove, so what
+        is still owed is waited for by number (:meth:`_unowed`).
 
         A connection that is already gone answers nothing, and that is not a reason to wait: the event
         lane ending is the other way out, and whichever comes first ends the goodbye.
@@ -667,9 +699,7 @@ class App:
         written. The fact that says otherwise is the kernel's own — which turns it is running
         (:meth:`_quiet`) — and waiting for it is the last thing a program reading a pipe does.
         """
-        self._listings.append(_Asked.GOODBYE)
-        if not self.client.submit(ListSessions()):
-            _ = self._listings.pop()
+        if self._send(ListSessions(), asked=_Asked.GOODBYE) is None:
             return
         left = asyncio.create_task(self._leaving.wait())
         answered = asyncio.create_task(self._goodbye.wait())
@@ -677,7 +707,19 @@ class App:
         for task in pending:
             _ = task.cancel()
             _ = await asyncio.gather(task, return_exceptions=True)
+        await self._unowed()
         await self._quiet()
+
+    async def _unowed(self) -> None:
+        """Wait until every command this client kept a number for has been answered.
+
+        Asked after the goodbye listing, so this is about the answers that come later: a write-back is
+        handed to a task, and what it answers is the number it inherited from the command that asked.
+        """
+        while self._owed:
+            heard = self._seen
+            if not await self._stirred_after(heard):
+                return
 
     async def _quiet(self) -> None:
         """Wait until this conversation has nothing in flight, asking again after each thing it says.
@@ -730,15 +772,11 @@ class App:
                 await self._terminal.tell(notice(said))
                 return None
             case Runs(command=command):
-                if isinstance(command, ListSessions):
-                    # The one command whose answer is a listing, and a listing is read by the client,
-                    # so which answer this will be has to be known before it arrives (:class:`_Asked`).
-                    self._listings.append(_Asked.LINE)
-                return None if self.client.submit(self._continuing(command)) else GONE
+                return None if self._send(self._continuing(command)) is not None else GONE
             case Composes(session=session):
                 composed = await self.editor.compose()
                 if isinstance(composed, Typed):
-                    return None if self.client.submit(self._message(session, composed.text)) else GONE
+                    return None if self._send(self._message(session, composed.text)) is not None else GONE
                 return None
             case _ as other:
                 return await self._otherwise(other)
@@ -843,7 +881,7 @@ class App:
 
     def _routed(self, route: str) -> None:
         """Say which endpoint this conversation asks, and let the kernel answer what it stands at."""
-        _ = self.client.submit(SetRoute(session=self.session, route=route))
+        _ = self._send(SetRoute(session=self.session, route=route))
 
     async def _choosing_model(self, event: ModelSet) -> int | None:
         """Choose a model for the conversation that just attached without one.
@@ -935,7 +973,7 @@ class App:
 
     def _picked(self, route: str, model: str) -> None:
         """Say which id this conversation asks for, and remember the pair for the next run."""
-        if not self.client.submit(SetModel(session=self.session, model=model)):
+        if self._send(SetModel(session=self.session, model=model)) is None:
             return
         if self.profile is not None:
             write_profile(self.profile, Profile(route=route, model=model))

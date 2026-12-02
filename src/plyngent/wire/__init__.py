@@ -29,9 +29,11 @@ event lane is allowed to coalesce what it carries and a read whose answer was fo
 frontend waiting for an answer that will never come.
 
 Deliberately absent: a ``Fork`` command. Branching is "the next ``begin_after`` points somewhere
-else", which is a client's view state, so the kernel has nothing to execute. Also absent: any query
-*command* — a read is a method on the link (:mod:`plyngent.wire.link`) and travels as a ``Query``, which
-is why no command needs a reply id.
+else", which is a client's view state, so the kernel has nothing to execute. Also absent: a query
+*command* — a read is a method on the link (:mod:`plyngent.wire.link`) and travels as a ``Query``, which is
+why no command answers a question. A command still carries a number, and it is not a reply: the events that
+are about one command carry that number back (:class:`plyngent.wire.event.Answer`), which is how a client
+that sent several at once tells which of its own questions an answer belongs to.
 """
 
 from __future__ import annotations

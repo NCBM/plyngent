@@ -2,8 +2,14 @@
 
 A command is an *intent*, never a query: everything a client wants to **read** is a method on the link
 (``query`` / ``trajectory`` / ``artifact``), which travels on its own lane with its own number
-(:mod:`plyngent.wire.query`). So no command here answers a question, and no command needs a reply id —
-which is why there is no table of outstanding commands anywhere in this package.
+(:mod:`plyngent.wire.query`). So no command here answers a question, and no command carries a payload a
+client is waiting for — which is why there is no table of outstanding commands anywhere in this package.
+
+**A command has a number anyway, and it is the link's.** What comes back from one is an event, and one
+kind of event is about one command: the refusal, the confirmation, the table a setting now holds. The
+number is what says which, and it is stamped here where a read's is (:class:`Command.id`), so the two
+directions agree about one rule — a client that could choose a number could answer somebody else's
+command.
 
 Every command names a ``session`` except the ones about the set of sessions, ``Offer`` — a command
 about the connection itself — and ``CloseWorkspace``, which names a tree and takes the conversations in
@@ -28,15 +34,20 @@ from plyngent.wire.scope import CancelReason
 
 
 class Command(Struct, frozen=True, kw_only=True, tag_field="cmd"):
-    """What a client sends, and the two fields nearly all of them share.
+    """What a client sends, and the three fields nearly all of them share.
 
     ``workspace`` names the tree the command is about, empty meaning the one this connection declared as
     its own. A kernel serves more than one tree, so a command that names a session has to say *which*
     tree's session that is — the ids are per tree, and so are the locks, the journal and the version
     store behind them. One field on the base class, because opening is the
     only thing that makes a tree exist, and every other command reads the same word the same way.
+
+    ``id`` is the connection's own number, stamped by the link and never by a caller, exactly as a read's
+    is: it is what pairs a command with the answer only its sender is told (``Answer.cause``). ``0`` is a
+    command nothing answered, which is what a client that thought it had one sends.
     """
 
+    id: int = 0
     session: str = ""
     workspace: str = ""
 

@@ -28,11 +28,13 @@ and what a process may hold at once ().
 from __future__ import annotations
 
 import asyncio
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, NamedTuple, Protocol
 
 from composat import Declaration
 
+from plyngent.kernel.answers import answering, stamped
 from plyngent.kernel.providing import Tools, ToolSet
 from plyngent.kernel.serving import Serving
 from plyngent.wire.command import CloseWorkspace, Open
@@ -94,6 +96,9 @@ class Connection:
     _specs: tuple[ToolSpec, ...]
     _bound: str
     _servings: dict[str, Serving]
+    serial: asyncio.Lock
+    _pending: dict[int, asyncio.Task[None]]
+    _reads: set[asyncio.Task[None]]
     _stopped: bool
 
     def __init__(
@@ -110,6 +115,13 @@ class Connection:
         self._specs = specs
         self._bound = ""
         self._servings = {}
+        # Every command and every read this connection is doing, by number and as a set: a task of its own
+        # apiece, because what one of them waits for may be another machine and the lanes must not.
+        self._pending = {}
+        self._reads = set()
+        # The connection's turn: one command at a time, in the order they arrived, and a write-back
+        # takes it again for the stretch that writes. Never held across a wait on another machine.
+        self.serial = asyncio.Lock()
         self._stopped = False
 
     # -- the loop ------------------------------------------------------------------
@@ -132,6 +144,11 @@ class Connection:
         Reads are on their own task, because they are on their own lane and because a read must not wait
         behind a turn: a client asking what it may reach is answered while a model is still thinking, and
         neither question is the other's business.
+
+        A command and a read are each a task of their own, and for the same reason the turn is: what one
+        of them waits for may be another machine, and a `cancel` that arrived behind a network round trip
+        would be a message nobody was in time to hear. What that costs is a receipt the client has to keep
+        itself — an answer says which command it belongs to (:mod:`plyngent.kernel.answers`).
         """
         declared = await self.link.declared()
         if declared is None or declared.protocol_version != PROTOCOL_VERSION:
@@ -142,12 +159,28 @@ class Connection:
         reading = asyncio.create_task(self._reading())
         try:
             async for command in self.link.commands():
-                await self._handle(command)
+                await self._dispatch(command)
         finally:
             for task in (rebinding, reading):
                 _ = task.cancel()
             _ = await asyncio.gather(rebinding, reading, return_exceptions=True)
+            await self._finishing()
             await self._leaving()
+
+    async def _finishing(self) -> None:
+        """Take back every task this connection started: nothing of theirs is owed to a client that left.
+
+        The work is stopped rather than awaited, for the reason :meth:`plyngent.kernel.link.Link.close`
+        stops a question: an answer to it has nowhere to go, and a write-back that was waiting on an
+        endpoint would hold this process open for as long as that endpoint liked.
+        """
+        reading = tuple(self._reads)
+        pending = tuple(self._pending.values())
+        for task in (*pending, *reading):
+            _ = task.cancel()
+        _ = await asyncio.gather(*pending, *reading, return_exceptions=True)
+        self._pending.clear()
+        self._reads.clear()
 
     async def _rebinding(self) -> None:
         """Take a client's later declarations: the same client, saying which tree it means now.
@@ -194,7 +227,41 @@ class Connection:
 
     # -- which tree ----------------------------------------------------------------
 
-    async def _handle(self, command: AnyCommand) -> None:
+    async def _dispatch(self, command: AnyCommand) -> None:
+        """Start one command in a task, having taken this connection's turn.
+
+        The lock is taken **here**, in the lane, so that commands are handled in the order they arrived
+        whatever each of them waits for inside: a client's `offer` before its first `submit` is a promise
+        about what that turn is given, and a `close-workspace` sent after an `open` is about the tree the
+        open named. The task owns the release, which is what lets the lane go on reading while a body is
+        in the middle of something — and a command whose answer comes later (a write-back) says which
+        command it was by the number the link stamped on it.
+
+        The turn is the *connection's*, and it is handed to every tree's serving as well: a write-back
+        takes it again for the stretch that writes, and that stretch is a change to this tree like any
+        command. One lock, because ordering is one property — what one client sent, in the order it
+        sent it.
+        """
+        found: Serving | Refusal | None = None
+        if not isinstance(command, CloseWorkspace):
+            found = await self._tree(command.workspace, opening=isinstance(command, Open))
+        _ = await self.serial.acquire()
+        task = asyncio.create_task(self._handled(command, found))
+        self._pending[command.id] = task
+        task.add_done_callback(partial(self._forgotten, command.id))
+
+    def _forgotten(self, number: int, task: asyncio.Task[None]) -> None:
+        """Take one finished command off the table, and take its outcome with it.
+
+        A command reports its own refusals and turns report their own failures, so an exception here is
+        this kernel's own mistake, and it has nowhere to go that a person may read: the kernel does not
+        write to a terminal. It is retrieved and dropped, the same treatment a turn's task gets.
+        """
+        _ = self._pending.pop(number, None)
+        if not task.cancelled():
+            _ = task.exception()
+
+    async def _handled(self, command: AnyCommand, found: Serving | Refusal | None) -> None:
         """Give one command to the tree it names, or say which tree it could not reach.
 
         The refusal names the tree the command *meant*: a connection that declared its tree sends values
@@ -202,15 +269,18 @@ class Connection:
         on. Closing a tree is the one command that does not reach one, since what it takes away is
         the serving it would have been given.
         """
-        if isinstance(command, CloseWorkspace):
-            await self._closing(command)
-            return
-        found = await self._tree(command.workspace, opening=isinstance(command, Open))
-        if isinstance(found, Refusal):
-            meant = _named(command.workspace) or self._bound
-            self.link.emit(WorkspaceRefused(session=command.session, workspace=meant, reason=found))
-            return
-        await found.handle(command)
+        answering(command.id)
+        try:
+            if isinstance(command, CloseWorkspace):
+                await self._closing(command)
+            elif isinstance(found, Serving):
+                await found.handle(command)
+            else:
+                meant = _named(command.workspace) or self._bound
+                reason = found if isinstance(found, Refusal) else Refusal.NO_WORKSPACE
+                self.link.emit(stamped(WorkspaceRefused(session=command.session, workspace=meant, reason=reason)))
+        finally:
+            self.serial.release()
 
     async def _closing(self, command: CloseWorkspace) -> None:
         """Close one tree, or say why this connection will not.
@@ -224,7 +294,7 @@ class Connection:
         if meant:
             closed = await self._foundry.close(meant)
         if isinstance(closed, Refusal):
-            self.link.emit(WorkspaceRefused(session=command.session, workspace=meant, reason=closed))
+            self.link.emit(stamped(WorkspaceRefused(session=command.session, workspace=meant, reason=closed)))
 
     async def forget(self, workspace: str) -> None:
         """Stop watching a tree this kernel is closing: what this connection held there ends with it.
@@ -247,9 +317,20 @@ class Connection:
         self.link.emit(WorkspaceClosed(workspace=workspace, sessions=sessions))
 
     async def _reading(self) -> None:
-        """Answer every read this client asks, until its lane ends."""
+        """Answer every read this client asks, each in a task of its own, until its lane ends.
+
+        A task apiece for the reason a command has one, and one more: a read that waits on an endpoint
+        (`listed`) must not stand in front of the reads behind it. Which answer is which is the number on
+        it (:meth:`plyngent.kernel.link.Link.replied`), so the order they finish in says nothing.
+        """
         async for query in self.link.queries():
-            _ = self.link.replied(await self._answered(query))
+            task = asyncio.create_task(self._replied(query))
+            self._reads.add(task)
+            task.add_done_callback(self._reads.discard)
+
+    async def _replied(self, query: AnyQuery) -> None:
+        """Answer one read, and hand it back on the lane it arrived on."""
+        _ = self.link.replied(await self._answered(query))
 
     async def _answered(self, query: AnyQuery) -> AnyReply:
         """Give one read the answer it asks for.
@@ -327,7 +408,12 @@ class Connection:
         if found is not None:
             return found
         serving = Serving(
-            self.assembly, host=looked.qualifier, workspace=looked.path, link=self.link, specs=self._specs
+            self.assembly,
+            host=looked.qualifier,
+            workspace=looked.path,
+            link=self.link,
+            specs=self._specs,
+            serial=self.serial,
         )
         serving.begin()
         self._servings[looked.path] = serving

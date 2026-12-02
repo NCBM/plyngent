@@ -43,6 +43,7 @@ from typing import TYPE_CHECKING, assert_never
 from composat import Declaration
 from msgspec.structs import replace
 
+from plyngent.kernel.answers import stamped
 from plyngent.kernel.catalog import BUILTIN, RESIDENT, ToolCatalog, ToolTable
 from plyngent.kernel.client import ClientOffers, Offers, specs_from
 from plyngent.kernel.documents import MAX_TEXT_CHARS
@@ -52,7 +53,7 @@ from plyngent.kernel.failure import Failure
 from plyngent.kernel.history import Unreadable, Unwilling
 from plyngent.kernel.host import Host
 from plyngent.kernel.link import LinkHuman
-from plyngent.kernel.lm.route import LISTED_TIMEOUT
+from plyngent.kernel.lm.route import LISTED_TIMEOUT, Route
 from plyngent.kernel.model import ModelFailed
 from plyngent.kernel.notices import (
     ABSENT,
@@ -229,6 +230,15 @@ class Serving:
     _made_key: tuple[int, int] | None
     _turns: set[asyncio.Task[None]]
     _recovering: dict[str, asyncio.Task[None]]
+    serial: asyncio.Lock
+    """The connection's turn at changing something, shared by every tree this connection serves: ordering
+    is one property — what one client sent, in the order it sent it — so it is one lock, and what is
+    never held across a wait on another machine is this.
+    """
+    _background: set[asyncio.Task[None]]
+    """The work this connection started that outlives the command which started it — a write-back whose
+    answer arrives after the command that asked for it has been dealt with.
+    """
 
     def __init__(
         self,
@@ -237,12 +247,14 @@ class Serving:
         host: str,
         workspace: str,
         link: KernelSide,
+        serial: asyncio.Lock,
         specs: tuple[ToolSpec, ...] = BUILTIN,
     ) -> None:
         self.assembly = assembly
         self.host = host
         self.workspace = workspace
         self.link = link
+        self.serial = serial
         # Who a turn this tree starts asks: this connection, always. It is not a component and does not
         # move, because the answer to "where does this turn's question go" may not depend on who else is
         # attached — and it is stamped with this tree, so what it says is countable there.
@@ -263,6 +275,7 @@ class Serving:
         self._made_key = None
         self._turns = set()
         self._recovering = {}
+        self._background = set()
 
     # -- the audience --------------------------------------------------------------
 
@@ -314,13 +327,26 @@ class Serving:
         return found if isinstance(found, HumanChannel) else None
 
     def _say(self, event: AnyEvent) -> None:
-        """Say one event about this tree, named as the greeting names a tree: its path."""
-        self.link.emit(event if not self.workspace else replace(event, workspace=self.workspace))
+        """Say one event about this tree, named as the greeting names a tree: its path.
+
+        An answer is stamped with the command it belongs to, read off the context the command's task
+        runs in (:mod:`plyngent.kernel.answers`): a client that sent several commands at once has no
+        other way to tell which of its own questions an answer belongs to.
+        """
+        said = stamped(event)
+        self.link.emit(said if not self.workspace else replace(said, workspace=self.workspace))
 
     # -- what a command means ------------------------------------------------------
 
     async def handle(self, command: TreeCommand) -> None:
-        """Do what one command asks of this tree, or say why it cannot be done yet."""
+        """Do what one command asks of this tree, or say why it cannot be done yet.
+
+        The caller holds :attr:`serial`, because commands are dealt with one at a time and in the order
+        they arrived: a connection's lane takes the lock before it starts this, and hands the release to
+        the task it runs here (:meth:`plyngent.kernel.connection.Connection._dispatch`). So everything one
+        command changes is seen whole by the next, and the only thing this method may not do is wait on
+        another machine — that is what a task of its own is for.
+        """
         match command:
             case Open() | Close() | Space():
                 await self._serving(command)
@@ -1248,6 +1274,11 @@ class Serving:
         the answer means anything. Every refusal is either the endpoint's own or the writer's — a route
         that cannot be resolved is one the file does not declare, and an endpoint that cannot be reached is
         a listing that never arrived.
+
+        **The asking is a task of its own.** An endpoint may take as long as it likes and this connection
+        has other work to hear: a command awaited here would hold the lane, and a `cancel` would wait
+        behind a network round trip it has nothing to do with. What the answer needs is the number
+        on the command, and the task inherits it.
         """
         found = self._session(session)
         if found is None:
@@ -1258,21 +1289,37 @@ class Serving:
             name = "" if route is None else route.name
             self._say(PersistRefused(session=session, route=name, problem=PersistProblem.NO_FILE))
             return
+        writing = asyncio.create_task(self._writing_back(session, route))
+        self._background.add(writing)
+        writing.add_done_callback(self._background.discard)
+
+    async def _writing_back(self, session: str, route: Route) -> None:
+        """Ask one endpoint for its ids, write them into the file, and say what became of it.
+
+        The endpoint is asked **outside** the connection's turn and the file is written inside it: the wait
+        is on another machine and nothing this tree holds changes because of it, while the write and the
+        table it replaces are one step that no command of this connection may stand in the middle of.
+        """
         try:
             offered = await route.listed(timeout=LISTED_TIMEOUT)
         except ModelFailed as failed:
             self._say(PersistRefused(session=session, route=route.name, problem=_listing_problem(failed)))
             return
         described = route.described(offered)
-        written = found.host.writing.write_models(route.name, described, route.unlisted)
-        if written.problem is not None:
-            self._say(PersistRefused(session=session, route=route.name, problem=written.problem))
-            return
-        # What the file now says is what this tree answers from the next question on: the ids came from
-        # the endpoint, they were just written, and asking the endpoint again (or waiting for a restart)
-        # to learn what this call already knows would be a second answer to one question.
-        found.host.routes = found.host.routes.with_models(route.name, described)
-        self._say(Persisted(session=session, route=route.name, path=written.path))
+        async with self.serial:
+            found = self._session(session)
+            if found is None or found.host.writing is None:
+                self._say(PersistRefused(session=session, route=route.name, problem=PersistProblem.NO_FILE))
+                return
+            written = found.host.writing.write_models(route.name, described, route.unlisted)
+            if written.problem is not None:
+                self._say(PersistRefused(session=session, route=route.name, problem=written.problem))
+                return
+            # What the file now says is what this tree answers from the next question on: the ids came
+            # from the endpoint, they were just written, and asking the endpoint again to learn what this
+            # call already knows would be a second answer to one question.
+            found.host.routes = found.host.routes.with_models(route.name, described)
+            self._say(Persisted(session=session, route=route.name, path=written.path))
 
     async def _model(self, session: str, model: str) -> None:
         """Point one session at a model of its route, or say why nothing moved.

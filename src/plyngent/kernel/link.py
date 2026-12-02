@@ -663,11 +663,23 @@ class Link:
 
     # -- the client's face ---------------------------------------------------------
 
-    def submit(self, command: AnyCommand) -> bool:
-        """Hand a command over; ``False`` when this connection is already gone."""
+    def submit(self, command: AnyCommand) -> int:
+        """Hand a command over, and answer with the number it was given; ``0`` when the connection is gone.
+
+        The number is the link's and not the caller's, exactly as a read's is: it is what pairs the command
+        with the answer only its sender is told (:class:`plyngent.wire.event.Answer`), and a caller that
+        could choose one could answer somebody else's command. A command that arrived with one keeps it.
+
+        The return is still not a receipt: the number says which answer to watch for, and never whether
+        the kernel agreed. What it made of the command arrives as an event like everything else.
+        """
         if self._closed:
-            return False
-        return self._channel.send(Wire.COMMAND, command)
+            return 0
+        number = command.id or self._next_id
+        self._next_id = max(self._next_id, number) + 1
+        if command.id != number:
+            command = replace(command, id=number)
+        return number if self._channel.send(Wire.COMMAND, command) else 0
 
     def bind(self, bind: Bind) -> bool:
         """Say which version of the contract this client speaks, and say it before anything else.

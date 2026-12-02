@@ -28,7 +28,7 @@ from plyngent.kernel import local
 from plyngent.kernel.local import temporary_endpoint
 from plyngent.wire.bind import Bind
 from plyngent.wire.command import Cancel, ListSessions, Offer, Open, Submit
-from plyngent.wire.event import AssistantText, SessionsListed, TurnFinished, TurnStarted
+from plyngent.wire.event import Answer, AssistantText, SessionsListed, TurnFinished, TurnStarted
 from plyngent.wire.frame import Framer, Wire, encode
 from plyngent.wire.manifest import (
     CLIENT_OFFER,
@@ -219,7 +219,7 @@ class StandIn:
                     # stand-in has no session to admit or evict.
                     continue
                 case ListSessions():
-                    self._say(near, SessionsListed(sessions=()))
+                    self._say(near, SessionsListed(sessions=()), cause=command.id)
                 case Submit(session=session):
                     self._say(near, TurnStarted(session=session, turn=1, begin_after=None))
                     self._say(near, AssistantText(session=session, turn=1, text=ANSWER))
@@ -240,9 +240,15 @@ class StandIn:
         async for _ in near.read(Wire.ACK):
             pass
 
-    def _say(self, near: local.SocketChannel, event: AnyEvent) -> None:
-        """Number one event the way a kernel does, and hand it over."""
+    def _say(self, near: local.SocketChannel, event: AnyEvent, *, cause: int = 0) -> None:
+        """Number one event the way a kernel does, and hand it over.
+
+        ``cause`` is the command it answers, when it is an answer to one: a frontend that sent several
+        commands at once has no other way to tell which of its own questions this belongs to.
+        """
         self._number += 1
+        if cause and isinstance(event, Answer):
+            event = replace(event, cause=cause)
         _ = near.send(Wire.EVENT, replace(event, seq=self._number))
 
 
