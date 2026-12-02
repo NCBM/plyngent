@@ -50,7 +50,9 @@ from __future__ import annotations
 
 import asyncio
 from dataclasses import dataclass, field, replace
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any, cast, get_args, get_origin
+
+import msgspec
 
 from plyngent.kernel.access import AccessMode
 from plyngent.kernel.cancel import Cancelled
@@ -62,7 +64,7 @@ from plyngent.kernel.listing import walk
 from plyngent.kernel.model import Call
 from plyngent.kernel.paths import display, key
 from plyngent.kernel.toolresult import DenialKind, Document, Effects, Hint, ToolResult
-from plyngent.kernel.toolspec import ArgsError, Mutation, Posture, Remember, Res, Role, argument
+from plyngent.kernel.toolspec import ArgsError, ExternalArgs, Mutation, Posture, Remember, Res, Role, argument
 from plyngent.kernel.workspace import PathRefused
 from plyngent.wire.ask import By, Confirmation, Severity, as_agreed
 from plyngent.wire.event import Changed, DocumentStored, ToolCalled, ToolReturned, TurnKind
@@ -97,6 +99,17 @@ PATCH_CHARS = 20_000
 """How much of one difference an event carries. Past this the patch is cut and the event says so; the
 whole of it is still in the store under the version the event names, so nothing is lost — a limit on
 what crosses one wire.
+"""
+
+FIX_ITEMS = 5
+"""How many items of a list a correction shows: enough of it to be the value, few enough to copy."""
+
+FIX_CHARS = 500
+"""How long a correction may be before it stops being something a caller can copy."""
+
+_ITEM_WORDS: dict[type, str] = {str: "strings", int: "integers", float: "numbers", bool: "true or false"}
+"""What a list of these is called in a sentence, one item at a time: the element types a correction can
+check as it decodes, and the word that says which one it was.
 """
 
 SWEEP_PATHS = 5_000
@@ -486,7 +499,84 @@ def _read(spec: ToolSpec, arguments: str) -> tuple[object, None] | tuple[None, T
     try:
         return spec.decode(arguments), None
     except ArgsError as exc:
-        return None, ToolResult.of(Failure.ARGS, str(exc))
+        return None, ToolResult.of(Failure.ARGS, str(exc), hints=_fix(spec, arguments))
+
+
+def _fix(spec: ToolSpec, arguments: str) -> tuple[Hint, ...]:
+    """The one argument this call spelled as JSON text, offered back as the list it should have been.
+
+    A caller that writes a list as a string has already written the values, so the kernel rewrites
+    them and shows the result: what runs is still the call that comes next. One field is picked, the
+    first in the order the package declares them, and only where the text really is a list of the
+    type that field declares — a rewrite of something else would teach the wrong shape.
+    """
+    if isinstance(spec.args, ExternalArgs):
+        return ()
+    try:
+        package = msgspec.json.decode(arguments)
+    except msgspec.DecodeError:
+        return ()
+    if not isinstance(package, dict):
+        return ()
+    written = cast("dict[str, object]", package)
+    for each in msgspec.structs.fields(spec.args):
+        item = _item_of(_plain(each.type))
+        said = written.get(each.name)
+        if item is None or not isinstance(said, str):
+            continue
+        try:
+            values = msgspec.json.decode(said)
+        except msgspec.DecodeError:
+            continue
+        if not isinstance(values, list):
+            continue
+        items = cast("list[object]", values)
+        if not all(_item_fits(item, one) for one in items):
+            continue
+        return _correction(spec.name, each.name, item, items)
+    return ()
+
+
+def _plain(kind: object) -> object:
+    """One declared type with its ``Annotated`` wrapper taken off, since the wrapper says how to encode."""
+    metadata = getattr(kind, "__metadata__", None)
+    return cast("Any", kind).__origin__ if metadata is not None else kind
+
+
+def _item_of(kind: object) -> type | None:
+    """The element type of a declared list or tuple, or ``None`` for anything a correction cannot check."""
+    origin = get_origin(kind)
+    args = get_args(kind)
+    if origin is list and len(args) == 1:
+        return args[0] if args[0] in _ITEM_WORDS else None
+    if origin is tuple and len(args) > 1 and args[-1] is Ellipsis:
+        return args[0] if args[0] in _ITEM_WORDS else None
+    return None
+
+
+def _item_fits(item: type, one: object) -> bool:
+    """Whether one decoded item is what the field declares, with a bool not counted as a number."""
+    if item is bool:
+        return isinstance(one, bool)
+    if item is int:
+        return isinstance(one, int) and not isinstance(one, bool)
+    if item is float:
+        return isinstance(one, int | float) and not isinstance(one, bool)
+    return isinstance(one, item)
+
+
+def _correction(tool: str, name: str, item: type, values: list[object]) -> tuple[Hint, ...]:
+    """One field's values as a list that can be copied, or nothing where that list is too long to copy."""
+    shown = values[:FIX_ITEMS]
+    snippet = msgspec.json.encode(shown).decode("utf-8")
+    if len(snippet) > FIX_CHARS:
+        return ()
+    kind = _ITEM_WORDS[item]
+    if len(values) > FIX_ITEMS:
+        why = f"{name} as a list of {kind}, its first {len(shown)} of {len(values)}"
+    else:
+        why = f"{name}, written as a list of {kind}"
+    return (Hint(tool=tool, given=((name, snippet),), why=why),)
 
 
 def _why(args: object) -> str:

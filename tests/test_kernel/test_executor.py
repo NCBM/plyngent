@@ -25,7 +25,7 @@ from plyngent.kernel.cancel import CancelToken
 from plyngent.kernel.catalog import ToolCatalog, ToolTable
 from plyngent.kernel.env import Env
 from plyngent.kernel.events import NoSink
-from plyngent.kernel.executor import ToolExecutor, _paths
+from plyngent.kernel.executor import ToolExecutor, _fix, _paths
 from plyngent.kernel.failure import Retry
 from plyngent.kernel.history import History
 from plyngent.kernel.locks import Locks
@@ -471,3 +471,66 @@ async def test_a_program_that_changed_nothing_is_not_a_version(tmp_path) -> None
 
     assert results[0].status is Status.OK, "the sweep ran: a call that never got that far says nothing"
     assert results[0].effects.revision == ""
+
+
+class _Spelling(ToolArgs, kw_only=True):
+    """Two list fields, so a correction has a declared order to choose from."""
+
+    first: list[str]
+    second: list[str]
+
+
+class _Word(ToolArgs, kw_only=True):
+    """One string field, so text that happens to look like a list is not a list of anything."""
+
+    note: str = ""
+
+
+async def _ran(env: Env, args: object) -> ToolResult:
+    _ = env, args
+    return ToolResult.ok("ran")
+
+
+def _spelled(args: type[ToolArgs]) -> ToolSpec:
+    """A tool whose arguments are the package under test, declared the way a real tool declares them."""
+    return ToolSpec(name="spelled", group=Group.FS, args=args, run=_ran, uses=Res.PATHS)
+
+
+def test_a_list_written_as_a_string_comes_back_as_the_list_it_was() -> None:
+    (hint,) = _fix(_spelled(_Spelling), json.dumps({"first": '["a", "b"]', "second": '["c"]'}))
+
+    assert hint.given == (("first", '["a","b"]'),), "one field, the one the package declares first"
+    assert hint.why == "first, written as a list of strings", "a list that arrived whole needs no numbers"
+
+
+def test_a_long_list_is_shown_as_its_first_five_with_both_numbers() -> None:
+    many = [f"t{n}" for n in range(20)]
+
+    (hint,) = _fix(_spelled(_Spelling), json.dumps({"first": json.dumps(many), "second": "[]"}))
+
+    assert json.loads(hint.given[0][1]) == many[:5], "the fragment is a value the next call can carry"
+    assert hint.why == "first as a list of strings, its first 5 of 20", "and it says how much it left out"
+
+
+def test_a_list_whose_one_item_is_too_long_to_copy_is_not_offered() -> None:
+    assert _fix(_spelled(_Spelling), json.dumps({"first": json.dumps(["x" * 5_000])})) == (), (
+        "a correction nobody could retype is not a correction"
+    )
+
+
+def test_a_list_written_into_a_field_that_declares_a_string_is_not_a_list() -> None:
+    assert _fix(_spelled(_Word), json.dumps({"note": "[1, 2]"})) == (), (
+        "the field is not a list, so what it holds is text and stays text"
+    )
+
+
+def test_a_field_whose_items_are_not_what_it_declares_is_passed_over() -> None:
+    (hint,) = _fix(_spelled(_Spelling), json.dumps({"first": '["a", 2]', "second": '["b"]'}))
+
+    assert hint.given[0][0] == "second", "the next field that really is a list of strings is the one offered"
+
+
+def test_text_that_is_not_json_is_not_guessed_at() -> None:
+    assert _fix(_spelled(_Spelling), json.dumps({"first": "a, b"})) == (), (
+        "a list written with commas is not one the kernel can spell back"
+    )
