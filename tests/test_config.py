@@ -589,6 +589,26 @@ def test_a_provider_gives_the_whole_base_and_the_file_may_override_it(tmp_path: 
     assert other is not None and other.base == "https://gateway.example/v1", "and what the file wrote is kept whole"
 
 
+def test_a_provider_gives_the_address_of_the_wire_the_route_speaks(tmp_path: Path) -> None:
+    """One vendor's model API is one address per wire, so a route gets the one its dialect answers at.
+
+    The Anthropic-compatible API sits a segment under the root the OpenAI-shaped wires share, so a route
+    speaking ``messages`` posts under that segment while its siblings post at the root.
+    """
+    path = _written(
+        tmp_path,
+        '[[route]]\nname = "local"\ndialect = "messages"\nprovider = "deepseek"\n'
+        'secret_from_env = "KEY"\n\n[route.models."m"]\nmax_output = 8\n',
+        name="messages.toml",
+    )
+
+    route = config.load(path, env={"KEY": "k"}).routes.named("local")
+
+    assert route is not None and route.base == "https://api.deepseek.com/anthropic", (
+        "the address of the wire this route speaks"
+    )
+
+
 def test_a_route_with_no_base_and_no_provider_has_nowhere_to_post(tmp_path: Path) -> None:
     """A base is the one address this program never finishes, so one source of it has to be there."""
     path = _written(
