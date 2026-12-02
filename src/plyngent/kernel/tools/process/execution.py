@@ -64,8 +64,8 @@ class ExecuteArgs(ToolArgs, kw_only=True):
           "pipe": { ...node... }          # takes this command's stdout as its stdin
         }
 
-    A ``pipe`` may also be a file name, which redirects the output there and starts no other
-    command. Output that goes into another program is that program's input: the
+    command. Every list is a JSON array in the call, and a list written as text is not read as one.
+    Output that goes into another program is that program's input: the
     record says how many bytes went past, and redirecting into a file is how to keep them for a later
     ``read``. A chain has one deadline, owned by the command the pipe is written on. A continuation runs
     where its parent ran and inherits its environment and ``failfast``;
