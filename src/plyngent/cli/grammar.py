@@ -23,9 +23,10 @@ at all", which click reads as a missing option.
 human's editor, which is the one thing a single line cannot do. It takes no arguments; the text comes
 from the editor and the session is the one in focus.
 
-``/travel`` is the second word this adapter owns, and the only one that sends nothing at all: where a
-frontend is looking is its own state, so standing somewhere else is a change here, and no request
-reaches the kernel. Everything else on a line is either a command from the manifest or a read.
+Two words this adapter owns send nothing at all, because what they change is *here*: ``/travel`` moves
+where this frontend stands in the forest, and ``/afk`` says who answers this run's questions while
+nobody is at the terminal. Neither is a fact the kernel keeps, so neither is a request. Everything else
+on a line is either a command from the manifest or a read.
 """
 
 from __future__ import annotations
@@ -39,6 +40,7 @@ import click
 import msgspec
 from prompt_toolkit.completion import CompleteEvent, Completer, Completion
 
+from plyngent.cli.policy import AwayMode
 from plyngent.wire.command import AnyCommand, Command, PersistModels, SetModel, SetRoute, Submit
 from plyngent.wire.event import TurnKind
 from plyngent.wire.manifest import command_classes
@@ -110,6 +112,16 @@ TRAVEL_NOTE = "Continue this conversation from an earlier entry."
 
 #: The only argument that word takes: which entry to stand at.
 TRAVEL_USAGE = "--entry ENTRY"
+
+#: The word that says who answers this run's questions while nobody is at the terminal. It sends
+#: nothing: what it changes is a fact about this frontend, and the kernel asks and is answered either way.
+AFK = "afk"
+
+#: What that word is for, in the words a person reads.
+AFK_NOTE = "Say who answers these questions while you are away: you, afk, or afk with the heaviest allowed."
+
+#: The three states that word takes, spelled as it takes them.
+AFK_USAGE = "[off|on|danger]"
 
 #: The word that asks what the words are. It is the adapter's, like the two above: the manifest lists the
 #: commands, and the sentence about them is this client's.
@@ -270,8 +282,20 @@ class Travels:
     entry: str
 
 
-#: What one line came to. Six outcomes, six different things for the loop to do.
-type Intent = Runs | Composes | Reads | Travels | Help | Wrong
+@dataclass(frozen=True)
+class Answers:
+    """Who answers this run's questions from now on, or a question about which one it is.
+
+    The third thing a line can do that sends nothing, and for a reason of its own: the policy lives in
+    this frontend, and only a frontend answers a question. ``mode`` empty is the question, like every
+    switch, so the same word says where it stands and moves it.
+    """
+
+    mode: AwayMode | None = None
+
+
+#: What one line came to. Seven outcomes, seven different things for the loop to do.
+type Intent = Runs | Composes | Reads | Travels | Answers | Help | Wrong
 
 
 def build(manifest: KernelManifest, *, session: str) -> Catalog:
@@ -306,7 +330,7 @@ def decode(line: str, catalog: Catalog, *, session: str) -> Intent:
     return _slash(line[len(SLASH) :], catalog, session=session)
 
 
-def word_help(catalog: Catalog, word: str) -> str: # noqa: PLR0911 — one shape per line
+def word_help(catalog: Catalog, word: str) -> str:  # noqa: PLR0911 — one shape per line
     """One word's own help, as the word itself answers it (``/open --help``).
 
     The one way a word describes itself, so the two are one function: a command's text is click's own,
@@ -325,6 +349,8 @@ def word_help(catalog: Catalog, word: str) -> str: # noqa: PLR0911 — one shape
         return f"{SLASH}{word} {_read_usage(kind)}\n\n {_read_summary(kind)}"
     if word == TRAVELLED:
         return f"{SLASH}{TRAVELLED} {TRAVEL_USAGE}\n\n {TRAVEL_NOTE}"
+    if word == AFK:
+        return f"{SLASH}{AFK} {AFK_USAGE}\n\n {AFK_NOTE}"
     if word == MODELS:
         return f"{SLASH}{MODELS} {MODEL_USAGE}\n\n {MODEL_NOTE}"
     if word == ASIDE:
@@ -341,6 +367,7 @@ def help_text(catalog: Catalog) -> str:
     ]
     spelled.extend((f"{SLASH}{word} {_read_usage(kind)}".rstrip(), _read_summary(kind)) for word, kind in READS.items())
     spelled.append((f"{SLASH}{TRAVELLED} {TRAVEL_USAGE}", TRAVEL_NOTE))
+    spelled.append((f"{SLASH}{AFK} {AFK_USAGE}", AFK_NOTE))
     spelled.append((f"{SLASH}{MODELS} {MODEL_USAGE}", MODEL_NOTE))
     spelled.append((f"{SLASH}{ROUTED} [<name>]", ROUTED_NOTE))
     spelled.append((f"{SLASH}{ASIDE} {ASIDE_USAGE}", ASIDE_NOTE))
@@ -357,7 +384,7 @@ def help_text(catalog: Catalog) -> str:
     return "\n".join(lines)
 
 
-def _slash(text: str, catalog: Catalog, *, session: str) -> Intent: # noqa: PLR0911 — one word per shape
+def _slash(text: str, catalog: Catalog, *, session: str) -> Intent:  # noqa: PLR0911 — one word per shape
     """A line that begins with the slash: a word, then the arguments it was given."""
     said, _, rest = text.partition(" ")
     if not said or said == HELP:
@@ -371,6 +398,8 @@ def _slash(text: str, catalog: Catalog, *, session: str) -> Intent: # noqa: PLR0
         return _routing(rest, catalog=catalog, session=session)
     if said == TRAVELLED:
         return _travelling(rest, catalog=catalog)
+    if said == AFK:
+        return _answering(rest, catalog=catalog)
     if said == ASIDE:
         return _betwixt(rest, catalog=catalog, session=session)
     tag = catalog.word(said)
@@ -390,7 +419,7 @@ def _asking_help(said: str, rest: str, catalog: Catalog) -> Intent:
     if said and asked:
         # The example is the word they asked about when this client has it, so the sentence points at the
         # line that would actually answer them.
-        known = catalog.word(asked) is not None or asked in READS or asked in (TRAVELLED, ASIDE, MODELS, ROUTED)
+        known = catalog.word(asked) is not None or asked in READS or asked in (TRAVELLED, ASIDE, MODELS, ROUTED, AFK)
         example = asked if known else "open"
         return Wrong(text=f"{SLASH}{HELP} takes no argument; a word describes itself, as {SLASH}{example} --help")
     return Help(text=help_text(catalog))
@@ -419,7 +448,7 @@ def _routing(rest: str, *, catalog: Catalog, session: str) -> Intent:
             return Wrong(text=f"{SLASH}{ROUTED} takes one route name and nothing else")
 
 
-def _modelling(rest: str, *, catalog: Catalog, session: str) -> Intent: # noqa: PLR0911 — one shape per line
+def _modelling(rest: str, *, catalog: Catalog, session: str) -> Intent:  # noqa: PLR0911 — one shape per line
     """The model word, in its three shapes: the choice, the route's table, and a choice made.
 
     Nothing is decided here that the kernel could decide: ``use`` sends the command the wire already has,
@@ -514,6 +543,28 @@ def _travelling(rest: str, *, catalog: Catalog) -> Intent:
             return Travels(entry=entry)
         case _:
             return Wrong(text=f"{SLASH}{TRAVELLED} takes {TRAVEL_USAGE} and nothing else")
+
+
+def _answering(rest: str, *, catalog: Catalog) -> Intent:
+    """Who answers from now on, in the two shapes a switch has: the question, and the answer.
+
+    One of three words and nothing else, because those three are the whole of what the switch is. A line
+    that names none of them is a line that forgot its value, and this client says so instead of guessing
+    which way the person meant.
+    """
+    try:
+        parts = shlex.split(rest)
+    except ValueError as exc:
+        return Wrong(text=f"{SLASH}{AFK}: {exc}")
+    if parts in (["--help"], ["-h"]):
+        return Help(text=word_help(catalog, AFK))
+    match parts:
+        case []:
+            return Answers()
+        case [one] if one in {mode.value for mode in AwayMode}:
+            return Answers(mode=AwayMode(one))
+        case _:
+            return Wrong(text=f"{SLASH}{AFK} takes {AFK_USAGE} and nothing else")
 
 
 def _known(tag: str, entry: Entry, rest: str, *, catalog: Catalog, session: str) -> Intent:
@@ -853,7 +904,7 @@ class SlashCompleter(Completer):
         """Every word this client has that starts with what has been typed so far."""
         word = head[len(SLASH) :]
         for candidate in sorted(
-            {*self._catalog.aliases, *self._catalog.offers, *READS, MODELS, ROUTED, TRAVELLED, ASIDE}
+            {*self._catalog.aliases, *self._catalog.offers, *READS, MODELS, ROUTED, TRAVELLED, ASIDE, AFK}
         ):
             if candidate.startswith(word):
                 yield Completion(
@@ -864,13 +915,14 @@ class SlashCompleter(Completer):
         """What a word does, looked up through the alias that spells it."""
         if candidate in READS:
             return _read_summary(READS[candidate])
-        if candidate == TRAVELLED:
-            return TRAVEL_NOTE
-        if candidate == ASIDE:
-            return ASIDE_NOTE
-        if candidate == MODELS:
-            return MODEL_NOTE
-        if candidate == ROUTED:
-            return ROUTED_NOTE
+        noted = {
+            TRAVELLED: TRAVEL_NOTE,
+            AFK: AFK_NOTE,
+            ASIDE: ASIDE_NOTE,
+            MODELS: MODEL_NOTE,
+            ROUTED: ROUTED_NOTE,
+        }
+        if candidate in noted:
+            return noted[candidate]
         tag = self._catalog.word(candidate)
         return "" if tag is None else self._catalog.offers[tag].summary

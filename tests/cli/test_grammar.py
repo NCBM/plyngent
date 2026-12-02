@@ -13,7 +13,9 @@ from prompt_toolkit.completion import CompleteEvent
 from prompt_toolkit.document import Document
 
 from plyngent.cli.grammar import (
+    AFK,
     TRAVELLED,
+    Answers,
     Catalog,
     Help,
     Reads,
@@ -26,6 +28,7 @@ from plyngent.cli.grammar import (
     help_text,
     word_help,
 )
+from plyngent.cli.policy import AwayMode
 from plyngent.wire.command import Goal, Inherit, Open, PersistModels, Rollback, SetModel, SetRoute, Submit
 from plyngent.wire.event import GoalMode
 from plyngent.wire.manifest import KernelManifest, command_specs
@@ -254,6 +257,21 @@ def test_the_words_with_no_command_behind_them_describe_themselves_too() -> None
     """A read word and the one this client answers itself have no schema, so their two lines are theirs."""
     catalog = _catalog()
 
-    for word in ("grants", TRAVELLED):
+    for word in ("grants", TRAVELLED, AFK):
         helped = decode(f"/{word} --help", catalog, session="main")
         assert isinstance(helped, Help) and helped.text.startswith(f"/{word} "), helped
+
+
+def test_the_policy_word_is_a_switch_with_three_words_of_its_own() -> None:
+    """``/afk`` asks where it stands, and the same word moves it: the two halves every switch has."""
+    catalog = _catalog()
+
+    assert decode("/afk", catalog, session="main") == Answers(), "no argument is the question"
+    assert decode("/afk off", catalog, session="main") == Answers(mode=AwayMode.OFF)
+    assert decode("/afk on", catalog, session="main") == Answers(mode=AwayMode.ON)
+    assert decode("/afk danger", catalog, session="main") == Answers(mode=AwayMode.DANGER)
+    assert decode("/afk maybe", catalog, session="main") == Wrong(text="/afk takes [off|on|danger] and nothing else")
+    assert decode("/afk on off", catalog, session="main") == Wrong(
+        text="/afk takes [off|on|danger] and nothing else"
+    ), "one word for the switch, so two of them is a line that did not mean anything"
+    assert "afk" in help_text(catalog), "and the listing says the word exists"

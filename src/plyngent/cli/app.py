@@ -50,10 +50,10 @@ import msgspec
 from msgspec import Struct
 from msgspec.structs import replace
 
-from plyngent.cli.grammar import Catalog, Composes, Help, Reads, Runs, Travels, Wrong, decode
+from plyngent.cli.grammar import Answers, Catalog, Composes, Help, Reads, Runs, Travels, Wrong, decode
 from plyngent.cli.line import Cancelled, EndOfInput, Preempted, Typed
 from plyngent.cli.offers import TERMINAL, ClientTools, dispatch
-from plyngent.cli.policy import Policy
+from plyngent.cli.policy import AwayMode, Policy
 from plyngent.cli.profile import Profile
 from plyngent.cli.profile import read as read_profile
 from plyngent.cli.profile import write as write_profile
@@ -719,12 +719,13 @@ class App:
             case _ as other:
                 return await self._otherwise(other)
 
-    async def _otherwise(self, intent: Reads | Travels | Help | Wrong) -> int | None:
-        """The lines that neither send a command nor compose one: a read, a place to stand, or a word.
+    async def _otherwise(self, intent: Reads | Travels | Answers | Help | Wrong) -> int | None:
+        """The lines that neither send a command nor compose one: a read, a place to stand, a policy,
+        or a word.
 
-        Three answers, one shape between them, and the same exit code: a connection that ended
+        Four answers, one shape between them, and the same exit code: a connection that ended
         while a read was out is the departure any other command would have found, and a word is a line
-        this client writes for itself. The parameter is the whole of the last three members of
+        this client writes for itself. The parameter is the whole of the last four members of
         :data:`~plyngent.cli.grammar.Intent`, so a new one fails to type-check at the call above, and
         never falls through to nothing here.
         """
@@ -733,6 +734,8 @@ class App:
                 return await self._read(query, brief=brief)
             case Travels(entry=entry):
                 return await self._travel(entry)
+            case Answers(mode=mode):
+                return await self._answering(mode)
             case Help(text=text) | Wrong(text=text):
                 await self._screen.tell(notice(text))
                 return None
@@ -891,6 +894,25 @@ class App:
             return None
         self._cursor = entry
         await self._screen.tell(notice(f"continuing from {entry}"))
+        return None
+
+    async def _answering(self, mode: AwayMode | None) -> int | None:
+        """Say who answers this run's questions, or say where that stands and leave it there.
+
+        The switch is this frontend's, so the line about it is this frontend's too: the kernel asks and is
+        answered either way, and never hears that a policy spoke. What the row says is the switch alone —
+        a person who has just stepped away can read which of the three it is, and the lines that name what
+        was answered are the ones each answer leaves as it happens.
+
+        Only the loudest setting explains itself, and it does so here for the reason the start of a run
+        does: turning it on mid-run is a promise about questions nobody has been asked yet.
+        """
+        if mode is not None:
+            self.policy = self.policy.with_away(mode)
+            self._stage.answering(self.policy.mode)
+        await self._screen.tell(notice(f"afk: {self.policy.away}"))
+        if mode is AwayMode.DANGER:
+            await self._screen.tell(notice(self.policy.opening()))
         return None
 
     async def _next_line(self) -> Line | None:
