@@ -452,7 +452,7 @@ def test_the_cached_share_is_read_in_whichever_spelling_the_endpoint_reports() -
 
 
 def test_a_picture_has_a_channel_only_where_a_dialect_has_one() -> None:
-    """Pixels travel as bytes on the dialect that can carry them, and are not invented on the one that cannot.
+    """Pixels travel as bytes on a dialect that can carry them, and a row that cannot carries none.
 
     This is why :attr:`plyngent.kernel.lm.codec.Codec.pictures` exists: a route's ``pictures`` cap says what
     its *model* can read, and this says what its *dialect* can carry, and a route needs both.
@@ -472,7 +472,15 @@ def test_a_picture_has_a_channel_only_where_a_dialect_has_one() -> None:
     assert blocks[1]["source"]["media_type"] == "image/png"
     assert base64.b64decode(blocks[1]["source"]["data"]) == picture.data
 
-    assert Chat.pictures is False
+    plain = _body(Chat(), request, caps=_caps(pictures=True))["messages"]
+    (answered,) = [one for one in plain if one.get("role") == "tool"]
+    parts = answered["content"]
+    assert parts[0] == {"type": "text", "text": "kept as d1"}, "the text is a part beside the pixels"
+    assert parts[1]["type"] == "image_url"
+    assert parts[1]["image_url"]["url"] == f"data:image/png;base64,{base64.b64encode(picture.data).decode('ascii')}"
+
+    assert Chat().pictures is True
+    assert Chat(legacy=True).pictures is False, "a wire that predates the part carries no picture"
     assert Messages.pictures is True
 
 

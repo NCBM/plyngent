@@ -321,18 +321,18 @@ class TurnEnd:
 class Giving(Protocol):
     """What one tree gives a round: the table to use, and the one thing a turn waits for first.
 
-    The table is a *call*, because a round has to read it at its own top: a group
-    materialised during a round arrives in the next one, and a runner that held the table it was built
-    with would be holding what the turn started with.
+     The table is a *call*, because a round has to read it at its own top: a group
+     materialised during a round arrives in the next one, and a runner that held the table it was built
+     with would be holding what the turn started with.
 
-    ``ready`` is the recovery this conversation was opened with. Awaiting it at the first round's head is
-    what puts the groups it asked for in an earlier process into the first request, as far as the file's
-    wait allows: a server slower than that arrives for a later round, which is one round of not having it
-    in place of a first request that waits for minutes.
+     ``ready`` is the recovery this conversation was opened with. Awaiting it at the first round's head is
+     what puts the groups it asked for in an earlier process into the first request, as far as the file's
+     wait allows: a server slower than that arrives for a later round, which is one round of not having it
+     in place of a first request that waits for minutes.
 
-    ``brought`` and ``recovering`` are the two answers a round asks about a group the conversation asked
-    for while it was still coming up: it is here, or it is still on its way. Both are the table's to know
-   , so they are asked here on the way to it.
+     ``brought`` and ``recovering`` are the two answers a round asks about a group the conversation asked
+     for while it was still coming up: it is here, or it is still on its way. Both are the table's to know
+    , so they are asked here on the way to it.
     """
 
     def table(self) -> tuple[ToolTable, ToolExecutor]:
@@ -988,10 +988,9 @@ class TurnRunner:
         """The conversation as this route can read it: a picture travels only where both sides can take it.
 
         Two gates, and both are needed. The *model's* ``pictures`` says what the model on the other end can
-        read; the *dialect's* ``pictures`` says whether the wire has a channel for one at all — a
-        text-only dialect answers a tool with text, and putting pixels in a person's message would be
-        inventing a speaker. Where either says no, the handle stays in the words and nothing is fetched:
-        the model reads what the tool said, which is true either way.
+        read; the *dialect's* ``pictures`` says whether the wire has a channel for one at all — a row that
+        declares none answers a tool with text alone. Where either says no, the handle stays in the words
+        and nothing is fetched: the model reads what the tool said, which is true either way.
 
         The bytes are fetched here and stay out of the row, which is what keeps "a body never enters
         an entry" true while a model still sees an image.

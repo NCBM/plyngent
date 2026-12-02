@@ -14,9 +14,11 @@ endpoint it was given to, while a configuration key could.
 
 Two things this dialect cannot do, said here so that nobody discovers them later:
 
-* **A picture has no channel.** Its only image slot is inside a *person's* message, and a tool's answer
-  is not a person's; putting pixels there would be inventing a speaker. ``pictures`` is therefore
-  ``False`` and a route on this dialect is blind however its caps read (see :class:`Codec`).
+* **A picture has one channel, and it is inside a tool's answer.** This wire writes pixels beside the
+  text of a *tool* message (``image_url`` parts), which is where a result's pictures arrive: an assistant
+  message carrying one is refused by the endpoints of this family, and the harness never puts one there.
+  The older row predates that part and declares no channel, so a route on it is blind however its caps
+  read (see :class:`Codec`).
 * **Thinking has three spellings here, and none is a budget.** An effort level is a flat
   ``reasoning_effort`` word on this wire — an effort *object* is a ``responses`` field that this endpoint
   refuses. A vendor that reads thinking as a switch of its own puts ``thinking`` on the request
@@ -33,6 +35,7 @@ index — which is why the calls are assembled at the end, out of the fragments,
 
 from __future__ import annotations
 
+import base64
 from typing import TYPE_CHECKING, override
 
 from plyngent.kernel.failure import Failure
@@ -88,19 +91,23 @@ class Chat(Codec):
     endpoint: str = "/chat/completions"
     sse: bool = True
     notice: str = ""
-    """The role this row puts a notice's line in, and the one thing the two rows differ by."""
+    """The role this row puts a notice's line in: the one word a pair of otherwise identical rows differs by."""
     spells: frozenset[type] = frozenset({Off, Effort, Template, Toggle})
+    pictures: bool = True
 
     def __init__(self, *, legacy: bool = False) -> None:
         """One of the two rows: the newer family by default, the older one on request.
 
         The older family takes the chat template's switch, because an effort level and a vendor's own
         thinking field are both keys the newer gateways invented, and an endpoint that only knows the
-        older spelling refuses a field it does not have.
+        older spelling refuses a field it does not have. It is blind for the same reason: pixels beside a
+        tool's answer are a part this family did not have yet, and a row that cannot carry one says so
+        rather than handing an endpoint a body it refuses.
         """
         self.name = CHAT_LEGACY if legacy else CHAT
         self.notice = "system" if legacy else "developer"
         self.spells = frozenset({Off, Template}) if legacy else frozenset({Off, Effort, Template, Toggle})
+        self.pictures = not legacy
 
     @override
     def encode(self, request: Request, *, model: str, caps: Caps, cache: PrefixCache) -> Body:
@@ -293,7 +300,28 @@ def _message(message: User | Assistant | Result | Note, notice: str) -> Body:
             # prefix somebody caches.
             said["reasoning_content"] = "".join(thought.text for thought in message.thoughts)
         return said
-    return {"role": "tool", "tool_call_id": message.call, "content": message.text}
+    return {"role": "tool", "tool_call_id": message.call, "content": _told(message)}
+
+
+def _told(message: Result) -> str | list[Body]:
+    """What a tool's answer carries: its text, or its text and its pictures when there are any.
+
+    Text stays a string when there is nothing beside it, because that is the shorter thing to write and
+    the one every provider reads most reliably. A picture is a data URL in an ``image_url`` part: this
+    wire has no other way to hand one over, and no word here for the ``detail`` an endpoint would read it
+    at, so the vendor's own default is what a reader of these pixels gets.
+    """
+    if not message.pictures:
+        return message.text
+    parts: list[Body] = [{"type": "text", "text": message.text}]
+    parts.extend(
+        {
+            "type": "image_url",
+            "image_url": {"url": f"data:{picture.media};base64,{base64.b64encode(picture.data).decode('ascii')}"},
+        }
+        for picture in message.pictures
+    )
+    return parts
 
 
 def _thoughts(message: Any) -> tuple[Thought, ...]:
