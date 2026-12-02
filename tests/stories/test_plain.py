@@ -17,7 +17,7 @@ import io
 import os
 from typing import TYPE_CHECKING
 
-from plyngent.boot import install
+from plyngent.boot import Configured, install
 from plyngent.cli.app import App
 from plyngent.cli.grammar import build
 from plyngent.cli.line import PlainEditor
@@ -40,7 +40,7 @@ async def test_a_pipe_is_a_session_from_a_command_to_the_end_of_its_input(tmp_pa
     """
     reading, writing = os.pipe()
     with os.fdopen(reading, "r", encoding="utf-8") as stream, os.fdopen(writing, "w", encoding="utf-8") as feed:
-        kernel = await install(tmp_path / "workspace", journal=tmp_path / "journal.db")
+        kernel = await install(tmp_path / "workspace", program=Configured(journal=tmp_path / "journal.db"))
         try:
             out, err = io.StringIO(), io.StringIO()
             editor = PlainEditor(session="main", stream=stream, err=err)
@@ -82,7 +82,7 @@ async def test_a_pipe_written_in_one_go_still_reads_what_it_asked_for(tmp_path: 
         _ = feed.write("/sessions\n")
         _ = feed.flush()
         feed.close()
-        kernel = await install(tmp_path / "workspace", journal=tmp_path / "journal.db")
+        kernel = await install(tmp_path / "workspace", program=Configured(journal=tmp_path / "journal.db"))
         try:
             out, err = io.StringIO(), io.StringIO()
             editor = PlainEditor(session="main", stream=stream, err=err)
@@ -110,7 +110,11 @@ async def test_a_pipe_waits_for_the_turn_a_message_started(tmp_path: Path) -> No
     reading, writing = os.pipe()
     with os.fdopen(reading, "r", encoding="utf-8") as stream, os.fdopen(writing, "w", encoding="utf-8") as feed:
         held = Held(text("about time"))
-        kernel = await install(tmp_path / "workspace", journal=tmp_path / "journal.db", model=ScriptedModel([held]))
+        kernel = await install(
+            tmp_path / "workspace",
+            program=Configured(journal=tmp_path / "journal.db"),
+            model=ScriptedModel([held]),
+        )
         try:
             out, err = io.StringIO(), io.StringIO()
             editor = PlainEditor(session="main", stream=stream, err=err)

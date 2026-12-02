@@ -19,7 +19,7 @@ import contextlib
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from plyngent.boot import install
+from plyngent.boot import Configured, install
 from plyngent.wire.command import Open, Submit
 from plyngent.wire.event import TurnFinished, TurnRefused
 
@@ -99,7 +99,7 @@ class Run:
         """
         path = Path(root)
         _ = await asyncio.to_thread(path.mkdir, parents=True, exist_ok=True)
-        started = await install(path, model=model, journal=journal, components=components)
+        started = await install(path, model=model, program=Configured(journal=journal), components=components)
         run = cls(started, path, session, on_event=on_event)
         run.submit(Open(session=session))
         return run

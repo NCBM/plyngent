@@ -27,7 +27,9 @@ async def test_a_component_a_launcher_brings_is_declared_beside_this_process_own
     """
     declared = Declaration(Marker)
 
-    installed = await boot.install(tmp_path, journal=tmp_path / "journal.db", components=(declared,))
+    installed = await boot.install(
+        tmp_path, program=boot.Configured(journal=tmp_path / "journal.db"), components=(declared,)
+    )
     try:
         assert installed.assembly.declaration(declared.key) == declared
     finally:

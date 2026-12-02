@@ -33,7 +33,14 @@ from plyngent.kernel.documents import KEEP_CHARS, Documents, documents_path
 from plyngent.kernel.events import HumanChannel
 from plyngent.kernel.history import History, available, history_path
 from plyngent.kernel.host import Host
-from plyngent.kernel.journal import MEMORY_JOURNAL, Journal, SqliteTrail, journal_path, label
+from plyngent.kernel.journal import (
+    DEFAULT_CHECKPOINT_ROWS,
+    MEMORY_JOURNAL,
+    Journal,
+    SqliteTrail,
+    journal_path,
+    label,
+)
 from plyngent.kernel.ledger import Ledger
 from plyngent.kernel.link import Link
 from plyngent.kernel.lm.route import Posted, Route, Routes
@@ -47,7 +54,7 @@ from plyngent.kernel.pty.registry import Limits, PtyRegistry
 from plyngent.kernel.tools.net import net_specs
 from plyngent.kernel.tools.skills import skill_specs
 from plyngent.kernel.turn import Turn
-from plyngent.kernel.workspace import MAX_TREES
+from plyngent.kernel.workspace import MAX_TREES, WorkspaceConfig
 from plyngent.wire.ask import DEFAULT_ASK_TIMEOUT_SECONDS, Grades
 from plyngent.wire.bind import Bind
 from plyngent.wire.event import Refusal
@@ -69,7 +76,6 @@ if TYPE_CHECKING:
 
     from plyngent.kernel.skills import Skills
     from plyngent.kernel.toolspec import ToolSpec
-    from plyngent.kernel.workspace import WorkspaceConfig
     from plyngent.kernel.writing import Persisting
     from plyngent.wire.link import KernelLink
 
@@ -154,24 +160,66 @@ class _Share(NamedTuple):
     skills: Skills | None
 
 
+class Configured(NamedTuple):
+    """Everything a configuration file states, as the one value a kernel is brought up with.
+
+    The file is read in one place (:mod:`plyngent.config`) and this is what that reading hands over, so
+    the two ways a program starts cannot disagree about what a file means: they pass the same value.
+    What is *not* here is what no file can say — the transport this kernel is reached over, who reaches
+    it, and what a launcher brought beside it.
+
+    Every field is a fact about how the program was started rather than something a kernel could guess,
+    which is why each arrives as a value: the routes it may ask, the web engines it has, the skill
+    directories it reads, the prompt every request begins with, where conversations are kept, and the
+    numbers a host runs on. ``None`` keeps the one reading it has always had — nobody said — and each is
+    answered here as the value this tree ships with.
+    """
+
+    routes: Iterable[Route] = ()
+    """The endpoints this program may use. Empty is a program with nothing to ask."""
+    engines: Engines | None = None
+    """The web engines it has, in the order it asks them. ``None`` is "whatever the routes install"."""
+    skills: Skills | None = None
+    """Where a skill is looked for. ``None`` is a kernel with no skill tools at all."""
+    prompt: PromptPlan | None = None
+    """What every request to a model begins with. ``None`` is the plan these skills make."""
+    journal: Path | str | None = None
+    """Where the conversation is kept. ``None`` is one file per workspace in the person's data directory."""
+    checkpoint_rows: int = DEFAULT_CHECKPOINT_ROWS
+    """How many rows one conversation may gather before its fold is kept."""
+    wait: float = DEFAULT_WAIT
+    """How long a round waits for a group that is still coming up."""
+    pty: Limits = Limits()
+    """How much of the host its terminals may take."""
+    turn: Turn = Turn()
+    """How far one turn may go and how many run at once, as the one value `[turn]` is."""
+    sandbox: WorkspaceConfig = WorkspaceConfig()
+    """What a workspace refuses, and what it will not run unasked."""
+    trash: bool = True
+    """Whether a delete goes where a person can take it back."""
+    writing: Persisting | None = None
+    """The one door back into the file this value was read from, and ``None`` for a program nobody
+    configured — which is what a write-back answers with when it is asked for one.
+    """
+    assume_public: tuple[ipaddress.IPv4Network | ipaddress.IPv6Network, ...] = ()
+    """Address ranges a resolver's synthetic answers are treated as public."""
+    keep_chars: int = KEEP_CHARS
+    """How much of a tool result stays in the conversation."""
+
+
+UNCONFIGURED = Configured()
+"""What a program nobody configured is brought up with: every answer this tree ships with, which is what
+:func:`install` takes when there is no file to read.
+"""
+
+
 class _Defaults(NamedTuple):
-    """How a tree is built when the program said it once for the process, where a tree may say it again."""
+    """One tree's own half of what the program said once for the process: its name, and how to keep it."""
 
     qualifier: str
-    journal: Path | str | None
-    checkpoint_rows: int | None
-    """How many rows one conversation may gather before its fold is kept, or ``None`` for this tree's
-    own number.
-    """
-    pty: Limits | None
-    turn: Turn
-    """How far one turn may go and how many run at once, as the one value `[turn]` is."""
-    sandbox: WorkspaceConfig | None
-    trash: bool
-    writing: Persisting | None
+    program: Configured
     versions: bool
-    assume_public: tuple[ipaddress.IPv4Network | ipaddress.IPv6Network, ...] = ()
-    keep_chars: int = KEEP_CHARS
+    """Whether a call that changed something leaves a version behind, where this machine can keep one."""
 
 
 class _Kernel:
@@ -306,28 +354,28 @@ class _Kernel:
         if known is not None:
             return known
         made = self.made + 1
+        program = self.defaults.program
         qualifier = self.defaults.qualifier if made == 1 else f"{self.defaults.qualifier}{made}"
-        kept = _journal_file(path, self.defaults.journal if made == 1 else None)
+        kept = _journal_file(path, program.journal if made == 1 else None)
         # One store per tree, beside the journal it belongs with — and none at all where nothing can keep
         # one, which is a fact about the machine, and no call decides it.
         versions_kept = History(path, history_path(kept)) if self.defaults.versions and available() else None
-        limits = Limits() if self.defaults.pty is None else self.defaults.pty
         _ = self.registry.declare_all(
             [
-                Declaration(PtyRegistry, instance=qualifier, kwargs=limits.declared()),
+                Declaration(PtyRegistry, instance=qualifier, kwargs=program.pty.declared()),
                 Declaration(HumanChannel, instance=qualifier),
                 Declaration(Offers, instance=qualifier),
                 Declaration(ModelChannel, instance=qualifier, args=(self.share.asked,)),
                 Declaration(
                     Journal,
                     instance=qualifier,
-                    args=(SqliteTrail(kept, checkpoint_rows=self.defaults.checkpoint_rows),),
+                    args=(SqliteTrail(kept, checkpoint_rows=program.checkpoint_rows),),
                 ),
                 Declaration(
                     Documents,
                     instance=qualifier,
                     args=(documents_path(kept),),
-                    kwargs={"keep_chars": self.defaults.keep_chars},
+                    kwargs={"keep_chars": program.keep_chars},
                 ),
                 Declaration(
                     Host,
@@ -339,11 +387,11 @@ class _Kernel:
                         "engines": self.share.engines,
                         "prompt": self.share.plan,
                         "history": versions_kept,
-                        **self.defaults.turn.declared(),
-                        "workspace_config": self.defaults.sandbox,
-                        "trash_enabled": self.defaults.trash,
-                        "writing": self.defaults.writing,
-                        "assume_public": self.defaults.assume_public,
+                        **program.turn.declared(),
+                        "workspace_config": program.sandbox,
+                        "trash_enabled": program.trash,
+                        "writing": program.writing,
+                        "assume_public": program.assume_public,
                     },
                 ),
             ]
@@ -701,23 +749,10 @@ async def install(
     transport: str = "inproc",
     endpoint: Path | str | None = None,
     model: Model | None = None,
-    routes: Iterable[Route] | None = None,
-    engines: Engines | None = None,
-    skills: Skills | None = None,
-    prompt: PromptPlan | None = None,
-    journal: Path | str | None = None,
-    checkpoint_rows: int | None = None,
-    wait: float = DEFAULT_WAIT,
-    pty: Limits | None = None,
-    turn: Turn | None = None,
-    sandbox: WorkspaceConfig | None = None,
-    trash: bool = True,
+    program: Configured = UNCONFIGURED,
     deadline: float | None = None,
     grades: Grades | None = None,
     versions: bool = True,
-    writing: Persisting | None = None,
-    assume_public: tuple[ipaddress.IPv4Network | ipaddress.IPv6Network, ...] = (),
-    keep_chars: int = KEEP_CHARS,
     components: Iterable[Declaration] = (),
 ) -> Installed:
     """Bring up one workspace and one connection, serving in the background.
@@ -731,55 +766,21 @@ async def install(
     refuses turns, and pretends no model answered. It is the same move as attaching a client to
     the human channel, and a test's scripted model is installed exactly the way a real one will be.
 
-    ``routes`` is the other half of asking a model: the endpoints this program may use. It is handed in
-    for the same reason the skills directories are — which services exist and which key they take is a
-    fact about how the program was started, and nothing below this line could have guessed it. A program
-    given no routes and no model has nothing to ask, which is a program nobody configured; one given
-    routes but no model asks the route its session names. Both are what :mod:`plyngent.config` hands over.
-    Which of those routes answers a conversation that never chose is not decided here or anywhere in the
-    kernel: the client picks one and says so (``SetRoute``).
+    ``program`` is everything the configuration file said, as one value — the routes this program may
+    use, the web engines it has, the skill directories it reads, the prompt every request begins with,
+    where conversations are kept, the terminal budgets, the turn's numbers and the workspace's refusals.
+    It is one parameter because a file is read once and states all of it, so the two ways a program
+    starts cannot disagree about what it means; what a file cannot say is a parameter of its own below.
+    Each of those is a fact about how the program was started rather than something this line could
+    guess, which is why none is defaulted here beyond "nobody said": a program given no routes and no
+    model has nothing to ask, one given routes but no model asks the route its session names, and no
+    engine is neither net tool. Which of those routes answers a conversation that never chose is not
+    decided here or anywhere in the kernel: the client picks one and says so (``SetRoute``).
 
-    ``engines`` is the same move for the web half of the net tools: ``None`` is "whatever the routes
-    install", which is one engine per implementation a route names in ``provider``, and then ``web_fetch``
-    and ``web_search`` are in the table only when some engine can do that verb. A program with no engine
-    has neither tool, where two that fail when called would be worse. That is the one thing about this program that
-    decides *which* tools exist, and it is decided here because it is a fact about how the program was
-    started. Which engines a file asked for — the order, the defaults, the keyless ones — is
-    :func:`engines_for`'s answer, which is what :mod:`plyngent.config` hands in.
-
-    ``skills`` is where a skill is looked for, and ``None`` is a kernel with no skill tools at all — the
-    same move again, for the five of them. Which directories those are is
-    :meth:`~plyngent.kernel.skills.Skills.standard`'s answer and it is given by whoever starts the
-    program, because a list of places to look is a fact about the machine, and the kernel does not decide it.
-    Passing a store built from a temporary directory is what lets a story have skills without reading
-    the person's own.
-
-    ``prompt`` is what every request to a model begins with, and it is a parameter for the same reason
-    ``skills`` is: the catalog of skills under those directories is read from the machine this program was
-    started on, and the plan is read once there,
-    provider's cached prefix, and a section recomputed on every ask would move it with no counter to say
-    so). ``None`` is the plan these skills make (:meth:`~plyngent.kernel.prompt.PromptPlan.of`); a program
-    that says who the model is says it here.
-
-    ``journal`` says where the conversation is kept, and it is a parameter, so no backend decides it for
-    itself. ``None`` is one file per workspace in the user's data directory
-    (:func:`~plyngent.kernel.journal.journal_path`), ``":memory:"`` is a conversation nobody meant to
-    keep, and a path is that path — which is what lets a story keep its journal beside its workspace,
-    out of the person's own data. The bodies too long to send are kept in their own file beside
-    whichever journal answers
-    (:func:`~plyngent.kernel.documents.documents_path`), so no second thing has to be named here.
-
-    ``pty`` is how much of this host its terminals may take, and it is one parameter because it is one
-    value: three numbers that only ever travel together, decided here for the same reason the skills
-    directories are. ``None`` is the numbers this tree ships with, so a program with no configuration file
-    is the program it always was; a story that wants one terminal's worth of room says so here, and never
-    reaches into a registry it did not build.
-
-    ``turn`` is how far a conversation may go, and it is one parameter because it is one value: the six
-    numbers `[turn]` names only ever travel together, and a composition root that grew a parameter per
-    number is the signature this rewrite exists to end. ``None`` is this tree's own numbers, so a program
-    nobody configured runs four turns at once, ends a turn when the model is done, keeps driving a plan
-    for three turns, refuses a fourth group, and drives from any group at all.
+    Where those values are read: a journal of ``None`` is one file per workspace in the person's data
+    directory (:func:`~plyngent.kernel.journal.journal_path`), ``":memory:"`` is a conversation nobody
+    meant to keep, and the bodies too long to send are kept in their own file beside whichever journal
+    answers (:func:`~plyngent.kernel.documents.documents_path`), so no second thing has to be named.
 
     ``transport`` is named, and nothing is assumed: it is what a client reaches the kernel over, and a
     name this build cannot open is refused here, and never half-works somewhere further in.
@@ -790,9 +791,6 @@ async def install(
     ``deadline`` is how long a question to a person, or a call to one of the client's own tools, may
     wait before it counts as unanswered. It belongs to the connection, so it is
     set where the connection is built, and ``None`` is the transport's own default.
-
-    timeout without sleeping says so here.
-
     ``versions`` is whether a call that changed something leaves a version behind. ``True`` is the store
     this build ships with — a bare repository beside the journal
     (:func:`~plyngent.kernel.history.history_path`) — and it is kept only where this machine has a git
@@ -814,21 +812,8 @@ async def install(
         root,
         host=host,
         model=model,
-        routes=routes,
-        engines=engines,
-        skills=skills,
-        prompt=prompt,
-        journal=journal,
-        checkpoint_rows=checkpoint_rows,
-        wait=wait,
-        pty=pty,
-        turn=turn,
-        sandbox=sandbox,
-        trash=trash,
+        program=program,
         versions=versions,
-        writing=writing,
-        assume_public=assume_public,
-        keep_chars=keep_chars,
         deadline=deadline,
         grades=grades,
         components=components,
@@ -958,23 +943,10 @@ async def serve(
     endpoint: Path | str,
     host: str = DEFAULT_HOST,
     model: Model | None = None,
-    routes: Iterable[Route] | None = None,
-    engines: Engines | None = None,
-    skills: Skills | None = None,
-    prompt: PromptPlan | None = None,
-    journal: Path | str | None = None,
-    checkpoint_rows: int | None = None,
-    wait: float = DEFAULT_WAIT,
-    pty: Limits | None = None,
-    turn: Turn | None = None,
-    sandbox: WorkspaceConfig | None = None,
-    trash: bool = True,
+    program: Configured = UNCONFIGURED,
     deadline: float | None = None,
     grades: Grades | None = None,
     versions: bool = True,
-    writing: Persisting | None = None,
-    assume_public: tuple[ipaddress.IPv4Network | ipaddress.IPv6Network, ...] = (),
-    keep_chars: int = KEEP_CHARS,
     components: Iterable[Declaration] = (),
 ) -> Daemon:
     """Serve every client that reaches one address, over the trees it is given.
@@ -995,21 +967,8 @@ async def serve(
         root,
         host=host,
         model=model,
-        routes=routes,
-        engines=engines,
-        skills=skills,
-        prompt=prompt,
-        journal=journal,
-        checkpoint_rows=checkpoint_rows,
-        wait=wait,
-        pty=pty,
-        turn=turn,
-        sandbox=sandbox,
-        trash=trash,
+        program=program,
         versions=versions,
-        writing=writing,
-        assume_public=assume_public,
-        keep_chars=keep_chars,
         deadline=deadline,
         grades=grades,
         components=components,
@@ -1065,21 +1024,8 @@ async def _assembled(
     *,
     host: str,
     model: Model | None,
-    routes: Iterable[Route] | None,
-    engines: Engines | None,
-    skills: Skills | None,
-    prompt: PromptPlan | None,
-    journal: Path | str | None,
-    checkpoint_rows: int | None,
-    wait: float,
-    pty: Limits | None,
-    turn: Turn | None,
-    sandbox: WorkspaceConfig | None,
-    trash: bool,
+    program: Configured,
     versions: bool,
-    writing: Persisting | None,
-    assume_public: tuple[ipaddress.IPv4Network | ipaddress.IPv6Network, ...],
-    keep_chars: int,
     deadline: float | None,
     grades: Grades | None,
     components: Iterable[Declaration] = (),
@@ -1093,7 +1039,7 @@ async def _assembled(
     """
     registry = ComponentRegistry()
     up: dict[ComponentKey, Component] = {}
-    table = Routes(routes or ())
+    table = Routes(program.routes or ())
     # The program's own channel is a route table and a model, and a turn reaches it through the route its
     # session names. A request naming no route is refused by the channel itself: filling the first one in
     # here would be this process answering for a conversation that never said where to ask.
@@ -1101,17 +1047,17 @@ async def _assembled(
     # Which web engines this program has is decided before the prompt is, because the prompt names them:
     # `[web].engines` is the value domain of a search's argument, and a name a model cannot read is a name
     # it cannot pass.
-    web_engines = engines_for(table.routes) if engines is None else engines
+    web_engines = engines_for(table.routes) if program.engines is None else program.engines
     # Read once, here: the skills this program can see are a fact about how it was started, and the prompt
     # they are part of is the front of a cached prefix. Nothing in the tree is read for it
     # — a model that wants the workspace's own ``AGENTS.md`` reads it with the `read` call.
     answers = tuple(one.name for one in web_engines.asking())
-    plan = PromptPlan.of(skills, engines=answers) if prompt is None else prompt
+    plan = PromptPlan.of(program.skills, engines=answers) if program.prompt is None else program.prompt
     # Which tools exist is this line's answer, and the only one: a backend that was not installed is a
     # tool that is not in the table, so a call naming it is answered as a name nothing has. What a
     # *client* offers is not here: that arrives over the connection and is added to this set. A
     # tool table is a fact about the program, so one answer serves every tree it serves.
-    specs = (*BUILTIN, *net_specs(web_engines), *skill_specs(skills))
+    specs = (*BUILTIN, *net_specs(web_engines), *skill_specs(program.skills))
     # What a launcher brought, as the values it declared. A tool set is value-shaped — its whole content
     # is the providers — so reading one out of its declaration here builds an equal value
     # second instance of anything with a lifetime.
@@ -1122,9 +1068,9 @@ async def _assembled(
     # What a launcher brought is declared beside it, and a declaration that reaches for something nothing
     # declared is the registry's refusal to make — order here is dependency order.
     # The tool table is the process's too, and it is declared with everything anybody brought: which
-    # groups can be asked for is a fact about the program. ``wait`` is the
-    # round's patience with a group that is still coming up, and it comes from the file.
-    tools_declared = Declaration(Tools, kwargs={"base": specs, "sets": sets, "wait": wait})
+    # groups can be asked for is a fact about the program. ``wait`` is the round's patience with a group
+    # that is still coming up, and it comes from the file.
+    tools_declared = Declaration(Tools, kwargs={"base": specs, "sets": sets, "wait": program.wait})
     _ = registry.declare_all([Declaration(PtyBroker), *given, tools_declared])
     rule = answering_from_the_root(registry, up, only={PtyBroker}, below=ancestors)
     assembly = Assembly(registry, up=up, rule=rule)
@@ -1132,23 +1078,12 @@ async def _assembled(
         assembly,
         registry,
         up,
-        _Share(table, web_engines, plan, specs, secrets.token_hex(8), asked, skills),
-        _Defaults(
-            qualifier=host,
-            journal=journal,
-            checkpoint_rows=checkpoint_rows,
-            pty=pty,
-            turn=Turn() if turn is None else turn,
-            sandbox=sandbox,
-            trash=trash,
-            versions=versions,
-            writing=writing,
-            assume_public=assume_public,
-            keep_chars=keep_chars,
-        ),
+        _Share(table, web_engines, plan, specs, secrets.token_hex(8), asked, program.skills),
+        _Defaults(qualifier=host, program=program, versions=versions),
         patience=DEFAULT_ASK_TIMEOUT_SECONDS if deadline is None else deadline,
         graded=Grades() if grades is None else grades,
     )
+    # The process-level parts, before any tree: which tools this program can give is not a fact about a
     # The process-level parts, before any tree: which tools this program can give is not a fact about a
     # tree, and a group brought up for one conversation is up for all of them.
     started = await assembly.start(
