@@ -68,7 +68,7 @@ class Hit:
     snippet: str = ""
 
 
-class EngineFailed(Exception): # noqa: N818 — an engine that could not answer
+class EngineFailed(Exception):  # noqa: N818 — an engine that could not answer
     """One engine could not answer, in its own words.
 
     It never becomes a call's failure: :func:`search_in_order` records it and asks the next engine, and
@@ -177,9 +177,14 @@ class Provider:
 
     ``base`` is where this implementation's model endpoints are when a route names it and writes none of
     its own: a complete address such as ``https://api.deepseek.com``. A route that wrote one keeps it,
-    which is how a lookalike gateway or another region is reached. An implementation whose *other* APIs
-    live elsewhere — a vendor's platform endpoints under a version prefix its model API does not have —
-    puts that prefix in the path, because it is part of where those endpoints are.
+    which is how a lookalike gateway or another region is reached.
+
+    ``wires`` is that address for a vendor whose model API is not at one address for every wire it speaks:
+    a pair per dialect, and ``base`` answering every wire this table does not name. One vendor's
+    Anthropic-compatible API sits a segment under its root, and a route speaking it that wrote no base
+    posts there; the root stays the address of the platform's own endpoints. An implementation whose
+    *other* APIs live elsewhere — a vendor's platform endpoints under a version prefix its model API does
+    not have — puts that prefix in the path, because it is part of where those endpoints are.
     """
 
     name: str
@@ -187,6 +192,14 @@ class Provider:
     engine: EngineFactory
     routed: bool = True
     base: str = ""
+    wires: tuple[tuple[str, str], ...] = ()
+
+    def at(self, dialect: str) -> str:
+        """Where this implementation's models answer one wire: the address it gave that wire, or its base."""
+        for wire, address in self.wires:
+            if wire == dialect:
+                return address
+        return self.base
 
 
 class Providers:

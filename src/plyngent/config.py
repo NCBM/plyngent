@@ -446,8 +446,10 @@ class RouteFile(Struct, forbid_unknown_fields=True, kw_only=True):
     third-party lookalike is — it needs no provider to be configured, and so it writes its own ``base``.
 
     A route that names a provider may leave ``base`` out: the implementation knows where its own model
-    endpoints are, and that address is a complete one rather than a prefix this program finishes. A base
-    the file did write wins, which is how a lookalike gateway or another region is reached.
+    endpoints are, and that address is a complete one rather than a prefix this program finishes. One
+    vendor's model API is one address per wire, so which address a route gets is a fact about the dialect
+    it speaks. A base the file did write wins, which is how a lookalike gateway or another region is
+    reached.
     """
 
     name: str
@@ -479,8 +481,8 @@ class RouteFile(Struct, forbid_unknown_fields=True, kw_only=True):
         place that decides what this program talks to. The headers arrive as a table this file's order is
         read out of, into the tuple a request is sent with. The models arrive as a table of their own,
         whose order is the order the list is read in. And ``base`` is the file's own address, or the
-        provider's default for it: what lands on the route is always a complete one, and never an address
-        this program finished.
+        provider's address for the dialect this route speaks: what lands on the route is always a complete
+        one, and never an address this program finished.
 
         ``defaults`` is both the row an id this table does not describe is asked with and the row a
         write-back compares against, which is why it is one value: a route that describes nothing is the
@@ -491,12 +493,13 @@ class RouteFile(Struct, forbid_unknown_fields=True, kw_only=True):
         written = self.base.strip()
         # A file that wrote a base keeps it whole, version segment and all, and nothing here appends to
         # one: an address that only sometimes carries its own version is an address nobody can read off
-        # the file. Otherwise the provider knows where its own endpoints are.
+        # the file. Otherwise the provider knows where its own endpoints are, which is one address per
+        # wire: a vendor's Anthropic-compatible API is a segment under the root its other wires answer at.
         known = None if written else WEB_PROVIDERS.named(named_provider)
         route = Route(
             name=self.name,
             dialect=self.dialect,
-            base=written or ("" if known is None else known.base),
+            base=written or ("" if known is None else known.at(self.dialect)),
             secret=self.secret if self.secret.strip() else environment.get(named, ""),
             models=tuple(
                 ModelEntry(name=model, caps=declared.into_kernel(agent)) for model, declared in self.models.items()
@@ -1025,13 +1028,14 @@ def _base_refused(one: RouteFile) -> None:
     """Refuse a route with nowhere to post, before anything is asked of it.
 
     The one field a file may leave to its provider, and the one thing that is still the file's to say when
-    there is no provider: an address. A route with neither is a name, a dialect and no endpoint.
+    there is no provider: an address. A route with neither is a name, a dialect and no endpoint — an
+    address per wire means a provider has to have one for the wire the route speaks, not just a name.
     """
     if one.base.strip():
         return
     named = one.provider.strip()
     known = WEB_PROVIDERS.named(named) if named else None
-    if known is not None and known.base:
+    if known is not None and known.at(one.dialect):
         return
     msg = f"route {one.name!r} writes no base, so there is nowhere to post; add a base or name a provider"
     raise ConfigError(msg)
