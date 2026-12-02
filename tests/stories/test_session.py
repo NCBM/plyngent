@@ -369,6 +369,30 @@ async def test_a_push_of_nothing_but_blank_titles_is_the_arguments(story_with: S
     assert "todo_push failed: titles:" in "\n".join(story.screen()), "and the person sees which field it was"
 
 
+async def test_a_list_written_as_a_string_is_shown_back_as_the_list_it_was(story_with: Scripted) -> None:
+    """The refusal carries the list the model meant, drawn from the text it wrote, and the next call is its own.
+
+    Nothing is rewritten: the values are the model's, spelled as the array the field declares, and the
+    call that runs is the one that arrives that way.
+    """
+    story = await story_with(
+        calling("todo_push", {"titles": '["read the spec", "write the parser"]'}),
+        calling("todo_push", {"titles": ["read the spec", "write the parser"]}),
+        text("that is the plan"),
+    )
+
+    await story.type("plan it")
+
+    refused = (await _told(story, 1)).splitlines()
+    assert refused[-1] == (
+        'hint: todo_push(titles=["read the spec","write the parser"]) — titles, written as a list of strings'
+    ), "the field, the list it should have been, and one sentence saying which"
+    await story.finished()
+    assert await _told(story) == (
+        "pushed 2 items (1 group)\nGroup 0 (TOP):\n  [ ] 1. read the spec\n  [ ] 2. write the parser"
+    ), "the call that ran is the second one, and it is the whole plan"
+
+
 async def test_a_task_is_changed_by_its_two_numbers(story_with: Scripted) -> None:
     story = await story_with(
         calling("todo_push", {"titles": ["read the spec"]}),
