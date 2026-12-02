@@ -12,6 +12,7 @@ import pytest
 
 from plyngent.kernel.events import NoSink
 from plyngent.wire.ask import (
+    SEVERITIES,
     SILENCE,
     Agreed,
     AnyAnswer,
@@ -27,7 +28,9 @@ from plyngent.wire.ask import (
 )
 
 
-@pytest.mark.parametrize("severity", list(Severity), ids=str)
+# Both tests are about a question, so the levels they span are the ones that can become one: ``NONE``
+# never is one, and a fallback for a question that is never asked would be a value nothing reads.
+@pytest.mark.parametrize("severity", SEVERITIES, ids=str)
 async def test_nobody_is_never_a_yes_whatever_the_level(severity: Severity) -> None:
     """A question put to nobody was not allowed, and the light level does not change that."""
     agreed = await NoSink().confirm(prompt="run the tests?", severity=severity)
@@ -44,7 +47,7 @@ async def test_nobody_also_wrote_nothing_and_picked_nothing() -> None:
     assert await sink.choose(prompt="which?", options=("a", "b")) == Picked(by=By.NOBODY)
 
 
-@pytest.mark.parametrize("severity", list(Severity), ids=str)
+@pytest.mark.parametrize("severity", SEVERITIES, ids=str)
 def test_a_deadline_falls_back_to_what_the_level_said(severity: Severity) -> None:
     """The connection fills ``timeout_default`` from the level, and this is the one place it is read."""
     question = Confirmation(id=7, severity=severity, timeout_default=SILENCE[severity])
