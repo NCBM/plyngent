@@ -35,6 +35,7 @@ from plyngent.kernel.lm import (
     PrefixCache,
     Responses,
     Template,
+    Toggle,
     ToolCalls,
     codec_named,
 )
@@ -249,10 +250,11 @@ def test_thinking_is_written_in_the_shape_the_endpoint_was_told_about() -> None:
     }
     assert _body(Messages(), request, caps=_caps(thinking=Adaptive()))["thinking"] == {"type": "adaptive"}
     assert _body(Responses(), request, caps=_caps(thinking=Effort(level=Level.HIGH)))["reasoning"] == {"effort": "high"}
-    assert _body(Chat(), request, caps=_caps(thinking=Effort(level=Level.LOW)))["reasoning"] == {"effort": "low"}
+    assert _body(Chat(), request, caps=_caps(thinking=Effort(level=Level.LOW)))["reasoning_effort"] == "low"
     assert _body(Chat(), request, caps=_caps(thinking=Template(enabled=False)))["chat_template_kwargs"] == {
         "enable_thinking": False
     }
+    assert _body(Chat(), request, caps=_caps(thinking=Toggle(enabled=False)))["thinking"] == {"type": "disabled"}
 
 
 #: One value of each shape that asks for something, for the rows that declare it.
@@ -261,6 +263,7 @@ SPOKEN: dict[type, object] = {
     Adaptive: Adaptive(),
     Effort: Effort(level=Level.MEDIUM),
     Template: Template(enabled=True),
+    Toggle: Toggle(enabled=True),
 }
 
 
@@ -273,7 +276,7 @@ def test_each_row_speaks_the_shapes_this_build_has_words_for() -> None:
     """
     assert {codec.name: codec.spells for codec in DIALECTS} == {
         "messages": frozenset({Off, Budget, Adaptive}),
-        "chat-completions": frozenset({Off, Effort, Template}),
+        "chat-completions": frozenset({Off, Effort, Template, Toggle}),
         "chat-completions-legacy": frozenset({Off, Template}),
         "responses": frozenset({Off, Effort}),
     }
@@ -422,8 +425,8 @@ def test_an_answer_that_thought_nothing_owes_nothing() -> None:
 def test_the_cached_share_is_read_in_whichever_spelling_the_endpoint_reports() -> None:
     """Three spellings of "this much was already there", and silence kept apart from zero.
 
-    "the prefix was cheaper" is a countable claim. A dialect that reads one spelling
-   , which is the one answer that looks true.
+     "the prefix was cheaper" is a countable claim. A dialect that reads one spelling
+    , which is the one answer that looks true.
     """
     nested = Chat().decode(
         b'{"choices":[{"message":{"content":"x"},"finish_reason":"stop"}],'

@@ -47,6 +47,7 @@ from plyngent.kernel.lm.thinking import Level as Level
 from plyngent.kernel.lm.thinking import Off as Off
 from plyngent.kernel.lm.thinking import Template as Template
 from plyngent.kernel.lm.thinking import ThinkingSpec as ThinkingSpec
+from plyngent.kernel.lm.thinking import Toggle as Toggle
 
 #: The dialects this build speaks, one row each. A route names one by its ``name`` in
 #: the tree names a dialect at all.
