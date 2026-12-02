@@ -33,7 +33,7 @@ from msgspec import Struct
 
 from plyngent.kernel.lm.thinking import Off, ThinkingSpec
 
-DEFAULT_MAX_OUTPUT = 1024
+DEFAULT_MAX_OUTPUT = 8192
 """How much room an answer gets when nobody said: the program's own number, which a file states once and
 a model's table overrides. It sits here rather than in the configuration because it is what a
 :class:`Caps` is when its owner wrote nothing, and the kernel is handed caps and never a file.
@@ -41,6 +41,9 @@ a model's table overrides. It sits here rather than in the configuration because
 It is also what makes a discovered id writable: an endpoint answers *which ids it has* and never *how
 much room they get*, so a table written back from one has ids with nothing stated about them, and a
 cap with no default would make that table unreadable.
+
+It is big enough to think inside: what a reasoning model spends on the way to an answer is charged to
+the same room, so a small default is a truncation nobody asked for.
 """
 
 NO_LIMIT = 0
