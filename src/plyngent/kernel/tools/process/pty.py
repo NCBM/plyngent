@@ -45,7 +45,8 @@ class OpenPtyArgs(ToolArgs, kw_only=True):
     """Open a PTY session running ``command`` (argv) under the workspace.
 
     Use this for a program that expects a terminal — a REPL, an editor, anything that asks questions —
-    and then ``read_pty`` to see what it says and ``write_pty`` to answer. ``cwd`` is relative to the
+    and then ``read_pty`` to see what it says and ``write_pty`` to answer. ``command`` is an array, and
+    a list written as text is not read as one. ``cwd`` is relative to the
     workspace. A command that cannot start still opens the session: the failure arrives with the first
     read, as output and an exit code, which is what a terminal is like.
     """

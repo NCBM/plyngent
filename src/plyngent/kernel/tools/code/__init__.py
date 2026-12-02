@@ -50,6 +50,7 @@ class CodeArgs(ToolArgs, kw_only=True):
 
     ``tools`` is the whole of what the program may call, by the names a round calls them by. A name
     outside it is refused before the program starts, and the answer names what it could call instead.
+    It is an array of names, and a list written as text is not read as one.
     """
 
     code: Annotated[str, msgspec.Meta(min_length=1, description="the program, as Python source")]
