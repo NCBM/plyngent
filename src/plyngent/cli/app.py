@@ -53,7 +53,7 @@ from msgspec.structs import replace
 from plyngent.cli.grammar import Catalog, Composes, Help, Reads, Runs, Travels, Wrong, decode
 from plyngent.cli.line import Cancelled, EndOfInput, Preempted, Typed
 from plyngent.cli.offers import TERMINAL, ClientTools, dispatch
-from plyngent.cli.policy import Policy, Tally
+from plyngent.cli.policy import Policy
 from plyngent.cli.profile import Profile
 from plyngent.cli.profile import read as read_profile
 from plyngent.cli.profile import write as write_profile
@@ -160,7 +160,6 @@ class App:
     policy: Policy
     announce: Announcements | None
     _terminal: Terminal
-    _tally: Tally
     _spoken: float | None
     _leaving: asyncio.Event
     _cursor: str | None
@@ -219,10 +218,9 @@ class App:
         # Whether there is a person in front of this run to ask. A pipe is nobody, and a program that
         # waits for an answer nobody types is worse than one that says what it could have meant.
         self.interactive = interactive
-        # What this client answers by itself, and the count of what it has. Both are the
-        # frontend's own: the kernel asks and is answered, and never learns which of the two answered.
+        # What this client answers by itself. It is the frontend's own: the kernel asks and is answered,
+        # and never learns which of the two answered.
         self.policy = Policy() if policy is None else policy
-        self._tally = Tally()
         # Where a question goes when nobody answers at the prompt, or ``None`` when this run has no second
         # place to put one — a pipe, a script, or a build with no desktop. When this client
         # last announced anything is its own clock reading, because how often it may speak is a fact about
@@ -342,7 +340,6 @@ class App:
             _ = self.client.submit(Cancel(session=self.session, scope=None, reason=CancelReason.CLIENT_GONE))
             self.client.close()
             self._remember()
-        await self._closing()
         return code or (FAILED if self._failed else LEFT)
 
     # -- how far this client had read -----------------------------------------------
@@ -387,17 +384,7 @@ class App:
         except OSError:
             return
 
-    async def _closing(self) -> None:
-        """One line about what the policies answered, because nothing else will say it.
-
-        The lines during the run are what the person reads while it happens; this is what they read
-        when it stops, and for an ``--away`` run it is the only place the shape of the whole stretch
-        can be seen as a number.
-        """
-        said = self._tally.said()
-        if said:
-            await self._terminal.tell(notice(said))
-
+    # -- what the kernel says ------------------------------------------------------
     # -- what the kernel says ------------------------------------------------------
 
     async def _events(self) -> None:
@@ -512,7 +499,6 @@ class App:
         """
         answered = self.policy.answers(question)
         if answered is not None:
-            self._tally.keep(answered)
             await self._terminal.tell(notice(self.policy.said(answered)))
             return answered.reply(question)
         if question.timeout is None:

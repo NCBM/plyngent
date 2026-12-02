@@ -18,14 +18,15 @@ Two names for two promises:
   are different things to have said — and it says so once when the program starts.
 
 Both may be on at once, and then the first one with an answer gives it: ``--yolo`` is consulted first
-because it is the one that says yes. Whatever a policy answers, the screen says so — ``away: refused``
-— because a program that answers questions a person did not see has to be a program that says which
-ones it answered.
+because it is the one that says yes. Every answer leaves its own line — ``away: refused`` — so the
+person in front of the screen reads each question being settled as it happens. The run does not count
+them up at the end: what happened here is a fact of the record, where every question that was answered
+wrote a row naming the policy that answered it.
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from plyngent.wire.ask import SILENCE, Agreed, AnyAsk, By, Confirmation, Picked, Selection, Severity
@@ -140,27 +141,3 @@ class Policy:
     def said(self, answered: Answered) -> str:
         """The line one answered question leaves: which policy, and which way it went."""
         return f"{answered.policy}: {'allowed' if answered.accepted else 'refused'}"
-
-
-@dataclass
-class Tally:
-    """What the policies answered in this stretch, so the end of it is one line even when nothing answered.
-
-    The lines above are what a person reads while it happens; this is what they read when it stops,
-    because a run that answered forty questions a person did not see is a run whose shape is only
-    visible as a count.
-    """
-
-    _said: dict[str, list[bool]] = field(default_factory=dict)
-
-    def keep(self, answered: Answered) -> None:
-        """Count one answer under the policy that gave it."""
-        self._said.setdefault(answered.policy, []).append(answered.accepted)
-
-    def said(self) -> str:
-        """The one line that ends the stretch, or nothing at all when no policy answered anything."""
-        parts = [
-            f"{name}: {len(said)} answered ({sum(said)} allowed, {len(said) - sum(said)} refused)"
-            for name, said in self._said.items()
-        ]
-        return "; ".join(parts)

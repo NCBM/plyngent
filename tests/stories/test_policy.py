@@ -74,12 +74,6 @@ async def test_away_answers_each_question_as_its_own_silence_would_have(story_wi
     assert story.questions() == (), "nothing was put to somebody who said they were not there"
     assert (story.workspace / "notes.txt").read_text(encoding="utf-8") == "hi", "and the ordinary one's no held"
     assert [line for line in story.notices() if line.startswith("away:")] == ["away: allowed", "away: refused"]
-    # The count is written when the run stops, which is why the person here says goodbye and waits.
-    await story.press("ctrl-d")
-    await story.wrote("away: 2 answered")
-    assert story.notices()[-1] == "away: 2 answered (1 allowed, 1 refused)", (
-        "the end of the stretch is one line, because forty answered questions are a shape and not a list"
-    )
 
 
 async def test_answering_the_heaviest_with_a_yes_is_a_switch_of_its_own(story_with: Scripted) -> None:

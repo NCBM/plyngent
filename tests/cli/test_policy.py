@@ -7,7 +7,7 @@ one line each answer leaves on the screen.
 
 from __future__ import annotations
 
-from plyngent.cli.policy import AWAY, YOLO, Answered, Policy, Tally
+from plyngent.cli.policy import AWAY, YOLO, Answered, Policy
 from plyngent.wire.ask import Agreed, By, Confirmation, FreeText, Picked, Secret, Selection, Severity
 
 
@@ -99,14 +99,3 @@ def test_a_choice_with_nothing_in_front_of_the_person_stays_theirs() -> None:
     assert everything.answers(Selection(prompt="?", options=("a", "b"), default="c")) is None, (
         "a suggested line that is not an option is not an offer either"
     )
-
-
-def test_the_stretch_ends_with_a_count_and_nothing_at_all_when_nothing_was_answered() -> None:
-    tally = Tally()
-
-    assert tally.said() == "", "a run where nobody answered says nothing about policies"
-    tally.keep(Answered(accepted=True, policy=YOLO))
-    tally.keep(Answered(accepted=True, policy=AWAY))
-    tally.keep(Answered(accepted=False, policy=AWAY))
-
-    assert tally.said() == "yolo: 1 answered (1 allowed, 0 refused); away: 2 answered (1 allowed, 1 refused)"
