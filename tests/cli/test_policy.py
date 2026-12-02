@@ -7,13 +7,13 @@ one line each answer leaves on the screen.
 
 from __future__ import annotations
 
-from plyngent.cli.policy import AWAY, YOLO, Answered, Policy
+from plyngent.cli.policy import AFK, YOLO, Answered, Policy
 from plyngent.wire.ask import Agreed, By, Confirmation, FreeText, Picked, Secret, Selection, Severity
 
 
 def test_a_policy_answers_yes_or_no_questions_and_nothing_else() -> None:
     """A permission is what both names were promises about: words and choices are still the person's."""
-    everything = Policy(yolo=True, away=True, away_danger=True)
+    everything = Policy(yolo=True, afk=True, afk_danger=True)
 
     assert everything.answers(Secret(prompt="the api key?")) is None, "a password is never somebody's policy"
     assert everything.answers(FreeText(prompt="what next?")) is None
@@ -31,31 +31,31 @@ def test_yolo_says_yes_to_the_two_light_levels_and_stops() -> None:
     )
 
 
-def test_away_answers_each_level_as_its_own_silence_would_have() -> None:
+def test_afk_answers_each_level_as_its_own_silence_would_have() -> None:
     """The light question is a yes while it waits; the ordinary one is not."""
-    away = Policy(away=True)
+    afk = Policy(afk=True)
 
-    assert away.answers(Confirmation(prompt="?", severity=Severity.ROUTINE)) == Answered(accepted=True, policy=AWAY)
-    assert away.answers(Confirmation(prompt="?", severity=Severity.CONFIRM)) == Answered(accepted=False, policy=AWAY)
-    assert away.answers(Confirmation(prompt="?", severity=Severity.DANGER)) == Answered(accepted=False, policy=AWAY)
+    assert afk.answers(Confirmation(prompt="?", severity=Severity.ROUTINE)) == Answered(accepted=True, policy=AFK)
+    assert afk.answers(Confirmation(prompt="?", severity=Severity.CONFIRM)) == Answered(accepted=False, policy=AFK)
+    assert afk.answers(Confirmation(prompt="?", severity=Severity.DANGER)) == Answered(accepted=False, policy=AFK)
 
 
 def test_answering_a_dangerous_question_with_a_yes_is_a_second_switch() -> None:
     """ "I am not here" and "I am not here and you may run anything" are different things to have said."""
-    answered = Policy(away=True, away_danger=True).answers(Confirmation(prompt="?", severity=Severity.DANGER))
+    answered = Policy(afk=True, afk_danger=True).answers(Confirmation(prompt="?", severity=Severity.DANGER))
 
-    assert answered == Answered(accepted=True, policy=AWAY)
+    assert answered == Answered(accepted=True, policy=AFK)
 
 
 def test_both_on_at_once_is_the_first_one_with_an_answer() -> None:
-    """``--yolo`` is consulted first because it is the one that says yes; away never overwrites it."""
-    both = Policy(yolo=True, away=True)
+    """``--yolo`` is consulted first because it is the one that says yes; afk never overwrites it."""
+    both = Policy(yolo=True, afk=True)
 
     assert both.answers(Confirmation(prompt="?", severity=Severity.CONFIRM)) == Answered(accepted=True, policy=YOLO), (
-        "away would have refused this one, and it does not get the chance to"
+        "afk would have refused this one, and it does not get the chance to"
     )
-    assert both.answers(Confirmation(prompt="?", severity=Severity.DANGER)) == Answered(accepted=False, policy=AWAY), (
-        "the heaviest question is away's, because yolo has nothing to say about it"
+    assert both.answers(Confirmation(prompt="?", severity=Severity.DANGER)) == Answered(accepted=False, policy=AFK), (
+        "the heaviest question is afk's, because yolo has nothing to say about it"
     )
 
 
@@ -81,19 +81,19 @@ def test_a_choice_that_names_its_own_default_is_answered_with_it() -> None:
     """
     question = Selection(prompt="keep going?", options=("again", "stop"), default="again")
 
-    answered = Policy(away=True).answers(question)
-    assert answered == Answered(accepted=True, policy=AWAY, picked="again")
-    assert answered is not None and answered.reply(question) == Picked(id=0, value="again", by=By.POLICY, policy=AWAY)
+    answered = Policy(afk=True).answers(question)
+    assert answered == Answered(accepted=True, policy=AFK, picked="again")
+    assert answered is not None and answered.reply(question) == Picked(id=0, value="again", by=By.POLICY, policy=AFK)
 
     assert Policy(yolo=True).answers(question) == Answered(accepted=True, policy=YOLO, picked="again")
-    assert Policy(yolo=True, away=True).answers(question) == Answered(accepted=True, policy=YOLO, picked="again"), (
+    assert Policy(yolo=True, afk=True).answers(question) == Answered(accepted=True, policy=YOLO, picked="again"), (
         "the first one with an answer gives it, which is the rule a confirmation already follows"
     )
 
 
 def test_a_choice_with_nothing_in_front_of_the_person_stays_theirs() -> None:
     """No default, or a default that is not one of the options: nobody is offered anything, so nobody speaks."""
-    everything = Policy(yolo=True, away=True, away_danger=True)
+    everything = Policy(yolo=True, afk=True, afk_danger=True)
 
     assert everything.answers(Selection(prompt="?", options=("a", "b"))) is None
     assert everything.answers(Selection(prompt="?", options=("a", "b"), default="c")) is None, (

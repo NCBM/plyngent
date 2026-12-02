@@ -320,7 +320,7 @@ class App:
 
     async def _served(self, drawing: asyncio.Task[None]) -> int:
         """Say what this client can run, serve the connection, and give the terminal back afterwards."""
-        if self.policy.away_danger:
+        if self.policy.afk_danger:
             # Once, before anything is asked: a program that will answer the heaviest questions with a
             # yes says so up front, and nobody has to discover it afterwards.
             await self._terminal.tell(notice(self.policy.opening()))

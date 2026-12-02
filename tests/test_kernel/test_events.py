@@ -69,7 +69,7 @@ def test_the_other_kinds_of_question_have_no_fallback_to_read() -> None:
 
 def test_an_answer_travels_with_who_gave_it() -> None:
     """The record says a person, a policy by name, a deadline, or nobody — and never says nothing."""
-    politer = Agreed(id=3, accepted=True, by=By.POLICY, policy="away")
+    politer = Agreed(id=3, accepted=True, by=By.POLICY, policy="afk")
 
     assert msgspec.json.decode(msgspec.json.encode(politer), type=AnyAnswer) == politer
     with pytest.raises(msgspec.ValidationError):

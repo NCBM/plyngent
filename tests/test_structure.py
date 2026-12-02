@@ -992,7 +992,7 @@ def test_every_denial_kind_has_one_sentence() -> None:
 def test_the_kernel_does_not_know_the_names_of_the_policies() -> None:
     """A policy is a frontend's business — a kernel that knew either word would be a kernel with a mode.
 
-    ``--yolo`` and ``--away`` are what a *client* answers with. The kernel asks and is
+    ``--yolo`` and ``--afk`` are what a *client* answers with. The kernel asks and is
     answered, so the words cannot appear below the boundary: a tool, a policy or the wire that knew
     them could act on "what mode is this run in", which is the coupling this rewrite exists to end.
     """

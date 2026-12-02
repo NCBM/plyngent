@@ -114,7 +114,7 @@ connection is made to something it has no tree to say about.
     help="talk to the kernel serving at this address, or at this user's own address",
 )
 @click.option("--yolo", "yolo", is_flag=True, help="answer the light and ordinary questions with a yes")
-@click.option("--away", "away", is_flag=True, help="answer each question as its own silence would have")
+@click.option("--afk", "afk", is_flag=True, help="answer each question as its own silence would have")
 @click.option(
     "-p",
     "--print",
@@ -124,10 +124,10 @@ connection is made to something it has no tree to say about.
     help="send one message, wait for its turn, and exit",
 )
 @click.option(
-    "--away-danger",
-    "away_danger",
+    "--afk-danger",
+    "afk_danger",
     is_flag=True,
-    help="and answer the heaviest questions with a yes too; implies --away",
+    help="and answer the heaviest questions with a yes too; implies --afk",
 )
 @click.option(
     "--plugin",
@@ -165,8 +165,8 @@ def main(
     no_color: bool,
     no_diff: bool,
     yolo: bool,
-    away: bool,
-    away_danger: bool,
+    afk: bool,
+    afk_danger: bool,
     once: str | None,
     debug: bool,
 ) -> None:
@@ -202,8 +202,8 @@ def main(
                 no_color=no_color,
                 no_diff=no_diff,
                 yolo=yolo,
-                away=away,
-                away_danger=away_danger,
+                afk=afk,
+                afk_danger=afk_danger,
                 once=once,
                 serve_at=serve_at,
                 connect_at=connect_at,
@@ -269,8 +269,8 @@ async def run(
     no_color: bool = False,
     no_diff: bool = False,
     yolo: bool = False,
-    away: bool = False,
-    away_danger: bool = False,
+    afk: bool = False,
+    afk_danger: bool = False,
     once: str | None = None,
     serve_at: Path | str | None = None,
     connect_at: Path | str | None = None,
@@ -293,7 +293,7 @@ async def run(
     settings = config.load(config_path)
     # What this client answers by itself is a flag: a policy is about *this* run,
     # while the file says how the program starts.
-    policy = Policy(yolo=yolo, away=away or away_danger, away_danger=away_danger)
+    policy = Policy(yolo=yolo, afk=afk or afk_danger, afk_danger=afk_danger)
     return await _serve(
         session=session,
         root=workspace,
@@ -528,7 +528,7 @@ async def _talk(
     catalog = build(client.manifest, session=session)
     # A pipe has nobody to ask, and ``-p`` asked for one message and no questions: both are a run that
     # must not wait for an answer, so the model it asks for is the one it remembers or none at all
-    #. The same fact decides whether a question can be put anywhere else either: a run with no
+    # . The same fact decides whether a question can be put anywhere else either: a run with no
     # prompt has no second place to lose the person from.
     interactive = not _plain(sys.stdin) and once is None
     app = App(
