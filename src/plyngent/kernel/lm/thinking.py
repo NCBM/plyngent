@@ -4,8 +4,9 @@ There is no one field for "think harder". The three dialects in this package spe
 vendors on one wire spell it two more, so what a route can say is a *shape*: a token
 budget, the model's own choice, an effort level, a vendor's own switch, or the chat template's switch. Each
 shape is one small value here, and which of them a dialect can write is that dialect's own declaration
-(:attr:`plyngent.kernel.lm.codec.Codec.spells`) — so a route asking for a shape its endpoint cannot be
-told is refused where the file is read,.
+(:attr:`plyngent.kernel.lm.codec.Codec.spells`) — so a shape a route *states* for an endpoint that cannot
+be told it is refused where the file is read, while a program-wide default that one wire cannot spell
+leaves that route asking nothing.
 
 **Off is a shape and the default.** It says the request carries nothing at all, which is not the same as
 asking for no thinking: a model that thinks by default keeps doing so, and a route that wants that

@@ -1211,7 +1211,7 @@ class Serving:
         except ModelFailed as failed:
             self._say(PersistRefused(session=session, route=route.name, problem=_listing_problem(failed)))
             return
-        written = found.host.writing.write_models(route.name, route.described(offered))
+        written = found.host.writing.write_models(route.name, route.described(offered), route.unlisted)
         if written.problem is not None:
             self._say(PersistRefused(session=session, route=route.name, problem=written.problem))
             return

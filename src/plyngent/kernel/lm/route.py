@@ -135,10 +135,10 @@ class Route(Struct, frozen=True, kw_only=True):
     what ``--persist`` turns into a table by asking the endpoint which ids it has.
     """
     unlisted: Caps = Caps()
-    """What a model this route does not describe is asked with: the file's ``[agent]`` defaults, which is
-    also what every field a described model leaves out falls back to. One value for the whole class of
-    undescribed ids, because they are one fact — nothing is known about this one — and a number
-    invented here would be a claim about a model nobody described.
+    """What a model this route does not describe is asked with: the file's ``[[route]]`` row, and ``[agent]``
+    behind it, which is also what every field a described model leaves out falls back to. One value for
+    the whole class of undescribed ids, because they are one fact — nothing is known about this one —
+    and a number invented here would be a claim about a model nobody described.
     """
     prefix_cache: PrefixCache = PrefixCache.NONE
     """How this endpoint is told to reuse the front of a prompt. The route's: what a
@@ -180,9 +180,9 @@ class Route(Struct, frozen=True, kw_only=True):
 
         A model table is a *description*, not an admission list. An id it names is asked with that row's
         caps; an id it does not name — including every id of a route whose table is empty — is asked with
-        :attr:`unlisted`, which is the file's own ``[agent]`` defaults. A file written to try an endpoint
-        out is the ordinary new profile, and one that would have to list its models before it could ask
-        anything is a file that cannot be typed from memory.
+        :attr:`unlisted`, which is the route's own row with the file's ``[agent]`` table behind it. A file
+        written to try an endpoint out is the ordinary new profile, and one that would have to list its
+        models before it could ask anything is a file that cannot be typed from memory.
         """
         if not model:
             return None

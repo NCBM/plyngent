@@ -82,9 +82,10 @@ class Codec(ABC):
 
     spells: frozenset[type] = frozenset({Off})
     """Which of :mod:`plyngent.kernel.lm.thinking`'s shapes this dialect can write, as one declaration and
-    not three. A route whose model asks to think in a shape its dialect does not name is refused where
-    the configuration is read: the alternative is a request body with a field nothing reads, and
-    a 400 on the first turn as the only report of it.
+    not three. A shape a route states for a model of this dialect that has no word for it is refused
+    where the configuration is read: the alternative is a request body with a field nothing reads, and
+    a 400 on the first turn as the only report of it. A shape inherited from ``[agent]`` is not a
+    statement about this endpoint, so a wire that cannot spell it asks nothing.
     """
 
     @abstractmethod

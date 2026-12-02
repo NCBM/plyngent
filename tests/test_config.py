@@ -25,7 +25,7 @@ from plyngent.kernel.journal import DEFAULT_CHECKPOINT_ROWS
 from plyngent.kernel.lm import ToolCalls
 from plyngent.kernel.lm.caps import DEFAULT_MAX_OUTPUT
 from plyngent.kernel.lm.route import Posted, RouteWeb
-from plyngent.kernel.lm.thinking import Budget, Toggle
+from plyngent.kernel.lm.thinking import Adaptive, Budget, Effort, Level, Off, Toggle
 from plyngent.kernel.model import Request, User
 from plyngent.kernel.net.web import DEFAULT_TIMEOUT as WEB_TIMEOUT
 from plyngent.kernel.pty.registry import (
@@ -382,6 +382,67 @@ def test_a_model_asking_for_a_shape_its_dialect_lacks_is_refused_by_name(tmp_pat
         _ = config.load(path)
 
 
+def test_a_route_states_how_all_of_its_models_are_asked_to_think(tmp_path: Path) -> None:
+    """One wire, one word: a route says how its models think, and a model of it says nothing extra.
+
+    The shapes are the wire's — a token budget or the model's own choice on ``messages``, an effort level
+    on ``responses`` — so one program-wide shape is not a thing every route can honour, and a decision made
+    for a route must not have to be copied down the table of every id that route answers.
+    """
+    path = _written(
+        tmp_path,
+        '[[route]]\nname = "one"\ndialect = "messages"\nbase = "http://x"\n'
+        '\n[route.thinking]\nshape = "adaptive"\n'
+        '\n[route.models."talker"]\nmax_output = 64\n'
+        '\n[route.models."thinker"]\nmax_output = 64\n'
+        '\n[route.models."thinker".thinking]\nshape = "budget"\ntokens = 8000\n',
+    )
+
+    route = config.load(path).routes.named("one")
+
+    assert route is not None
+    assert route.unlisted.thinking == Adaptive(), "an id the table does not describe is asked the route's way"
+    assert [one.caps.thinking for one in route.models] == [Adaptive(), Budget(tokens=8000)], (
+        "and a model that states its own shape keeps it"
+    )
+
+
+def test_a_route_stating_a_shape_its_dialect_lacks_is_refused(tmp_path: Path) -> None:
+    """A route's own word is a claim about this endpoint, and a claim its wire cannot carry is a mistake."""
+    path = _written(
+        tmp_path,
+        '[[route]]\nname = "one"\ndialect = "messages"\nbase = "http://x"\n'
+        '\n[route.thinking]\nshape = "effort"\nlevel = "high"\n',
+    )
+
+    with pytest.raises(config.ConfigError, match="route 'one'"):
+        _ = config.load(path)
+
+
+def test_a_program_wide_shape_a_wire_cannot_spell_asks_nothing_on_that_route(tmp_path: Path) -> None:
+    """An inherited shape is a default and not a claim, so a wire without the word for it still loads.
+
+    ``[agent]`` answers for a whole program and the wires spell thinking differently: one level for the
+    route that has the word, and nothing at all for the route that has none. Refusing the file instead
+    would make every route pay for the most specific shape any of them needs.
+    """
+    path = _written(
+        tmp_path,
+        '[agent.thinking]\nshape = "effort"\nlevel = "high"\n'
+        '[[route]]\nname = "words"\ndialect = "messages"\nbase = "http://x"\n'
+        '[[route]]\nname = "levels"\ndialect = "responses"\nbase = "http://x"\n',
+    )
+
+    settings = config.load(path)
+    words = settings.routes.named("words")
+    levels = settings.routes.named("levels")
+
+    assert words is not None and words.unlisted.thinking == Off(), "the wire with no word for it asks nothing"
+    assert levels is not None and levels.unlisted.thinking == Effort(level=Level.HIGH), (
+        "and the wire that has the word is asked it"
+    )
+
+
 def test_a_write_back_leaves_the_file_as_the_kernel_reads_it(tmp_path: Path) -> None:
     """one method, four gates, and a file that says what the kernel holds and nothing more.
 
@@ -398,7 +459,7 @@ def test_a_write_back_leaves_the_file_as_the_kernel_reads_it(tmp_path: Path) -> 
     route = settings.routes.named("local")
     assert route is not None
 
-    written = config.Writer(settings.source, settings.text, settings.defaults).write_models(route.name, route.models)
+    written = config.Writer(settings.source, settings.text).write_models(route.name, route.models, route.unlisted)
 
     assert written.problem is None and Path(written.path) == path
     text = path.read_text(encoding="utf-8")
@@ -424,7 +485,7 @@ def test_a_write_back_writes_no_default_value(tmp_path: Path) -> None:
     route = settings.routes.named("local")
     assert route is not None
 
-    written = config.Writer(settings.source, settings.text, settings.defaults).write_models(route.name, route.models)
+    written = config.Writer(settings.source, settings.text).write_models(route.name, route.models, route.unlisted)
 
     assert written.problem is None
     text = path.read_text(encoding="utf-8")
@@ -432,6 +493,33 @@ def test_a_write_back_writes_no_default_value(tmp_path: Path) -> None:
     assert "64000" in text and "2048" in text
     plain = config.load(path).routes.named("local")
     assert plain is not None and [one.caps.max_output for one in plain.models] == [2048, 64000]
+
+
+def test_a_write_back_leaves_the_route_s_own_shape_where_it_was_stated(tmp_path: Path) -> None:
+    """A table of names stays a table of names: the route already says how its models think.
+
+    What a row is compared against is the row the route asks an id it does not describe with, so a shape
+    stated once on the route is not copied into every id: one decision stays one line, whatever the number
+    of models the endpoint happens to offer.
+    """
+    path = _written(
+        tmp_path,
+        '[[route]]\nname = "local"\ndialect = "messages"\nbase = "http://x"\n\n[route.thinking]\nshape = "adaptive"\n',
+    )
+    settings = config.load(path)
+    route = settings.routes.named("local")
+    assert route is not None
+
+    written = config.Writer(settings.source, settings.text).write_models(
+        route.name, route.described(("small", "large")), route.unlisted
+    )
+
+    assert written.problem is None
+    text = path.read_text(encoding="utf-8")
+    assert text.count("shape = ") == 1, "the one line the route states, and nothing per model"
+    again = config.load(path).routes.named("local")
+    assert again is not None and [one.name for one in again.models] == ["small", "large"]
+    assert {one.caps.thinking for one in again.models} == {Adaptive()}, "and each reads back with the route's shape"
 
 
 def test_a_file_somebody_edited_is_not_overwritten(tmp_path: Path) -> None:
@@ -446,7 +534,7 @@ def test_a_file_somebody_edited_is_not_overwritten(tmp_path: Path) -> None:
     assert route is not None
     _ = path.write_text(path.read_text(encoding="utf-8") + "\n# mine\n", encoding="utf-8")
 
-    written = config.Writer(settings.source, settings.text, settings.defaults).write_models(route.name, route.models)
+    written = config.Writer(settings.source, settings.text).write_models(route.name, route.models, route.unlisted)
 
     assert written.problem is PersistProblem.STALE
     assert path.read_text(encoding="utf-8").endswith("# mine\n"), "and the other person's edit is still there"
@@ -459,8 +547,10 @@ def test_a_route_the_file_does_not_declare_has_no_table_to_write(tmp_path: Path)
         '\n[route.models."small"]\nmax_output = 64\n',
     )
     settings = config.load(path)
+    local = settings.routes.named("local")
+    assert local is not None
 
-    written = config.Writer(settings.source, settings.text, settings.defaults).write_models("elsewhere", ())
+    written = config.Writer(settings.source, settings.text).write_models("elsewhere", (), local.unlisted)
 
     assert written.problem is PersistProblem.NOT_IN_FILE
 
@@ -483,7 +573,7 @@ def test_a_write_that_would_not_read_back_is_not_made(tmp_path: Path, monkeypatc
     monkeypatch.setattr(config, "_decoded", refuse)
     before = path.read_text(encoding="utf-8")
 
-    written = config.Writer(settings.source, settings.text, settings.defaults).write_models(route.name, route.models)
+    written = config.Writer(settings.source, settings.text).write_models(route.name, route.models, route.unlisted)
 
     assert written.problem is PersistProblem.INVALID
     assert path.read_text(encoding="utf-8") == before, "and nothing was replaced"

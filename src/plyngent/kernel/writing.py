@@ -27,6 +27,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Protocol
 
 if TYPE_CHECKING:
+    from plyngent.kernel.lm.caps import Caps
     from plyngent.kernel.lm.route import ModelEntry
     from plyngent.wire.event import PersistProblem
 
@@ -42,10 +43,11 @@ class Written:
 class Persisting(Protocol):
     """A configuration that can be written back, as the kernel is allowed to see it."""
 
-    def write_models(self, route: str, models: tuple[ModelEntry, ...]) -> Written:
+    def write_models(self, route: str, models: tuple[ModelEntry, ...], defaults: Caps) -> Written:
         """Write *models* as *route*'s table, and answer what became of the file.
 
-        ``problem`` is ``None`` when the file now says what the kernel holds; anything else is the reason
-        it does not, and the file is untouched.
+        ``defaults`` is the row the route asks an id it does not describe with, which is what a row is
+        compared against. ``problem`` is ``None`` when the file now says what the kernel holds; anything
+        else is the reason it does not, and the file is untouched.
         """
         ...

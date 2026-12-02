@@ -371,12 +371,22 @@ class AgentFile(Struct, forbid_unknown_fields=True, kw_only=True):
     persona: str | None = None
     tool_directives: str | None = None
     thinking: ThinkingSpec | None = None
-    """What a model inherits when its own table omits the field. A stated field on the model wins, including
-    a thinking shape of ``off``: omission is the only way to take the default.
+    """What a model inherits when neither its route nor its own table states the field. A stated field
+    wins, including a thinking shape of ``off``: omission is the only way to take this one. A route
+    whose dialect has no word for the shape here asks nothing instead of refusing the file: this row is
+    a program's default, and a default one wire cannot honour is not a mistake to stop for.
     """
     max_output: Annotated[int, msgspec.Meta(gt=0)] = DEFAULT_MAX_OUTPUT
     context_window: Annotated[int, msgspec.Meta(ge=0)] = 0
     max_tool_result_chars: Annotated[int, msgspec.Meta(ge=1)] = KEEP_CHARS
+
+    def caps(self) -> Caps:
+        """What this table says a model gets, as the row a route starts from and a program's own."""
+        return Caps(
+            thinking=Off() if self.thinking is None else self.thinking,
+            max_output=self.max_output,
+            context_window=self.context_window,
+        )
 
 
 class NetFile(Struct, forbid_unknown_fields=True, kw_only=True):
@@ -403,9 +413,9 @@ class NetFile(Struct, forbid_unknown_fields=True, kw_only=True):
 class ModelFile(Struct, forbid_unknown_fields=True, kw_only=True):
     """One ``[route.models."<id>"]`` row: the caps it states, and nothing for the ones it leaves out.
 
-    A field left out is the global default (:class:`AgentFile`), which is a different fact from a field
-    set to the same value the default happens to have. ``msgspec.UNSET`` is how the decode keeps that
-    difference, and :meth:`into_kernel` is the one place it is resolved.
+    A field left out is the row its route asks an id it does not describe with, which is a different fact
+    from a field set to the same value that row happens to have. ``msgspec.UNSET`` is how the decode keeps
+    that difference, and :meth:`into_kernel` is the one place it is resolved.
     """
 
     pictures: bool | msgspec.UnsetType = msgspec.UNSET
@@ -415,19 +425,15 @@ class ModelFile(Struct, forbid_unknown_fields=True, kw_only=True):
     context_window: Annotated[int, msgspec.Meta(ge=0)] | msgspec.UnsetType = msgspec.UNSET
     stream: bool | msgspec.UnsetType = msgspec.UNSET
 
-    def into_kernel(self, agent: AgentFile) -> Caps:
-        """One model's caps: what this row stated, and the global default for every field it left out."""
+    def into_kernel(self, fallback: Caps) -> Caps:
+        """One model's caps: what this row stated, and its route's row for every field it left out."""
         return Caps(
-            pictures=False if self.pictures is msgspec.UNSET else self.pictures,
-            tools=ToolCalls.ONE if self.tools is msgspec.UNSET else self.tools,
-            thinking=(
-                (Off() if agent.thinking is None else agent.thinking)
-                if self.thinking is msgspec.UNSET
-                else self.thinking
-            ),
-            max_output=agent.max_output if self.max_output is msgspec.UNSET else self.max_output,
-            context_window=agent.context_window if self.context_window is msgspec.UNSET else self.context_window,
-            stream=False if self.stream is msgspec.UNSET else self.stream,
+            pictures=fallback.pictures if self.pictures is msgspec.UNSET else self.pictures,
+            tools=fallback.tools if self.tools is msgspec.UNSET else self.tools,
+            thinking=fallback.thinking if self.thinking is msgspec.UNSET else self.thinking,
+            max_output=fallback.max_output if self.max_output is msgspec.UNSET else self.max_output,
+            context_window=fallback.context_window if self.context_window is msgspec.UNSET else self.context_window,
+            stream=fallback.stream if self.stream is msgspec.UNSET else self.stream,
         )
 
 
@@ -454,9 +460,9 @@ class RouteFile(Struct, forbid_unknown_fields=True, kw_only=True):
     ``[route.models."<id>"]`` describes the models a person wants numbers stated for: one gateway serves
     several ids, what one of them can do is nobody else's fact, and *which* of them answers a conversation
     is that conversation's setting. It is a table of descriptions and never an admission list — a route
-    that names none is the ordinary new profile, and an id it does not name is asked with the ``[agent]``
-    defaults. Requiring it would make a file that cannot be typed from memory the price of trying an
-    endpoint out, and it is what ``--persist`` fills in by asking the endpoint.
+    that names none is the ordinary new profile, and an id it does not name is asked with this route's own
+    row (:meth:`row`). Requiring it would make a file that cannot be typed from memory the price of trying
+    an endpoint out, and it is what ``--persist`` fills in by asking the endpoint.
 
     ``provider`` is a different axis from ``dialect``: the first says *who* the endpoint is (and so what its
     web half can do), the second how it talks. Empty is a plain compatible endpoint, which is what a
@@ -484,6 +490,13 @@ class RouteFile(Struct, forbid_unknown_fields=True, kw_only=True):
     auth: tuple[str, str] | None = None
     models: dict[str, ModelFile] = msgspec.field(default_factory=dict)
     """``[route.models."<id>"]``: the models this endpoint offers, each as its own caps."""
+    thinking: ThinkingSpec | msgspec.UnsetType = msgspec.UNSET
+    """How every model of this endpoint is asked to think, when its own row states nothing. One route is
+    one wire, and the shapes a wire has for thinking are the wire's: two endpoints that want the same
+    amount of thinking do not always have the same word for it, so a single program-wide shape would
+    force a person to copy the other one down every model of the route that cannot say it. Omission is
+    the ``[agent]`` shape, when this dialect spells it.
+    """
     prefix_cache: PrefixCache = PrefixCache.NONE
     """How this endpoint is told to reuse the front of a prompt, which the model does not decide."""
     attempts: tuple[float, ...] = ()
@@ -492,7 +505,23 @@ class RouteFile(Struct, forbid_unknown_fields=True, kw_only=True):
     provider: str = ""
     web: RouteWebFile | None = None
 
-    def into_kernel(self, environment: Mapping[str, str], agent: AgentFile, defaults: Caps) -> Route:
+    def row(self, agent: AgentFile) -> Caps:
+        """What this route asks an id it does not describe with: this route's word, and the program's rest.
+
+        ``thinking`` is the field a route answers for itself, because it is the one a wire spells and the
+        routes of one program need not share a wire. A route that states none takes the program's shape
+        when this dialect has a word for it and asks nothing when it has none: a program-wide default is
+        a suggestion each endpoint may be unable to honour, and an incomplete row must not stop the
+        program from starting. A shape the route *did* state is its author's claim about this endpoint,
+        and that is checked where the file is read.
+        """
+        inherited = Off() if agent.thinking is None else agent.thinking
+        codec = codec_named(self.dialect)
+        able = codec is None or type(inherited) in codec.spells
+        shape = self.thinking if self.thinking is not msgspec.UNSET else (inherited if able else Off())
+        return msgspec.structs.replace(agent.caps(), thinking=shape)
+
+    def into_kernel(self, environment: Mapping[str, str], agent: AgentFile) -> Route:
         """One declared route as the kernel's own value: the fields a file spells differently, and no judgement.
 
         The credential arrives as the value itself or as the name of the variable that holds it, and what
@@ -503,12 +532,13 @@ class RouteFile(Struct, forbid_unknown_fields=True, kw_only=True):
         provider's address for the dialect this route speaks: what lands on the route is always a complete
         one, and never an address this program finished.
 
-        ``unlisted`` is the same row an id this table does not name is asked with, and it is what
-        ``[agent]`` says: a route that describes no model at all is a route whose every id is asked with
-        the program's own numbers, which is the profile somebody writes to try an endpoint out. It is also
-        the row a write-back compares against, which is why the two are one value: an id whose room nobody
-        stated is written as a name and reads back as one.
+        ``unlisted`` is the same row an id this table does not name is asked with, and it is :meth:`row`
+        says: a route that describes no model at all is a route whose every id is asked with the route's
+        own numbers, which is the profile somebody writes to try an endpoint out. It is also the row a
+        write-back compares against, which is why the two are one value: an id whose room nobody stated is
+        written as a name and reads back as one.
         """
+        fallback = self.row(agent)
         named = self.secret_from_env.strip()
         named_provider = self.provider.strip()
         written = self.base.strip()
@@ -523,9 +553,9 @@ class RouteFile(Struct, forbid_unknown_fields=True, kw_only=True):
             base=written or ("" if known is None else known.at(self.dialect)),
             secret=self.secret if self.secret.strip() else environment.get(named, ""),
             models=tuple(
-                ModelEntry(name=model, caps=declared.into_kernel(agent)) for model, declared in self.models.items()
+                ModelEntry(name=model, caps=declared.into_kernel(fallback)) for model, declared in self.models.items()
             ),
-            unlisted=defaults,
+            unlisted=fallback,
             prefix_cache=self.prefix_cache,
             attempts=self.attempts,
             timeout=self.timeout,
@@ -630,10 +660,6 @@ class Settings:
     sandbox: WorkspaceConfig = field(default_factory=WorkspaceConfig)
     trash: bool = True
     journal: Path | None = None
-    defaults: Caps = field(default_factory=Caps)
-    """The caps a model gets when its own table states nothing: one value, resolved once, so a write-back
-    can tell "the file chose this" from "nobody wrote anything and this is the program's number".
-    """
     plugins: tuple[str, ...] = ()
     """The installed plugins this program starts with, in the order the file lists them. Names and not
     declarations: what a name brings is a fact about this machine, so it is resolved where the kernel
@@ -732,23 +758,23 @@ class Writer:
 
     path: Path
     _text: str
-    _defaults: Caps
-    """What a model gets when nobody states anything. A write-back compares against it, so a value the
-    program would have supplied anyway never reaches the file.
-    """
 
-    def __init__(self, path: Path, text: str, defaults: Caps) -> None:
+    def __init__(self, path: Path, text: str) -> None:
         self.path = path
         self._text = text
-        self._defaults = defaults
 
-    def write_models(self, route: str, models: tuple[ModelEntry, ...]) -> Written:
+    def write_models(self, route: str, models: tuple[ModelEntry, ...], defaults: Caps) -> Written:
         """Write *models* as *route*'s table, or answer why the file was left exactly as it was.
 
         Four gates, in this order, because each is cheaper than the next and a later one would be working
         on a file that is already wrong: the text is the one this process read (``STALE``), the route is
         one the file declares (``NOT_IN_FILE``), the result reads back as a configuration (``INVALID``),
         and the write is a rename (``REFUSED``).
+
+        ``defaults`` is the row this route asks an id it does not describe with, and it is what one row of
+        the table is compared against: a value the route already says for every model it answers is not
+        one somebody chose for this one, and spelling it out would turn one route's decision into as many
+        model decisions as the endpoint has ids.
         """
         try:
             current = self.path.read_text(encoding="utf-8")
@@ -760,7 +786,7 @@ class Writer:
         declared = _declared(document, route)
         if declared is None:
             return Written(problem=PersistProblem.NOT_IN_FILE)
-        declared["models"] = _models_table(models, self._defaults)
+        declared["models"] = _models_table(models, defaults)
         written = tomlkit.dumps(document)
         try:
             _ = _decoded(written, self.path)
@@ -792,7 +818,7 @@ def _declared(document: TOMLDocument, route: str) -> Table | None:
 def _models_table(models: tuple[ModelEntry, ...], defaults: Caps) -> Table:
     """One route's models as the file spells them: a table per id, and inside it the keys that speak.
 
-    A model whose caps are all the program's default is a name and nothing else, and that is written as an
+    A model whose caps are all the route's own row is a name and nothing else, and that is written as an
     empty table: naming a model is one decision, stating a number for it is another. An id discovered from
     the endpoint is exactly that case — a listing says which ids exist and nothing about their room — so a
     table written by ``--persist`` is a list of names, which is the whole of what the endpoint said.
@@ -806,13 +832,13 @@ def _models_table(models: tuple[ModelEntry, ...], defaults: Caps) -> Table:
 
 
 def _said_caps(caps: Caps, defaults: Caps) -> dict[str, object]:
-    """One model's caps as the keys a file needs: what somebody chose, and nothing the program does anyway.
+    """One model's caps as the keys a file needs: what somebody chose, and nothing the route says anyway.
 
-    The comparison is against *this program's* default caps, not against ``Caps``' own field defaults:
-    the two stopped being the same the moment ``[agent]`` grew the numbers a model inherits. A value equal
-    to the program's default is one nobody wrote, and writing it back would say "somebody chose this"
-    about a line they never wrote; a table restating every default would also be longer than the one it
-    replaced, for saying the same thing.
+    The comparison is against the row *this route* asks an id it does not describe with, not against
+    ``Caps``' own field defaults: the two stopped being the same the moment ``[agent]`` grew the numbers a
+    model inherits. A value equal to the route's row is one nobody wrote, and writing it back would say
+    "somebody chose this" about a line they never wrote; a table restating every default would also be
+    longer than the one it replaced, for saying the same thing.
     """
     plain = msgspec.structs.asdict(defaults)
     said = msgspec.structs.asdict(caps)
@@ -897,11 +923,7 @@ def _settings(
     """
     _refused(parsed, environment)
     agent = parsed.agent or AgentFile()
-    # One value for both doors: the row an undescribed id is asked with, and the row a write-back compares
-    # against. They are the same caps, so an id whose room nobody stated is written as a name and reads back
-    # as one — which is what a table discovered from an endpoint is made of.
-    defaults = ModelFile().into_kernel(agent)
-    routes = tuple(one.into_kernel(environment, agent, defaults) for one in parsed.route)
+    routes = tuple(one.into_kernel(environment, agent) for one in parsed.route)
     skills = parsed.skills or SkillsFile()
     journal = parsed.journal or JournalFile()
     return Settings(
@@ -919,7 +941,6 @@ def _settings(
         journal=_resolved(journal.path, path) if journal.path else None,
         checkpoint_rows=journal.checkpoint_rows,
         max_tool_result_chars=agent.max_tool_result_chars,
-        defaults=defaults,
         assume_public=(parsed.net or NetFile()).into_kernel(),
         plugins=(parsed.plugins or PluginsFile()).enable,
         mcp=(parsed.mcp or McpFile()).into_kernel(path),
@@ -938,22 +959,20 @@ def _refused(parsed: ConfigFile, environment: Mapping[str, str]) -> None:
     sentence a person reads.
     """
     seen: set[str] = set()
-    agent = parsed.agent or AgentFile()
     for one in parsed.route:
         _once(one.name, seen, f"two routes are named {one.name!r}; a session's setting could mean either")
         codec = codec_named(one.dialect)
         if codec is None:
             msg = f"route {one.name!r} names the dialect {one.dialect!r}, which this build does not speak"
             raise ConfigError(msg)
-        fallback = ModelFile().into_kernel(agent)
-        if type(fallback.thinking) not in codec.spells:
+        if one.thinking is not msgspec.UNSET and type(one.thinking) not in codec.spells:
             msg = (
-                f"an id route {one.name!r} does not describe is asked with the [agent] defaults, and those "
-                f"ask to think in a shape {codec.name!r} has no word for; it speaks {said(codec.spells)}"
+                f"route {one.name!r} asks to think in a shape {codec.name!r} has no word for; "
+                f"it speaks {said(codec.spells)}"
             )
             raise ConfigError(msg)
         for model, declared in one.models.items():
-            if type(declared.into_kernel(agent).thinking) not in codec.spells:
+            if declared.thinking is not msgspec.UNSET and type(declared.thinking) not in codec.spells:
                 msg = (
                     f"model {model!r} of route {one.name!r} asks to think in a shape {codec.name!r} has no "
                     f"word for; it speaks {said(codec.spells)}"
@@ -1220,7 +1239,7 @@ def _from_the_file(*, root: Path | str | None, settings: Settings) -> Configured
         trash=settings.trash,
         # The one door back into the file this value was read from, and ``None`` for a program nobody
         # configured — which is what a write-back answers with when it is asked for one.
-        writing=None if settings.source is None else Writer(settings.source, settings.text, settings.defaults),
+        writing=None if settings.source is None else Writer(settings.source, settings.text),
         assume_public=settings.assume_public,
         keep_chars=settings.max_tool_result_chars,
     )
