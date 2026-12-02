@@ -35,8 +35,8 @@ from msgspec import Struct
 from msgspec.structs import replace
 
 from plyngent.kernel.failure import Failure, Retry
-from plyngent.kernel.lm.caps import Caps  # noqa: TC001 — a `Struct` field's annotation is resolved where it is declared
-from plyngent.kernel.lm.codec import FAILURE_STATUS, refused
+from plyngent.kernel.lm.caps import Caps
+from plyngent.kernel.lm.codec import FAILURE_STATUS, as_dict, as_list, as_text, decoded, of_status, refused
 from plyngent.kernel.model import Delta, Model, ModelFailed
 from plyngent.kernel.toolresult import OUTCOMES
 
@@ -51,6 +51,11 @@ if TYPE_CHECKING:
 #: request legitimately takes minutes, and cutting it off at the length of a web page would break the
 #: requests that matter most. What bounds a caller's patience is the turn's own cancellation.
 DEFAULT_TIMEOUT = 600.0
+
+#: Where an endpoint says which ids it has, under a route's base. One path for every compatible gateway,
+#: and the one thing about a listing that is not the dialect's: the dialects disagree about how a
+#: conversation is written, and none of them disagrees about this.
+MODELS_PATH = "/models"
 
 
 class PrefixCache(StrEnum):
@@ -122,9 +127,16 @@ class Route(Struct, frozen=True, kw_only=True):
     #: Where the endpoint lives, without the path: ``https://host/v1`` and the dialect adds its own.
     base: str = ""
     secret: str = ""
-    #: The models this endpoint offers, in the order the file listed them. Never empty in a value a
-    #: request is built from: a route that names no model is an endpoint this build cannot ask.
+    #: The models this endpoint offers, in the order the file listed them. A description and not an
+    #: admission list: an id this tuple does not name is still asked, with :attr:`unlisted`. Empty is the
+    #: ordinary new profile — an endpoint somebody is trying out — and it is what ``--persist`` turns into
+    #: a table by asking the endpoint which ids it has.
     models: tuple[ModelEntry, ...] = ()
+    #: What a model this route does not describe is asked with: the file's ``[agent]`` defaults, which is
+    #: also what every field a described model leaves out falls back to. One value for the whole class of
+    #: undescribed ids, because they are one fact — nothing is known about this one — and a number
+    #: invented here would be a claim about a model nobody described.
+    unlisted: Caps = Caps()
     #: How this endpoint is told to reuse the front of a prompt. The route's: what a
     #: request carries is a fact about the endpoint it is sent to.
     prefix_cache: PrefixCache = PrefixCache.NONE
@@ -156,13 +168,19 @@ class Route(Struct, frozen=True, kw_only=True):
     def asking(self, model: str) -> Asking | None:
         """This endpoint asked for *model*, as the three values one request is built from.
 
-        ``None`` when this route does not offer that id, which is the refusal: a
-        conversation that never chose a model, or chose one the file no longer lists, has nothing for a
-        request to name. No fallback stands in its place — the route holds no caps of its own, because
-        they would be the caps of no model in particular.
+        ``None`` only when the conversation never chose an id: choosing one is the client's business
+        (E170), and an empty name is a conversation nobody has pointed at anything yet.
+
+        A model table is a *description*, not an admission list. An id it names is asked with that row's
+        caps; an id it does not name — including every id of a route whose table is empty — is asked with
+        :attr:`unlisted`, which is the file's own ``[agent]`` defaults. A file written to try an endpoint
+        out is the ordinary new profile, and one that would have to list its models before it could ask
+        anything is a file that cannot be typed from memory.
         """
+        if not model:
+            return None
         found = next((one for one in self.models if one.name == model), None)
-        return None if found is None else Asking(route=self, model=model, caps=found.caps)
+        return Asking(route=self, model=model, caps=self.unlisted if found is None else found.caps)
 
     def wired(self) -> dict[str, str]:
         """Every header one request carries: the credential, the content type, and anything added."""
@@ -172,6 +190,54 @@ class Route(Struct, frozen=True, kw_only=True):
         if self.secret:
             sent[name] = value.replace("{secret}", self.secret)
         return sent
+
+    def described(self, offered: tuple[str, ...]) -> tuple[ModelEntry, ...]:
+        """This route's table for a listing that named *offered*, in the order the endpoint gave them.
+
+        Three facts, and each of them is somebody's: *which* ids exist is the endpoint's, the order is the
+        order it listed them in, and what room an id gets is this file's — so an id that is already
+        described keeps the caps somebody chose for it, and an id that is new is named with nothing stated,
+        which is the row :attr:`unlisted` already describes.
+
+        The file's own rows are **replaced**, not added to: a write-back is "the endpoint says these are
+        the ones it has", and keeping an id the endpoint no longer lists would build a table that says a
+        retired model is offered. A person who wants one kept writes it down again.
+        """
+        known = {one.name: one.caps for one in self.models}
+        return tuple(ModelEntry(name=name, caps=known.get(name, self.unlisted)) for name in offered)
+
+    async def listed(self) -> tuple[str, ...]:
+        """The ids this endpoint says it has, in the order it said them.
+
+        It is the one question a route asks that is not a conversation: an id is the endpoint's own fact,
+        and a file that had to name them before it could ask anything is a file nobody can type from
+        memory. What comes back is ids and nothing else — a listing states no room, no window and no
+        picture — which is why the table it becomes is one row per id with :attr:`unlisted` behind it.
+
+        The shape is OpenAI's, and it is the one every compatible gateway answers: ``{"data": [{"id": …}]}``.
+        A body that is not that is a ``PROTOCOL`` failure rather than an empty list, because "this
+        endpoint has no models" and "this endpoint did not answer the question I asked" are different
+        facts, and only one of them means a person should type an id themselves.
+        """
+        url = self.base.rstrip("/") + MODELS_PATH
+        async with niquests.AsyncSession() as session:
+            try:
+                response = await session.request(
+                    "GET",
+                    url,
+                    headers=self.wired(),
+                    timeout=self.timeout,
+                    allow_redirects=False,
+                )
+            except niquests.RequestException as exc:
+                raise _trouble(exc, url=url, seconds=self.timeout) from exc
+            status = int(getattr(response, "status_code", 0) or 0)
+            payload = await _content(response)
+            if status >= FAILURE_STATUS:
+                said = payload.decode("utf-8", "replace").strip()
+                msg = f"{self.name} answered {status}" + (f": {said}" if said else "")
+                raise ModelFailed(of_status(status), msg)
+            return _ids(payload, where=self.name)
 
 
 class Routes:
@@ -398,6 +464,22 @@ class Posted(Model):
                     yield piece
             except niquests.RequestException as exc:
                 raise _trouble(exc, url=url, seconds=route.timeout) from exc
+
+
+def _ids(payload: bytes, *, where: str) -> tuple[str, ...]:
+    """The ids one listing answered, in order, with anything that is not one left out.
+
+    The shape is read rather than trusted — ``{"data": [{"id": …}]}`` — because it is somebody else's
+    document: a gateway that answered ``{"models": …}`` or one that put the ids in a bare list is a
+    listing this build cannot read, and saying so beats a table of nothing. A row with no id is left out
+    rather than refused: it names no model, so there is nothing a person could type.
+    """
+    listed = as_dict(decoded(payload, where=where))
+    rows = as_list(listed.get("data"))
+    if not rows:
+        msg = f"{where} listed no models, and a listing without `data` is not one this build reads"
+        raise ModelFailed(Failure.PROTOCOL, msg)
+    return tuple(name for name in (as_text(as_dict(row).get("id")) for row in rows) if name)
 
 
 async def _chunks(response: Any) -> AsyncIterator[bytes]:
