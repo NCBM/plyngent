@@ -18,6 +18,11 @@ frontend waiting forever, and the event lane is allowed to do exactly that to wh
 
 ``id`` is the connection's own number and is stamped by the link, never by a caller: a client that could
 choose it could answer somebody else's question.
+
+**One read asks a machine, and it says so.** Everything else here answers from what this process already
+holds; :class:`Listed` asks the route's endpoint which ids it has, because that is the endpoint's own fact
+and no file may claim it. It travels with its own deadline (``LISTED_TIMEOUT``), so a read that never
+comes back is a read that ends, and the two ends of one connection stay in step about when that is.
 """
 
 from __future__ import annotations
@@ -26,7 +31,7 @@ from enum import StrEnum
 
 from msgspec import Struct
 
-from plyngent.wire.event import Entry  # noqa: TC001 — a `Struct` field's annotation is resolved here
+from plyngent.wire.event import Entry, PersistProblem  # noqa: TC001 — a `Struct` field's annotation is resolved here
 
 
 class Unanswered(Exception):  # noqa: N818 — a read nobody answered is a state
@@ -73,6 +78,35 @@ class Models(Query, tag="models", frozen=True, kw_only=True):
     so a client that printed what it remembered would be right about the choice and guessing about the
     table. The answer is the whole table; whether to draw a line or a list of it is the
     client's business, which is why nothing here says which.
+    """
+
+    session: str = ""
+
+
+class Routes(Query, tag="routes", frozen=True, kw_only=True):
+    """Which endpoints this program was started with, and which one this conversation asks.
+
+    A read, because the names are the process's: they were settled when it started, and the one that
+    answers a conversation is a setting the kernel folds. A client that printed the names it was greeted
+    with would be reading a snapshot taken before it opened anything, and the greeting no longer carries
+    them — the tree that answers is admitted after the greeting is sent.
+
+    ``session`` empty is "no conversation in particular": the table still answers, with no ``current``.
+    """
+
+    session: str = ""
+
+
+class Listed(Query, tag="listed", frozen=True, kw_only=True):
+    """Which model ids this conversation's endpoint says it has, in the order it said them.
+
+    **The one read that asks a machine.** Everything else here is answered from what this process holds,
+    and a build that could answer this one would be keeping a list of every vendor's models — the thing
+    that goes stale. So this one leaves the process, takes ``LISTED_TIMEOUT`` with it, and answers with
+    the reason it could not when the endpoint did not.
+
+    Nothing is written: a write-back is ``PersistModels``, because a read that changed a file would be a
+    question with a side effect.
     """
 
     session: str = ""
@@ -278,6 +312,46 @@ class SkillTable(Reply, tag="skill-table", frozen=True, kw_only=True):
     absent: tuple[MissingRoot, ...] = ()
 
 
+class RouteRow(Struct, frozen=True, kw_only=True):
+    """One endpoint this program may post to: the name a conversation asks by, and the two facts a client
+    needs to tell two of them apart.
+
+    ``dialect`` is the word the request is written in, and ``provider`` is who the endpoint says it is —
+    empty for a compatible gateway that has no implementation of its own. Neither is a model id: which ids
+    answer there is the endpoint's answer (:class:`Listed`).
+    """
+
+    name: str = ""
+    dialect: str = ""
+    provider: str = ""
+
+
+class RouteTable(Reply, tag="route-table", frozen=True, kw_only=True):
+    """The answer to :class:`Routes`: every endpoint there is, and the one this conversation asks.
+
+    ``current`` empty is a conversation that has chosen none — the ordinary state of one just opened,
+    since the kernel keeps no default of its own. The rows are in the order the file declared them, which
+    is the order a person wrote down.
+    """
+
+    current: str = ""
+    routes: tuple[RouteRow, ...] = ()
+
+
+class Listing(Reply, tag="listing", frozen=True, kw_only=True):
+    """The answer to :class:`Listed`: the route that was asked, its ids, and why there are none.
+
+    ``ids`` are ids and nothing else: an endpoint states no room, no window and no picture, so a listing
+    that carried caps would be this build making them up. ``problem`` is the reason the endpoint gave
+    instead, from the same closed set a write-back uses — both are "the endpoint did not answer the
+    question", and one table of reasons is enough.
+    """
+
+    route: str = ""
+    ids: tuple[str, ...] = ()
+    problem: PersistProblem | None = None
+
+
 class ModelRow(Struct, frozen=True, kw_only=True):
     """One model a route offers: the id a conversation name it by, and the room an answer gets."""
 
@@ -299,11 +373,11 @@ class ModelTable(Reply, tag="model-table", frozen=True, kw_only=True):
     models: tuple[ModelRow, ...] = ()
 
 
-type TreeQuery = Grants | Models | Trajectory | Skills | Turns
+type TreeQuery = Grants | Models | Routes | Listed | Trajectory | Skills | Turns
 """The reads that are about one tree, and therefore answered by that tree's serving.
 The alias exists so that "this read is not about a tree" is a fact the type checker holds: a match over
 :data:`TreeQuery` is exhaustive over these five, and :class:`~plyngent.kernel.serving.Serving` takes
 this and not :data:`AnyQuery`.
 """
 type AnyQuery = TreeQuery | Plugins
-type AnyReply = GrantTable | ModelTable | Forest | SkillTable | LiveTurns | PluginTable
+type AnyReply = GrantTable | ModelTable | RouteTable | Listing | Forest | SkillTable | LiveTurns | PluginTable

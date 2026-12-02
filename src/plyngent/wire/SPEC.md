@@ -145,6 +145,8 @@ else is inherited, and `approvals` has to be said explicitly.
 |---|---|---|
 | `grants` | `grant-table` | which paths outside the workspace a conversation may reach, and how far on each |
 | `models` | `model-table` | which models the route answering a conversation offers, and which one it asks for |
+| `routes` | `route-table` | which endpoints this program has, and which one a conversation asks |
+| `listed` | `listing` | which model ids the conversation's endpoint says it has, in the order it said them |
 | `trajectory` | `forest` | every row of a conversation, in the order it was written |
 | `skills` | `skill-table` | which skills this kernel can see, and what was wrong with the rest |
 | `turns` | `live-turns` | which turns of a conversation are running, right now |
@@ -159,6 +161,12 @@ no lane to refuse on, and a tree nothing opened holds no conversations, no grant
 
 `turns` is a snapshot and not a wait. A client that wants to know when a conversation went idle asks
 again after the next event; the kernel does not notify.
+
+**`listed` is the one read that asks a machine**, and a reader of this document has to know that before
+wondering why a read is slow: every other answer is held by the kernel, and this one is the conversation's
+endpoint saying which ids it has, because a build that answered it alone would be carrying a list of every
+vendor's models. It waits `5` seconds and then answers with `problem` filled and `ids` empty — the same
+closed set `persist-models` reports, because both are "the endpoint did not answer the question".
 
 ## Events
 

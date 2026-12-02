@@ -25,6 +25,7 @@ from plyngent.kernel.model import Assistant, Note, Picture, Reply, Result, Usage
 from plyngent.kernel.trail import NOTICE_MARKER, Attempt, StateChange
 from plyngent.wire.command import SetModel
 from plyngent_creative.model import Failing, ScriptedModel, calling, text
+from tests.loopback import listed
 from tests.stories.driver import Story
 
 if TYPE_CHECKING:
@@ -403,6 +404,37 @@ async def test_the_model_word_says_what_answers_and_what_could(story_with: Scrip
     assert story.requests()[-1].model == "big", "and the next request asks for it"
 
 
+async def test_the_route_word_says_which_endpoint_answers_and_which_there_are(story_with: Scripted) -> None:
+    """one word, one sentence and one table, and the table is the kernel's answer.
+
+    ``/route`` is what this conversation asks, and it is a read of the route table rather than of the
+    model table: a route that describes no model still has a name and a dialect, and "where am I being
+    answered" does not depend on whether the file said which ids it has.
+    """
+    routes = [
+        Route(name="one", dialect="chat-completions", base="http://one.invalid/v1"),
+        Route(
+            name="two",
+            dialect="messages",
+            base="http://two.invalid/v1",
+            provider="gateway",
+            models=(ModelEntry(name="m", caps=Caps(max_output=64)),),
+        ),
+    ]
+    story = await story_with(text("hello"), routes=routes, route="two")
+
+    await story.type("/route")
+    await story.wrote("this conversation asks two")
+    assert story.notices()[-3:] == (
+        "this conversation asks two",
+        "  one  chat-completions",
+        "  two  messages, gateway  (this conversation)",
+    ), "every endpoint there is, and which one this conversation asks"
+
+    await story.type("a thought")
+    await story.finished()
+
+
 async def test_a_client_asks_for_the_model_its_profile_remembers(tmp_path: Path) -> None:
     """the choice lives in the client's own memory, and the kernel is told with one command.
 
@@ -509,15 +541,18 @@ async def test_a_client_with_no_memory_asks_which_model_to_ask_for(tmp_path: Pat
     assert read(profile) == Profile(route="local", model="big"), "and the next run says it without asking"
 
 
-async def test_a_route_that_describes_no_model_asks_a_person_for_the_id(tmp_path: Path) -> None:
+async def test_a_route_that_describes_no_model_asks_a_person_for_the_id(tmp_path: Path, serve) -> None:
     """Nothing to choose from is not nothing to ask: the person is asked for the id itself.
 
     A new profile names an endpoint and no model, because the ids are the endpoint's fact and rarely
-    something a person can type from memory. The question is prose rather than a menu — a list of no
-    options is a question with no answer — and what the person says becomes the id the next request
+    something a person can type from memory. The endpoint is asked first — a menu of what it says beats a
+    prompt to type a word — and a route whose endpoint says it has nothing falls back to prose, because a
+    list of no options is a question with no answer. What the person says becomes the id the next request
     carries, exactly as a remembered one would.
     """
-    route = Route(name="local", dialect="messages", base="http://local.invalid/v1")
+    site = serve()
+    base = site.says(listed())
+    route = Route(name="local", dialect="messages", base=f"{base}/v1")
     profile = tmp_path / "profile.toml"
 
     story = await Story.start(
@@ -535,6 +570,7 @@ async def test_a_route_that_describes_no_model_asks_a_person_for_the_id(tmp_path
     await story.finished()
 
     assert [question.prompt for question in story.editor.asked] == ["which model should local answer with"]
+    assert site.asked == ["/v1/models"], "the endpoint was asked first, and it had nothing to offer"
     assert story.requests()[-1].model == "some-id", "the id the person gave is what the endpoint is asked for"
     assert read(profile) == Profile(route="local", model="some-id"), "and it is remembered like any other"
 

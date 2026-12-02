@@ -319,7 +319,6 @@ class _Kernel:
         return KernelManifest(
             commands=command_specs(),
             queries=query_specs(),
-            routes=tuple(one.name for one in self.share.table.routes),
             caps=(CLIENT_OFFER,),
             epoch=self.share.epoch,
             workspaces=self._rows(),

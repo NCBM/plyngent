@@ -138,11 +138,16 @@ from plyngent.wire.query import AnyReply as AnyReply
 from plyngent.wire.query import Forest as Forest
 from plyngent.wire.query import Grants as Grants
 from plyngent.wire.query import GrantTable as GrantTable
+from plyngent.wire.query import Listed as Listed
+from plyngent.wire.query import Listing as Listing
 from plyngent.wire.query import LiveTurn as LiveTurn
 from plyngent.wire.query import LiveTurns as LiveTurns
 from plyngent.wire.query import Query as Query
 from plyngent.wire.query import Reached as Reached
 from plyngent.wire.query import Reply as Reply
+from plyngent.wire.query import RouteRow as RouteRow
+from plyngent.wire.query import Routes as Routes
+from plyngent.wire.query import RouteTable as RouteTable
 from plyngent.wire.query import ShadowedSkill as ShadowedSkill
 from plyngent.wire.query import SkillRow as SkillRow
 from plyngent.wire.query import Skills as Skills

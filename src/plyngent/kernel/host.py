@@ -128,6 +128,8 @@ class Host(Component):
     # The endpoints this program can ask a model at, and which of them answers a session that has not
     # chosen. A plain field, like the skills directory and for the same reason: a table of routes has no
     # lifecycle. What *does* have one is the model channel, because swapping the model is a `replace`.
+    # It is also the one field a command moves: a write-back replaces it with the table the file now
+    # holds, so the answer to "which ids does this route have" changes without a restart.
     routes: Routes
     # What every request to a model begins with: the sections that do not come from the conversation. A
     prompt: PromptPlan

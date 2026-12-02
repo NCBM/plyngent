@@ -78,9 +78,13 @@ from plyngent.wire.flow import Mark as TreeMark
 from plyngent.wire.query import (
     AnyQuery,
     Forest,
+    Listed,
+    Listing,
     LiveTurn,
     Models,
     ModelTable,
+    Routes,
+    RouteTable,
     Trajectory,
     Unanswered,
 )
@@ -810,14 +814,16 @@ class App:
         This is reached only when the conversation arrived carrying no name at all: a session that chose
         one in an earlier run says so in its opening, and is left alone.
 
-        The names come from the greeting rather than from a read: they are a fact about the process, they
-        are settled before this client says anything, so the choice is made before the first thing a person
-        types rather than in answer to something the kernel said later.
+        The names come from a read of the kernel's table, and not from the greeting: the table is what the
+        file and a write-back move, and a greeting is a snapshot taken before this conversation existed.
+        The read is answered from memory, so the choice is still made before the first thing a
+        person types.
 
         This is not ``choosing``: that flag is about the *model*, which a kernel can ask somebody about at
         the moment a turn needs one. A route is needed before a prompt exists at all.
         """
-        names = list(self.client.manifest.routes)
+        table = await self._routes()
+        names = [] if table is None else [one.name for one in table.routes]
         if not names or self._chosen:
             return
         self._chosen = True
@@ -826,6 +832,14 @@ class App:
             return
         remembered = read_profile(self.profile) if self.profile is not None else Profile()
         self._routed(remembered.route if remembered.route in names else names[0])
+
+    async def _routes(self) -> RouteTable | None:
+        """Which endpoints this program has, or nothing when the question went unanswered."""
+        try:
+            answer = await self.client.query(Routes(session=self.session))
+        except Unanswered:
+            return None
+        return answer if isinstance(answer, RouteTable) else None
 
     def _routed(self, route: str) -> None:
         """Say which endpoint this conversation asks, and let the kernel answer what it stands at."""
@@ -840,8 +854,10 @@ class App:
         typing would hang a script.
 
         A route that describes no model has no list to draw, and that is the ordinary new profile rather
-        than a broken one: the endpoint knows its ids and this file never had to. So the question is one
-        line of prose — the id — and the sentence a script gets says the same word the person would type.
+        than a broken one: the endpoint knows its ids and this file never had to. When there is a person
+        in front of the run the endpoint is asked which ids it has, and the question becomes a choice;
+        when there is nobody the read is skipped — a script does not wait five seconds for candidates it
+        cannot be shown — and the line says the word to type.
         """
         if not self.choosing or event.session != self.session or event.model:
             return None
@@ -862,10 +878,24 @@ class App:
             await self._terminal.tell(notice(said))
             self._failed = True
             return None
-        chosen = await self._asked(table) if names else await self._typed(table)
+        if not names:
+            names = await self._endpoint()
+        chosen = await self._asked(table, names) if names else await self._typed(table)
         if chosen:
             self._picked(table.route, chosen)
         return None
+
+    async def _endpoint(self) -> list[str]:
+        """Which ids the conversation's endpoint says it has, or nothing when it did not say.
+
+        A read that leaves this program's machine, and the reason it is asked here and only when somebody
+        is in front of the run: what it buys is a choice instead of a prompt to type an id.
+        """
+        try:
+            answer = await self.client.query(Listed(session=self.session))
+        except Unanswered:
+            return []
+        return list(answer.ids) if isinstance(answer, Listing) and answer.route else []
 
     async def _offered(self) -> ModelTable | None:
         """The models this conversation's route offers, or nothing when the question went unanswered."""
@@ -875,18 +905,18 @@ class App:
             return None
         return answer if isinstance(answer, ModelTable) else None
 
-    async def _asked(self, table: ModelTable) -> str:
+    async def _asked(self, table: ModelTable, names: list[str]) -> str:
         """Ask a person which of these ids to ask for, through the one cursor this client has.
 
         A ``Selection`` and a question lane value, because that is the shape a choice already has here:
         the editor knows how to put it in front of somebody, and a second way of asking would be a second
-        terminal to keep.
+        terminal to keep. ``names`` is what to offer, which is the file's table or the endpoint's list.
         """
         question = Selection(
             session=self.session,
             prompt=f"which model should {table.route} answer with",
-            options=tuple(one.name for one in table.models),
-            default=table.models[0].name,
+            options=tuple(names),
+            default=names[0],
         )
         answer = await self.editor.ask(question)
         return answer.value or "" if isinstance(answer, Picked) else ""

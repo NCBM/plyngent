@@ -19,6 +19,7 @@ import pytest
 
 from plyngent.config import load
 from plyngent.kernel.prompt import CORE, PERSONA
+from plyngent.wire.ask import Selection
 from plyngent_creative.model import ScriptedModel, calling, text, told
 from tests.loopback import listed
 from tests.stories.driver import Story
@@ -115,6 +116,98 @@ async def test_a_write_back_asks_the_endpoint_and_writes_what_it_said(tmp_path: 
         assert "[route.models.alpha]" in written and "[route.models.beta]" in written, (
             "the table is there in the file, not only in the kernel"
         )
+    finally:
+        await story.close()
+
+
+async def test_the_endpoint_word_lists_the_ids_the_endpoint_says(tmp_path: Path, transport: str, serve) -> None:
+    """``/model list --endpoint`` asks the route itself, and prints what it answered.
+
+    The one read that leaves this machine: a file's table is a description and the ids are the endpoint's
+    own fact, so a person trying an endpoint out can see what it has without writing anything down first.
+    """
+    site = serve()
+    base = site.says(listed("alpha", "beta"))
+    settings = _settings(
+        tmp_path,
+        f'[[route]]\nname = "one"\ndialect = "chat-completions"\nbase = "{base}/v1"\n'
+        '\n[route.models."m"]\nmax_output = 8\n',
+    )
+
+    story = await Story.start(
+        tmp_path / "workspace",
+        transport=transport,
+        model=ScriptedModel([text("answered")]),
+        config=settings,
+    )
+    try:
+        await story.type("/model list --endpoint")
+        await story.wrote("one says:", "alpha", "beta")
+
+        assert site.asked == ["/v1/models"], "one question, and it is the listing"
+    finally:
+        await story.close()
+
+
+async def test_a_new_profile_offers_the_ids_its_endpoint_says(tmp_path: Path, transport: str, serve) -> None:
+    """A route that describes no model is a question about the endpoint, not a prompt to type an id.
+
+    The kernel keeps no list of anybody's models, so the only source there is is the endpoint itself: when
+    there is a person in front of the run, the choice is drawn from what it says, and the id they pick is
+    the id the next request carries.
+    """
+    site = serve()
+    base = site.says(listed("alpha", "beta"))
+    settings = _settings(tmp_path, f'[[route]]\nname = "one"\ndialect = "chat-completions"\nbase = "{base}/v1"\n')
+
+    story = await Story.start(
+        tmp_path / "workspace",
+        transport=transport,
+        model=ScriptedModel([text("answered")]),
+        config=settings,
+        choosing=True,
+    )
+    try:
+        await story.answer("beta")
+        await story.type("a thought")
+        await story.finished()
+
+        (asked,) = story.questions()
+        assert isinstance(asked, Selection), "a list to choose from, because the endpoint gave one"
+        assert asked.options == ("alpha", "beta") and asked.default == "alpha", "in the order it said them"
+        assert site.asked == ["/v1/models"], "one request, and it is the listing"
+        assert story.requests()[-1].model == "beta", "and the person's pick is what the endpoint is asked for"
+    finally:
+        await story.close()
+
+
+async def test_a_write_back_is_what_the_next_question_answers(tmp_path: Path, transport: str, serve) -> None:
+    """The table a write-back just wrote is the table the kernel answers from, with no restart between.
+
+    The ids came from the endpoint and the file is what it wrote, so the process's own answer to "which
+    ids does this route have" is a fact it already holds: asking the endpoint again, or waiting for the
+    next run, would be a second answer to the question this call just settled.
+    """
+    site = serve()
+    base = site.says(listed("alpha", "beta"))
+    settings = _settings(
+        tmp_path,
+        f'[[route]]\nname = "one"\ndialect = "chat-completions"\nbase = "{base}/v1"\n',
+    )
+
+    story = await Story.start(
+        tmp_path / "workspace",
+        transport=transport,
+        model=ScriptedModel([text("answered")]),
+        config=settings,
+    )
+    try:
+        await story.type("/model list --persist")
+        await story.until("written back to")
+        await story.type("/model list")
+        await story.wrote("alpha", "beta")
+
+        assert site.asked == ["/v1/models"], "one ask, and the second read did not repeat it"
     finally:
         await story.close()
 

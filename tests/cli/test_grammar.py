@@ -32,7 +32,7 @@ from plyngent.cli.policy import AfkMode
 from plyngent.wire.command import Goal, Inherit, Open, PersistModels, Rollback, SetModel, SetRoute, Submit
 from plyngent.wire.event import GoalMode
 from plyngent.wire.manifest import KernelManifest, command_specs
-from plyngent.wire.query import Grants, Models, Skills, Trajectory
+from plyngent.wire.query import Grants, Listed, Models, Routes, Skills, Trajectory
 
 
 def _catalog() -> Catalog:
@@ -65,13 +65,13 @@ def test_the_route_word_reads_with_no_argument_and_writes_with_one() -> None:
     """A setting's word has two shapes: the question, and the answer. A noun, not ``set-route``.
 
     ``/route`` with nothing after it asks where this conversation is being answered; one name points it
-    there. The read is the model table's own, because a route's models are what "where am I" is answered
-    with, and a second read of the same fact would be a second answer to keep true.
+    there. The read is the route table's own, and not the model table's: a route that describes no model
+    still has a name, and "where am I" is answered before any id exists.
     """
     asked = decode("/route", _catalog(), session="main")
     pointed = decode("/route local", _catalog(), session="main")
 
-    assert asked == Reads(query=Models(session="main"), brief=True), "no argument is the question"
+    assert asked == Reads(query=Routes(session="main")), "no argument is the question"
     assert pointed == Runs(command=SetRoute(session="main", route="local")), "one argument is the answer"
 
 
@@ -89,6 +89,9 @@ def test_the_model_word_has_three_shapes_and_one_of_them_sends_a_command() -> No
     assert decode("/model use big", catalog, session="main") == Runs(command=SetModel(session="main", model="big"))
     assert decode("/model list --persist", catalog, session="main") == Runs(command=PersistModels(session="main")), (
         "the one shape that writes, and it is a command"
+    )
+    assert decode("/model list --endpoint", catalog, session="main") == Reads(query=Listed(session="main")), (
+        "the one shape that asks the route itself, and it is still a read"
     )
     assert isinstance(decode("/model use", catalog, session="main"), Wrong), "a line that forgot its value"
     assert isinstance(decode("/model list everything", catalog, session="main"), Wrong)

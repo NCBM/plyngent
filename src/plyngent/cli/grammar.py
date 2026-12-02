@@ -44,7 +44,7 @@ from plyngent.cli.policy import AfkMode
 from plyngent.wire.command import AnyCommand, Command, PersistModels, SetModel, SetRoute, Submit
 from plyngent.wire.event import TurnKind
 from plyngent.wire.manifest import command_classes
-from plyngent.wire.query import AnyQuery, Grants, Models, Plugins, Query, Skills, Trajectory, Turns
+from plyngent.wire.query import AnyQuery, Grants, Listed, Models, Plugins, Query, Routes, Skills, Trajectory, Turns
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
@@ -75,10 +75,13 @@ person names and not a phrase they utter.
 ROUTED_NOTE = "Say which endpoint answers this conversation, or point it at another one."
 """What that word is for, in the words a person reads."""
 
-MODEL_USAGE = "[list [--persist] | use <id>]"
+MODEL_USAGE = "[list [--persist|--endpoint] | use <id>]"
 """The three shapes, as the listing spells them."""
 
-MODEL_NOTE = "Say which model answers this conversation, list the ones the route offers, or choose another."
+MODEL_NOTE = (
+    "Say which model answers this conversation, list the ones the route offers, or choose another; "
+    "list --endpoint asks the route itself which ids it has."
+)
 """What that word is for, in the words a person reads."""
 
 READS: dict[str, type[AnyQuery]] = {
@@ -440,10 +443,12 @@ def _asking_help(said: str, rest: str, catalog: Catalog) -> Intent:
 def _routing(rest: str, *, catalog: Catalog, session: str) -> Intent:
     """The route word, in the two shapes a setting has: the question, and the answer.
 
-    No argument asks which endpoint this conversation uses — the answer is the same table ``/model``
-    reads, because a route's models are what "where am I" is answered with. One argument points the
-    conversation somewhere else; whether the name exists is the kernel's to answer, since it holds the
-    table and a client holding a copy would be a second answer to the same question.
+    No argument asks which endpoints this program has and which one this conversation is asking — a
+    question about the process, so it is a read of its own rather than the model table it used to be: a
+    route that describes no model still has a name, and "where am I" is answered before any id exists.
+    One argument points the conversation somewhere else; whether the name exists is the kernel's to
+    answer, since it holds the table and a client holding a copy would be a second answer to the same
+    question.
     """
     try:
         parts = shlex.split(rest)
@@ -453,7 +458,7 @@ def _routing(rest: str, *, catalog: Catalog, session: str) -> Intent:
         case ["--help"] | ["-h"]:
             return Help(text=word_help(catalog, ROUTED))
         case []:
-            return Reads(query=Models(session=session), brief=True)
+            return Reads(query=Routes(session=session))
         case [name]:
             return Runs(command=SetRoute(session=session, route=name))
         case _:
@@ -461,12 +466,16 @@ def _routing(rest: str, *, catalog: Catalog, session: str) -> Intent:
 
 
 def _modelling(rest: str, *, catalog: Catalog, session: str) -> Intent:  # noqa: PLR0911 — one shape per line
-    """The model word, in its three shapes: the choice, the route's table, and a choice made.
+    """The model word, in its four shapes: the choice, the route's table, the endpoint's own list, and a
+    choice made.
 
     Nothing is decided here that the kernel could decide: ``use`` sends the command the wire already has,
-    and the two reads ask the same question — what this client prints of the answer is its own business. No interactive
-    picker: ``use`` with no id is a line that forgot its value, and a frontend that
-    opened a menu would be a second way to answer a question the kernel asks on its own lane.
+    and the reads ask the questions the wire already has — what this client prints of an answer is its own
+    business. No interactive picker: ``use`` with no id is a line that forgot its value, and a frontend
+    that opened a menu would be a second way to answer a question the kernel asks on its own lane.
+
+    ``--endpoint`` is the one shape that leaves the machine: the ids it lists are the endpoint's, and they
+    are what a write-back would put in the file.
     """
     try:
         parts = shlex.split(rest)
@@ -483,6 +492,8 @@ def _modelling(rest: str, *, catalog: Catalog, session: str) -> Intent:  # noqa:
             # The one shape of this word that writes: ``--persist`` is a command, because a read that
             # changed a file would be a question with a side effect.
             return Runs(command=PersistModels(session=session))
+        case ["list", "--endpoint"]:
+            return Reads(query=Listed(session=session))
         case ["use", model] if model:
             return Runs(command=SetModel(session=session, model=model))
         case _:

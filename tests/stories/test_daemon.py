@@ -106,6 +106,8 @@ async def test_what_a_kernel_is_says_which_directory_it_works_in(daemon, tmp_pat
         assert [spec.name for spec in client.manifest.queries] == [
             "grants",
             "models",
+            "routes",
+            "listed",
             "trajectory",
             "skills",
             "turns",

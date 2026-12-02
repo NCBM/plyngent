@@ -59,6 +59,12 @@ and the one thing about a listing that is not the dialect's: the dialects disagr
 conversation is written, and none of them disagrees about this.
 """
 
+LISTED_TIMEOUT = 5.0
+"""How long a *read* waits for an endpoint to say which ids it has. A listing is the one read that asks a
+machine, so it needs a bound of its own: a client asked for the ids and is waiting on the answer, and
+the route's own ``timeout`` (ten minutes, for a model thinking) is a turn's patience and not a read's.
+"""
+
 
 class PrefixCache(StrEnum):
     """How this endpoint is told to reuse the front of a prompt, in the three mechanisms there are.
@@ -213,13 +219,17 @@ class Route(Struct, frozen=True, kw_only=True):
         known = {one.name: one.caps for one in self.models}
         return tuple(ModelEntry(name=name, caps=known.get(name, self.unlisted)) for name in offered)
 
-    async def listed(self) -> tuple[str, ...]:
+    async def listed(self, *, timeout: float | None = None) -> tuple[str, ...]:  # noqa: ASYNC109 — a read's deadline
         """The ids this endpoint says it has, in the order it said them.
 
         It is the one question a route asks that is not a conversation: an id is the endpoint's own fact,
         and a file that had to name them before it could ask anything is a file nobody can type from
         memory. What comes back is ids and nothing else — a listing states no room, no window and no
         picture — which is why the table it becomes is one row per id with :attr:`unlisted` behind it.
+
+        ``timeout`` is how long this asking gets, and the caller owns it: a write-back is a person waiting
+        for a file and a read is a client waiting for an answer, and the route's own ``timeout`` is the
+        patience of a model thinking — a different question with a much larger number.
 
         The shape is OpenAI's, and it is the one every compatible gateway answers: ``{"data": [{"id": …}]}``.
         A body that is not that is a ``PROTOCOL`` failure rather than an empty list, because "this
@@ -233,11 +243,11 @@ class Route(Struct, frozen=True, kw_only=True):
                     "GET",
                     url,
                     headers=self.wired(),
-                    timeout=self.timeout,
+                    timeout=self.timeout if timeout is None else timeout,
                     allow_redirects=False,
                 )
             except niquests.RequestException as exc:
-                raise _trouble(exc, url=url, seconds=self.timeout) from exc
+                raise _trouble(exc, url=url, seconds=self.timeout if timeout is None else timeout) from exc
             status = int(getattr(response, "status_code", 0) or 0)
             payload = await _content(response)
             if status >= FAILURE_STATUS:
@@ -259,6 +269,10 @@ class Routes:
     decision — it is the half that knows who is sitting in front of it, and what was chosen last time —
     so a table here resolves exactly the name it was given and nothing in its place. A conversation with
     no route is a conversation nothing has been asked of yet, which is the truth until somebody speaks.
+
+    **A write-back moves the table.** ``PersistModels`` writes the ids an endpoint reported into the file,
+    and :meth:`with_models` is the same fact as a value: a host takes the result as its own, so the next
+    read and the next turn see what the file now says without waiting for a restart.
     """
 
     routes: tuple[Route, ...]
@@ -296,6 +310,17 @@ class Routes:
         """
         found = self.resolve(name)
         return None if found is None else found.asking(model)
+
+    def with_models(self, name: str, models: tuple[ModelEntry, ...]) -> Routes:
+        """This table with one route's models replaced, as a new table a host may take as its own.
+
+        What a write-back hands back: the file now says these ids, so the process's answer to "which ids
+        does this route have" is the one it just wrote. Nothing is written twice — the table the write
+        produced is the table the next read sees, and the endpoint is not asked again to find out what
+        the file says. A name this table does not declare is answered with the table unchanged: the
+        writer refuses that case before ever reaching here.
+        """
+        return Routes(replace(one, models=models) if one.name == name else one for one in self.routes)
 
 
 class Asking(Struct, frozen=True, kw_only=True):

@@ -90,6 +90,7 @@ from plyngent.wire.query import (
     AnyReply,
     Forest,
     GrantTable,
+    Listing,
     LiveTurn,
     LiveTurns,
     MissingRoot,
@@ -97,6 +98,8 @@ from plyngent.wire.query import (
     ModelTable,
     PluginRow,
     PluginTable,
+    RouteRow,
+    RouteTable,
     ShadowedSkill,
     SkillRow,
     SkillTable,
@@ -745,7 +748,7 @@ def _turned(event: _Turned) -> tuple[_Row, ...]:
             assert_never(never)
 
 
-def held(answer: AnyReply, *, brief: bool = False) -> tuple[str, ...]:  # noqa: PLR0911 — one kind of answer, on purpose
+def held(answer: AnyReply, *, brief: bool = False) -> tuple[str, ...]:  # noqa: PLR0911, C901 — one kind of answer, on purpose
     """What one read's answer says, as the lines this client prints for it.
 
     A row per path with the permission on it, because that is what a person has to be able to check
@@ -768,6 +771,10 @@ def held(answer: AnyReply, *, brief: bool = False) -> tuple[str, ...]:  # noqa: 
             return tuple(f"{one.path}: {one.mode}" for one in reached)
         case ModelTable(route=route, current=current, models=models):
             return _model_table(route, current, models, brief=brief)
+        case RouteTable(current=current, routes=routes):
+            return _route_table(current, routes)
+        case Listing(route=route, ids=ids, problem=problem):
+            return _listing(route, ids, problem)
         case Forest(entries=entries):
             if not entries:
                 return ("this conversation has nothing in it yet",)
@@ -798,7 +805,41 @@ def _model_table(route: str, current: str, models: tuple[ModelRow, ...], *, brie
         return (said,)
     if not models:
         return (said, "and it describes none: any id its endpoint knows may be named")
-    return (said, *(f"  {one.name}{_room(one)}{_mine(one, current)}" for one in models))
+    return (said, *(f"  {one.name}{_room(one)}{_mine(one.name, current)}" for one in models))
+
+
+def _route_table(current: str, routes: tuple[RouteRow, ...]) -> tuple[str, ...]:
+    """Which endpoints this program has, and which one the conversation is asking.
+
+    The first line is the conversation's own answer, because that is the question ``/route`` asks; the
+    rows are the table that answer was chosen from. ``dialect`` is shown because two names pointing at the
+    same gateway are told apart by nothing else, and ``provider`` only when the file named one.
+    """
+    said = f"this conversation asks {current}" if current else "this conversation asks no route"
+    if not routes:
+        return (said, "and this program has none: nothing can be asked")
+    return (said, *(f"  {one.name}  {one.dialect}{_provider(one)}{_mine(one.name, current)}" for one in routes))
+
+
+def _provider(one: RouteRow) -> str:
+    """Who an endpoint says it is, when the file named it: a compatible gateway names nobody."""
+    return f", {one.provider}" if one.provider else ""
+
+
+def _listing(route: str, ids: tuple[str, ...], problem: PersistProblem | None) -> tuple[str, ...]:
+    """Which ids an endpoint said it has, or the reason it did not say.
+
+    The reason is printed as the closed set's own word: ``problem`` is a value a program switches on, and
+    the sentences for a write-back describe a file — the same word here would be a claim about something
+    that never existed.
+    """
+    if not route:
+        return ("no route answers this conversation",)
+    if problem is not None:
+        return (f"{route} did not say which ids it has ({problem})",)
+    if not ids:
+        return (f"{route} answered no ids",)
+    return (f"{route} says:", *(f"  {one}" for one in ids))
 
 
 def _room(one: ModelRow) -> str:
@@ -807,9 +848,9 @@ def _room(one: ModelRow) -> str:
     return f"  answers up to {one.max_output}{hold}"
 
 
-def _mine(one: ModelRow, current: str) -> str:
-    """Whether this row is the one the conversation asks for."""
-    return "  (this conversation)" if one.name == current and current else ""
+def _mine(name: str, current: str) -> str:
+    """Whether this row is the one the conversation asks."""
+    return "  (this conversation)" if name == current and current else ""
 
 
 def unfinished(forest: Forest, live: tuple[LiveTurn, ...]) -> tuple[str, ...]:

@@ -52,6 +52,7 @@ from plyngent.kernel.failure import Failure
 from plyngent.kernel.history import Unreadable, Unwilling
 from plyngent.kernel.host import Host
 from plyngent.kernel.link import LinkHuman
+from plyngent.kernel.lm.route import LISTED_TIMEOUT
 from plyngent.kernel.model import ModelFailed
 from plyngent.kernel.notices import (
     ABSENT,
@@ -149,6 +150,8 @@ from plyngent.wire.query import (
     Forest,
     Grants,
     GrantTable,
+    Listed,
+    Listing,
     LiveTurn,
     LiveTurns,
     MissingRoot,
@@ -156,6 +159,9 @@ from plyngent.wire.query import (
     Models,
     ModelTable,
     Reached,
+    RouteRow,
+    Routes,
+    RouteTable,
     ShadowedSkill,
     SkillRow,
     Skills,
@@ -339,7 +345,7 @@ class Serving:
                 # nowhere to resume from": a new command must be a decision at this match.
                 assert_never(never)
 
-    async def answered(self, query: TreeQuery) -> AnyReply:
+    async def answered(self, query: TreeQuery) -> AnyReply:  # noqa: PLR0911 — one kind of answer, on purpose
         """What one read is told.
 
         A read is never refused with an event: its answer is the same kind as the question. The one case
@@ -360,6 +366,10 @@ class Serving:
                 return GrantTable(id=query.id, reached=held)
             case Models(session=session):
                 return self._models(query.id, session)
+            case Routes(session=session):
+                return self._routes(query.id, session)
+            case Listed(session=session):
+                return await self._listed(query.id, session)
             case Trajectory(session=session):
                 entries = await self._trajectory(session)
                 return Forest(id=query.id, entries=entries, unfinished=_unfinished(entries))
@@ -369,7 +379,7 @@ class Serving:
                 return self._live(query.id, session)
 
     @staticmethod
-    def nothing(query: TreeQuery) -> AnyReply:
+    def nothing(query: TreeQuery) -> AnyReply:  # noqa: PLR0911 — one empty answer per kind, on purpose
         """The empty answer of a read's own kind: what a tree nothing has opened is told.
 
         Not a refusal, because a read has no lane to refuse on —: a tree this kernel
@@ -380,6 +390,10 @@ class Serving:
                 return GrantTable(id=query.id)
             case Models():
                 return ModelTable(id=query.id)
+            case Routes():
+                return RouteTable(id=query.id)
+            case Listed():
+                return Listing(id=query.id)
             case Trajectory():
                 return Forest(id=query.id)
             case Skills():
@@ -457,6 +471,44 @@ class Serving:
                 for one in route.models
             ),
         )
+
+    def _routes(self, number: int, session: str) -> RouteTable:
+        """Every endpoint this tree may post to, and which one *session* asks.
+
+        Read off the host's table every time, because the file's write-back moves it while the process
+        runs: a client that was told once would be reading the names the program started with, and the
+        whole point of the greeting no longer carrying them is that this answer is the current one. A
+        conversation this kernel does not serve still gets the table, with nothing current — a client
+        picking a route for a session it has not opened yet is asking about the program, not about one
+        conversation.
+        """
+        host = self._host()
+        if host is None:
+            return RouteTable(id=number)
+        found = self._session(session)
+        table = host.routes
+        return RouteTable(
+            id=number,
+            current="" if found is None or table.resolve(found.route) is None else found.route,
+            routes=tuple(RouteRow(name=one.name, dialect=one.dialect, provider=one.provider) for one in table.routes),
+        )
+
+    async def _listed(self, number: int, session: str) -> Listing:
+        """Which ids this conversation's endpoint says it has, or why it did not say.
+
+        The one read that leaves this process, and the deadline is the read's own: an endpoint that never
+        answers must not leave a client waiting while this kernel holds a connection open for it. A
+        conversation with no route, or this kernel not serving it, answers with no route named and no ids
+        — there is nothing to ask, and that is not a failure of the asking.
+        """
+        found = self._session(session)
+        route = None if found is None else found.host.routes.resolve(found.route)
+        if route is None:
+            return Listing(id=number)
+        try:
+            return Listing(id=number, route=route.name, ids=await route.listed(timeout=LISTED_TIMEOUT))
+        except ModelFailed as failed:
+            return Listing(id=number, route=route.name, problem=_listing_problem(failed))
 
     def _skills(self, number: int) -> SkillTable:
         """Every skill this host can see, said as values: the rows, the shadows, and the roots that are not.
@@ -1207,14 +1259,19 @@ class Serving:
             self._say(PersistRefused(session=session, route=name, problem=PersistProblem.NO_FILE))
             return
         try:
-            offered = await route.listed()
+            offered = await route.listed(timeout=LISTED_TIMEOUT)
         except ModelFailed as failed:
             self._say(PersistRefused(session=session, route=route.name, problem=_listing_problem(failed)))
             return
-        written = found.host.writing.write_models(route.name, route.described(offered), route.unlisted)
+        described = route.described(offered)
+        written = found.host.writing.write_models(route.name, described, route.unlisted)
         if written.problem is not None:
             self._say(PersistRefused(session=session, route=route.name, problem=written.problem))
             return
+        # What the file now says is what this tree answers from the next question on: the ids came from
+        # the endpoint, they were just written, and asking the endpoint again (or waiting for a restart)
+        # to learn what this call already knows would be a second answer to one question.
+        found.host.routes = found.host.routes.with_models(route.name, described)
         self._say(Persisted(session=session, route=route.name, path=written.path))
 
     async def _model(self, session: str, model: str) -> None:
