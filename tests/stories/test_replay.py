@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING
 import msgspec
 import pytest
 
-from plyngent.boot import connect, serve
+from plyngent.boot import Configured, connect, serve
 from plyngent.cli.app import Mark
 from plyngent.kernel.local import temporary_endpoint
 from plyngent_creative.model import ScriptedModel, text
@@ -40,7 +40,7 @@ async def daemon(tmp_path: Path):
             tmp_path / "workspace",
             endpoint=temporary_endpoint(),
             model=ScriptedModel(script),
-            journal=tmp_path / "journal.db",
+            program=Configured(journal=tmp_path / "journal.db"),
         )
         serving.append(served)
         return served

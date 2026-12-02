@@ -32,7 +32,7 @@ from typing import TYPE_CHECKING, override
 from composat import Declaration, ServiceNotUpError
 
 from plyngent import config as configured
-from plyngent.boot import DEFAULT_HOST, KERNEL_TRANSPORTS, Daemon, Installed, install
+from plyngent.boot import DEFAULT_HOST, KERNEL_TRANSPORTS, Configured, Daemon, Installed, install
 from plyngent.cli.app import App
 from plyngent.cli.grammar import Catalog, build
 from plyngent.cli.line import Cancelled, EndOfInput, Line, Typed, answer_to
@@ -41,6 +41,7 @@ from plyngent.cli.render import question as question_text
 from plyngent.cli.render import workspace_label
 from plyngent.kernel.host import Host
 from plyngent.kernel.lm.route import Routes
+from plyngent.kernel.pty.registry import Limits
 from plyngent.kernel.session import Session
 from plyngent.kernel.turn import Turn
 from plyngent.wire.command import Offer, SetModel
@@ -341,13 +342,15 @@ class Story:
                 root,
                 transport=transport,
                 model=model,
-                routes=routes,
-                engines=engines,
-                skills=skills,
-                prompt=prompt,
-                journal=journal,
-                pty=pty,
-                turn=turn,
+                program=Configured(
+                    routes=tuple(routes or ()),
+                    engines=engines,
+                    skills=skills,
+                    prompt=prompt,
+                    journal=journal,
+                    pty=Limits() if pty is None else pty,
+                    turn=Turn() if turn is None else turn,
+                ),
                 deadline=deadline,
                 grades=grades,
                 components=components,
