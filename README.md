@@ -23,14 +23,27 @@ plyngent reads one file. Without `--config` that is `config.toml` in your data d
 install has no route and refuses every turn.
 
 The smallest file that works names one endpoint and its dialect, and the conversation picks which model
-to ask for:
+to ask for. A second route and the thinking sections below are what the paragraphs that follow add:
 
 ```toml
+[agent.thinking]
+shape = "effort"
+level = "high"
+
 [[route]]
 name = "local"
 dialect = "chat-completions"
 base = "https://vendor.invalid/v1"
 secret_from_env = "PLYNGENT_KEY"
+
+[[route]]
+name = "anthropic"
+dialect = "messages"
+base = "https://api.anthropic.com/v1"
+secret_from_env = "ANTHROPIC_KEY"
+
+[route.thinking]
+shape = "adaptive"
 ```
 
 `secret_from_env` is the *name* of the variable that holds the key, and never the key itself. An
@@ -41,6 +54,11 @@ reads pictures — and it is a description rather than a list of what exists, so
 still answers every id its endpoint knows. Write one when a particular model needs numbers the program's
 defaults do not give it; the conversation chooses which id answers, and `/model list` shows the ones the
 file described.
+
+`thinking` is the one setting a route states for all of its models, because the shape is the wire's:
+`[agent.thinking]` is where a program starts, `[route.thinking]` overrides it for every id that route
+answers, and a wire with no word for an inherited shape asks nothing. That is how the file above keeps an
+effort level for the endpoint that takes one and the model's own choice for the one that does not.
 
 Four wires ship as dialects — `chat-completions`, `chat-completions-legacy`, `messages` and
 `responses`. A gateway that only looks like one of them is still a plain compatible endpoint, and
