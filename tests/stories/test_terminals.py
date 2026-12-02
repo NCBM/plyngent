@@ -384,9 +384,7 @@ async def test_the_humans_answer_reaches_the_terminal_and_is_reported_nowhere_el
         "a secret is a question with no level and no yes-or-no, and the journal says that it happened"
     )
     assert asked_once[0].question == "the passphrase", "the label, because a label is what it was shown"
-    assert not any("s3cret" in f"{row}" for row in asked_once), (
-        "a secret's value is never carried into a record "
-    )
+    assert not any("s3cret" in f"{row}" for row in asked_once), "a secret's value is never carried into a record"
 
 
 async def test_an_answer_nobody_gave_writes_nothing(story_with: Scripted) -> None:

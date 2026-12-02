@@ -28,7 +28,7 @@ class PtyError(RuntimeError):
         self.failure = failure
 
 
-class PtyUnavailable(PtyError): # noqa: N818 — "unavailable" is the state
+class PtyUnavailable(PtyError):  # noqa: N818 — "unavailable" is the state
     """There is no terminal to be had here: no broker, no platform support, no ``pywinpty``.
 
     Raised, because there is nothing to return: the call did not start anything, and

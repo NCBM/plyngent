@@ -94,7 +94,7 @@ def history_path(journal: Path | str) -> Path:
     return Path(journal).parent / "history.git"
 
 
-class Unreadable(Exception): # noqa: N818 — a store that cannot answer is a state
+class Unreadable(Exception):  # noqa: N818 — a store that cannot answer is a state
     """The store could not do what was asked, and why — a value, so the reader says it in words.
 
     ``detail`` is the store's own account when the store is what said no (a git that refused), because
@@ -110,7 +110,7 @@ class Unreadable(Exception): # noqa: N818 — a store that cannot answer is a st
         self.detail = detail
 
 
-class Unwilling(Exception): # noqa: N818 — a rollback that would lose somebody's work is a refusal
+class Unwilling(Exception):  # noqa: N818 — a rollback that would lose somebody's work is a refusal
     """The disk no longer holds what the version left, so putting it back would throw a change away.
 
     Carries the path and the version the refusal is about, because the sentence a person reads names

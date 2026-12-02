@@ -219,7 +219,7 @@ def _modified(name: str, base: str, modifiers: set[str]) -> str:
         # xterm's modifier parameter: 1 + shift(1) + alt(2) + ctrl(4).
         return template.format(m=1 + shift * 1 + alt * 2 + ctrl * 4)
     if ctrl and _canonical(base) == "space":
-        return "\x00" # Ctrl+Space is NUL
+        return "\x00"  # Ctrl+Space is NUL
     if len(base) == 1:
         if shift:
             msg = f"<s-{base}> is just {base.upper()!r} — drop the modifier"

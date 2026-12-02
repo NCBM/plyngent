@@ -77,7 +77,7 @@ async def _carried(run: Run, model: QueueModel, line: str) -> None:
         wrong = await _step(run, model, step)
     except ScriptError as exc:
         wrong = str(exc)
-    except Exception as exc: # noqa: BLE001 — what a step raised is the sentence
+    except Exception as exc:  # noqa: BLE001 — what a step raised is the sentence
         wrong = f"{type(exc).__name__}: {exc}"
     tell({"kind": "step", "wrong": wrong})
 

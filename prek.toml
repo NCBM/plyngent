@@ -22,7 +22,7 @@ language = "python"
 types_or = ["python", "pyi"]
 args = ["--fix"]
 require_serial = true
-additional_dependencies = ["ruff==0.17.4"]
+additional_dependencies = ["ruff==0.17.6"]
 
 [[repos.hooks]]
 id = "ruff-format"
@@ -31,7 +31,7 @@ entry = "ruff format --force-exclude"
 language = "python"
 types_or = ["python", "pyi"]
 require_serial = true
-additional_dependencies = ["ruff==0.17.4"]
+additional_dependencies = ["ruff==0.17.6"]
 
 [[repos.hooks]]
 id = "basedpyright"

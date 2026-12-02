@@ -97,7 +97,7 @@ class Messages(Codec):
     def explain(self, payload: bytes) -> str:
         try:
             document = decoded(payload, where=self.name)
-        except Exception: # noqa: BLE001 — an error body that is not JSON is not a worse error
+        except Exception:  # noqa: BLE001 — an error body that is not JSON is not a worse error
             return payload.decode("utf-8", "replace").strip()
         said = as_dict(document).get("error")
         return said.strip() if isinstance(said, str) else as_text(as_dict(said).get("message"))

@@ -604,7 +604,7 @@ def _step(name: str, parts: list[str], start: int, *, command_strings: list[Comm
         return _applet_step(parts, index)
     if spec.launcher:
         if index >= len(parts) or parts[index] != "run":
-            return _Step() # ``npm install``: the launcher is the whole command
+            return _Step()  # ``npm install``: the launcher is the whole command
         index += 1
     parsed = _parse_options(parts, index, spec)
     if parsed.unparsed:

@@ -29,7 +29,7 @@ from msgspec import Struct
 from plyngent.wire.event import Entry  # noqa: TC001 — a `Struct` field's annotation is resolved here
 
 
-class Unanswered(Exception): # noqa: N818 — a read nobody answered is a state
+class Unanswered(Exception):  # noqa: N818 — a read nobody answered is a state
     """A read whose connection ended before the kernel answered it.
 
     Raised where a client is waiting for a reply, and never carried across a lane: what travels is the
