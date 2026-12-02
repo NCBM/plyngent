@@ -567,8 +567,8 @@ async def test_a_route_that_can_see_is_given_the_bytes(story_with: Scripted) -> 
     text_only = await story_with(
         calling("read", {"path": "pic.png"}),
         text("what is it?"),
-        routes=[_route("chatty", dialect="chat-completions", pictures=True)],
-        route="chatty",
+        routes=[_route("old", dialect="chat-completions-legacy", pictures=True)],
+        route="old",
     )
     unwired = await _read_a_picture(text_only)
     assert unwired.pictures == (), "a dialect with no image channel does not get a picture either"
