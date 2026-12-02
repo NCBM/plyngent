@@ -12,9 +12,11 @@ shape this file:
   whose pixels were fetched carries them here as an ``image`` block beside the text, base64-encoded,
   which is what lets a route on this dialect honestly claim ``Caps.pictures``.
 
-Two more things are this dialect's alone and are read off ``Caps``: ``max_tokens`` is **required** —
-there is no request without it — and thinking is written either as a token budget or as the model's own
-choice, where ``responses`` carries an effort level and a chat template a switch.
+Two more things are this dialect's alone and are read off ``Caps``: ``max_tokens`` is **required** — there
+is no request without it, so a route that speaks this wire may not ask for no limit and is refused where
+the file is read (:attr:`~plyngent.kernel.lm.codec.Codec.optional_room`) — and thinking is written either
+as a token budget or as the model's own choice, where ``responses`` carries an effort level and a chat
+template a switch.
 Asking is one thing and what comes back is another: what an answer thinks is the one thing this dialect
 refuses to see dropped, since the next round carries it, signature and all, because a round whose
 thinking went missing is a round the endpoint will not read.

@@ -49,7 +49,7 @@ from plyngent.kernel.command import DEFAULT_COMMAND_DENYLIST
 from plyngent.kernel.documents import KEEP_CHARS
 from plyngent.kernel.journal import DEFAULT_CHECKPOINT_ROWS
 from plyngent.kernel.lm import codec_named
-from plyngent.kernel.lm.caps import DEFAULT_MAX_OUTPUT, Caps, ToolCalls
+from plyngent.kernel.lm.caps import DEFAULT_MAX_OUTPUT, NO_LIMIT, Caps, ToolCalls
 from plyngent.kernel.lm.route import DEFAULT_TIMEOUT, ModelEntry, PrefixCache, Route, Routes, RouteWeb
 from plyngent.kernel.lm.thinking import Off, ThinkingSpec, said
 from plyngent.kernel.mcp.server import McpServer
@@ -87,6 +87,7 @@ if TYPE_CHECKING:
     from tomlkit.toml_document import TOMLDocument
 
     from plyngent.boot import Daemon, Installed
+    from plyngent.kernel.lm.codec import Codec
     from plyngent.kernel.model import Model
 
 CONFIG_FILE = "config.toml"
@@ -376,7 +377,11 @@ class AgentFile(Struct, forbid_unknown_fields=True, kw_only=True):
     whose dialect has no word for the shape here asks nothing instead of refusing the file: this row is
     a program's default, and a default one wire cannot honour is not a mistake to stop for.
     """
-    max_output: Annotated[int, msgspec.Meta(gt=0)] = DEFAULT_MAX_OUTPUT
+    max_output: Annotated[int, msgspec.Meta(ge=0)] = DEFAULT_MAX_OUTPUT
+    """How much room an answer gets. :data:`~plyngent.kernel.lm.caps.NO_LIMIT` is a route that asks for
+    none, and only a dialect whose field is optional may say that: ``messages`` requires one, and a file
+    that would ask for none on such a route is refused where it is read.
+    """
     context_window: Annotated[int, msgspec.Meta(ge=0)] = 0
     max_tool_result_chars: Annotated[int, msgspec.Meta(ge=1)] = KEEP_CHARS
 
@@ -421,7 +426,7 @@ class ModelFile(Struct, forbid_unknown_fields=True, kw_only=True):
     pictures: bool | msgspec.UnsetType = msgspec.UNSET
     tools: ToolCalls | msgspec.UnsetType = msgspec.UNSET
     thinking: ThinkingSpec | msgspec.UnsetType = msgspec.UNSET
-    max_output: Annotated[int, msgspec.Meta(gt=0)] | msgspec.UnsetType = msgspec.UNSET
+    max_output: Annotated[int, msgspec.Meta(ge=0)] | msgspec.UnsetType = msgspec.UNSET
     context_window: Annotated[int, msgspec.Meta(ge=0)] | msgspec.UnsetType = msgspec.UNSET
     stream: bool | msgspec.UnsetType = msgspec.UNSET
 
@@ -981,6 +986,7 @@ def _refused(parsed: ConfigFile, environment: Mapping[str, str]) -> None:
         _provider_refused(one)
         _base_refused(one)
         _credential_refused(one, environment)
+        _room_refused(one, codec, AgentFile() if parsed.agent is None else parsed.agent)
     for name in parsed.web.engines if parsed.web is not None else ():
         _engine_refused(name)
     if parsed.notify is not None and parsed.notify.enabled is True and find_spec(NOTIFY_MODULE) is None:
@@ -1010,6 +1016,32 @@ def _credential_refused(one: RouteFile, environment: Mapping[str, str]) -> None:
     if name and not environment.get(name):
         msg = f"route {one.name!r} takes its secret from {name}, and that variable is not set"
         raise ConfigError(msg)
+
+
+def _room_refused(one: RouteFile, codec: Codec, agent: AgentFile) -> None:
+    """Refuse a route that asks for no limit on a wire that requires one.
+
+    How much room an answer gets is a field ``chat`` and ``responses`` may leave out — the endpoint then
+    decides, which is what a person means by writing ``0`` — and ``messages`` requires. A file that asked
+    for none there would be a request refused on every turn of that conversation, so it is refused here,
+    naming the row that has to state a number.
+    """
+    if codec.optional_room:
+        return
+    fallback = one.row(agent)
+    if fallback.max_output == NO_LIMIT:
+        msg = (
+            f"route {one.name!r} asks for no limit on an answer, and {codec.name!r} has no way to say one; "
+            f"state how much room an answer gets"
+        )
+        raise ConfigError(msg)
+    for model, declared in one.models.items():
+        if declared.into_kernel(fallback).max_output == NO_LIMIT:
+            msg = (
+                f"model {model!r} of route {one.name!r} asks for no limit on an answer, and {codec.name!r} "
+                f"has no way to say one; state how much room an answer gets"
+            )
+            raise ConfigError(msg)
 
 
 def _server_refused(server: McpServerFile, name: str) -> None:

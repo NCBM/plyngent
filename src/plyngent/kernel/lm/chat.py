@@ -82,6 +82,12 @@ asked for one is complete. ``content_filter`` is ``DENIED`` because the provider
 answer, which no retry lifts.
 """
 
+ROOM_FIELD: dict[str, str] = {CHAT: "max_completion_tokens", CHAT_LEGACY: "max_tokens"}
+"""The field each row states an answer's room in: the name this wire uses now, and the one it used before.
+The same reason separates the two rows at all — a gateway that knows only the older spelling refuses a
+key it has never heard of — and a route that asked for no room writes neither (:data:`NO_LIMIT`).
+"""
+
 
 class Chat(Codec):
     """``POST {base}/chat/completions``: messages, tools, and one choice per answer."""
@@ -94,6 +100,7 @@ class Chat(Codec):
     """The role this row puts a notice's line in: the one word a pair of otherwise identical rows differs by."""
     spells: frozenset[type] = frozenset({Off, Effort, Template, Toggle})
     pictures: bool = True
+    optional_room: bool = True
 
     def __init__(self, *, legacy: bool = False) -> None:
         """One of the two rows: the newer family by default, the older one on request.
@@ -102,7 +109,9 @@ class Chat(Codec):
         thinking field are both keys the newer gateways invented, and an endpoint that only knows the
         older spelling refuses a field it does not have. It is blind for the same reason: pixels beside a
         tool's answer are a part this family did not have yet, and a row that cannot carry one says so
-        rather than handing an endpoint a body it refuses.
+        rather than handing an endpoint a body it refuses. An answer's room is the third: the newer family
+        states it as ``max_completion_tokens`` and the older one as ``max_tokens``, and the wrong name is a
+        refused request on every turn rather than a number quietly ignored.
         """
         self.name = CHAT_LEGACY if legacy else CHAT
         self.notice = "system" if legacy else "developer"
@@ -118,9 +127,12 @@ class Chat(Codec):
                 *(_message(item, self.notice) for item in request.messages),
             ],
             "stream": caps.stream,
-            "max_tokens": caps.max_output,
             "parallel_tool_calls": caps.tools is ToolCalls.PARALLEL,
         }
+        if caps.max_output:
+            # The two rows of this family state an answer's room under different names, and it is the same
+            # reason they differ at all: a gateway that knows only the older spelling refuses the newer key.
+            body[ROOM_FIELD[self.name]] = caps.max_output
         if request.tools:
             body["tools"] = [
                 {"type": "function", "function": {"name": tool.name, "parameters": schema(tool.schema)}}

@@ -353,7 +353,11 @@ class Listing(Reply, tag="listing", frozen=True, kw_only=True):
 
 
 class ModelRow(Struct, frozen=True, kw_only=True):
-    """One model a route offers: the id a conversation name it by, and the room an answer gets."""
+    """One model a route offers: the id a conversation name it by, and the room an answer gets.
+
+    ``max_output`` of zero is a route that asked for no limit, which is not an answer with no room: the
+    request carries no room at all and the endpoint's own is what an answer gets.
+    """
 
     name: str = ""
     max_output: int = 0

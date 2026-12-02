@@ -53,6 +53,7 @@ class Responses(Codec):
     name: str = RESPONSES
     endpoint: str = "/responses"
     pictures: bool = True
+    optional_room: bool = True
     spells: frozenset[type] = frozenset({Off, Effort})
 
     @override
@@ -62,9 +63,10 @@ class Responses(Codec):
             "input": [item for message in request.messages for item in _items(message)],
             # Not one this dialect can read yet (``sse`` is False), so it never asks for one.
             "stream": False,
-            "max_output_tokens": caps.max_output,
             "parallel_tool_calls": caps.tools is ToolCalls.PARALLEL,
         }
+        if caps.max_output:
+            body["max_output_tokens"] = caps.max_output
         if request.system:
             body["instructions"] = request.system
         if request.tools:

@@ -39,6 +39,7 @@ from plyngent.kernel.lm import (
     ToolCalls,
     codec_named,
 )
+from plyngent.kernel.lm.caps import NO_LIMIT
 from plyngent.kernel.lm.codec import of_status, refused
 from plyngent.kernel.model import (
     Assistant,
@@ -540,6 +541,27 @@ def test_a_route_names_its_dialect_and_a_dialect_it_does_not_have_is_not_a_name(
         "chat-completions-legacy",
         "responses",
     ]
+
+
+def test_a_route_that_asks_for_no_limit_leaves_the_field_out_of_the_request() -> None:
+    """Zero is "let the endpoint decide", so the body carries no room at all — and the name is the row's.
+
+    Two things at once, because they are one decision: the room is a field the two chat rows spell
+    differently (the newer family's own name, and the one that came before it), and a route that asked for
+    none writes neither. ``messages`` has no such case: its field is required, and a file that would ask
+    for none on that dialect is refused where the file is read.
+    """
+    request = _request()
+    free = msgspec.structs.replace(_caps(), max_output=NO_LIMIT)
+
+    assert "max_output_tokens" not in _body(Responses(), request, caps=free)
+    assert not {"max_completion_tokens", "max_tokens"} & _body(Chat(), request, caps=free).keys()
+    assert "max_tokens" not in _body(Chat(legacy=True), request, caps=free)
+
+    assert _body(Chat(), request, caps=_caps())["max_completion_tokens"] == 1024
+    assert "max_tokens" not in _body(Chat(), request, caps=_caps()), "the newer row does not write the old name"
+    assert _body(Chat(legacy=True), request, caps=_caps())["max_tokens"] == 1024
+    assert "max_completion_tokens" not in _body(Chat(legacy=True), request, caps=_caps()), "nor the reverse"
 
 
 def test_a_refused_request_keeps_the_status_kind_and_the_endpoints_words() -> None:

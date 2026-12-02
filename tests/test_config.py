@@ -23,7 +23,7 @@ from plyngent.__main__ import main
 from plyngent.kernel.command import DEFAULT_COMMAND_DENYLIST
 from plyngent.kernel.journal import DEFAULT_CHECKPOINT_ROWS
 from plyngent.kernel.lm import ToolCalls
-from plyngent.kernel.lm.caps import DEFAULT_MAX_OUTPUT
+from plyngent.kernel.lm.caps import DEFAULT_MAX_OUTPUT, NO_LIMIT
 from plyngent.kernel.lm.route import Posted, RouteWeb
 from plyngent.kernel.lm.thinking import Adaptive, Budget, Effort, Level, Off, Toggle
 from plyngent.kernel.model import Request, User
@@ -148,6 +148,50 @@ def test_a_model_that_omits_its_output_ceiling_takes_the_program_default(tmp_pat
 
     assert route is not None
     assert route.models[0].caps.max_output == DEFAULT_MAX_OUTPUT, "the program's own number, from the kernel's table"
+
+
+def test_a_file_can_ask_for_no_limit_at_either_place_it_states_one(tmp_path: Path) -> None:
+    """Zero is "let the endpoint decide", and it is a number the two places a ceiling is written both take.
+
+    No second shape is needed for it: ``[agent]`` states it for the program and a model's own row overrides
+    it, exactly as a stated number does — and which rows may say it is the dialect's question, asked where
+    the file is read rather than at the first request.
+    """
+    path = _written(
+        tmp_path,
+        "[agent]\nmax_output = 0\n\n"
+        '[[route]]\nname = "one"\ndialect = "chat-completions"\nbase = "http://x"\n'
+        '\n[route.models."m"]\nmax_output = 64\n',
+    )
+
+    route = config.load(path).routes.named("one")
+
+    assert route is not None
+    assert route.unlisted.max_output == NO_LIMIT, "the program asked for none, and the route's own row says so"
+    assert route.models[0].caps.max_output == 64, "and a model that states a number still gets that number"
+
+
+def test_a_route_that_cannot_leave_the_field_out_may_not_ask_for_no_limit(tmp_path: Path) -> None:
+    """``messages`` requires an answer's room, so a file that asks for none there is refused, not translated.
+
+    The sentence names the row to fix, because the number can only come from the file: a request with no
+    ``max_tokens`` is refused by that endpoint on every turn, and inventing one here would be this build
+    deciding what a conversation may answer.
+    """
+    inherited = _written(
+        tmp_path,
+        '[agent]\nmax_output = 0\n\n[[route]]\nname = "one"\ndialect = "messages"\nbase = "http://x"\n',
+    )
+    named = _written(
+        tmp_path,
+        '[[route]]\nname = "two"\ndialect = "messages"\nbase = "http://x"\n\n[route.models."m"]\nmax_output = 0\n',
+        name="named.toml",
+    )
+
+    with pytest.raises(config.ConfigError, match="route 'one' asks for no limit"):
+        _ = config.load(inherited)
+    with pytest.raises(config.ConfigError, match="model 'm' of route 'two' asks for no limit"):
+        _ = config.load(named)
 
 
 def test_a_model_overrides_the_global_output_ceiling(tmp_path: Path) -> None:

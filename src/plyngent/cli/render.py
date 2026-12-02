@@ -843,9 +843,14 @@ def _listing(route: str, ids: tuple[str, ...], problem: PersistProblem | None) -
 
 
 def _room(one: ModelRow) -> str:
-    """How much room one model's answers get, and how much it holds when that was stated."""
+    """How much room one model's answers get, and how much it holds when that was stated.
+
+    Zero is a route that asked for none: the field leaves the request, so what an answer may spend is the
+    endpoint's own room and not a number this program knows.
+    """
     hold = f", holds {one.context_window}" if one.context_window else ""
-    return f"  answers up to {one.max_output}{hold}"
+    room = f"up to {one.max_output}" if one.max_output else "as much as the endpoint gives"
+    return f"  answers {room}{hold}"
 
 
 def _mine(name: str, current: str) -> str:

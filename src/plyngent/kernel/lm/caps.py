@@ -43,6 +43,14 @@ much room they get*, so a table written back from one has ids with nothing state
 cap with no default would make that table unreadable.
 """
 
+NO_LIMIT = 0
+"""What ``max_output`` is when nobody asks the endpoint for a limit: the field is left out of the request
+and an answer gets whatever room the endpoint gives by itself. It is zero rather than a second type
+because "how much" is already a number a file writes, and a wire that cannot leave the field out —
+``messages`` requires one — says so (:attr:`~plyngent.kernel.lm.codec.Codec.optional_room`) and the
+file is refused before a request is ever built.
+"""
+
 
 class ToolCalls(StrEnum):
     """How many calls one answer may ask for.
@@ -78,7 +86,8 @@ class Caps(Struct, frozen=True, kw_only=True):
     max_output: int = DEFAULT_MAX_OUTPUT
     """How many tokens an answer may take. It has a default because a file states it once for a program
     and overrides it where a model needs more: the number somebody wrote is what a route carries, and
-    :data:`DEFAULT_MAX_OUTPUT` is what nobody wrote.
+    :data:`DEFAULT_MAX_OUTPUT` is what nobody wrote. :data:`NO_LIMIT` is a route that asks for none, so
+    the field leaves the request and the endpoint's own room is what an answer gets.
     """
     context_window: int = 0
     """How many tokens this model can hold at once, counting what it was asked and what it answers. Zero

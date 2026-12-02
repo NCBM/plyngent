@@ -889,6 +889,8 @@ class TurnRunner:
         what it is about to say, and a budget that forgot it would fill the window exactly and then be cut
         off mid-sentence. A route whose window cannot even hold its own answer is a route whose numbers do
         not describe it, and nothing is invented from them: it is treated as one that never said a window.
+        A route that asked for no limit has nothing taken off the top — what an answer may spend is the
+        endpoint's decision — so the whole window is the request's.
         """
         asked = state.ctx.host.routes.asking(state.ctx.session.route, state.ctx.session.model)
         if asked is None or asked.caps.context_window <= 0:

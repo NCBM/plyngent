@@ -80,6 +80,13 @@ class Codec(ABC):
     request, and the body is not read as if it were a stream — the same two-gate rule a picture has.
     """
 
+    optional_room: bool = False
+    """Whether this dialect may leave an answer's room out of the request, so that the endpoint's own room
+    is what an answer gets. ``chat`` and ``responses`` may; ``messages`` requires the field, and a route
+    on this dialect that asks for none is refused where the file is read rather than answered with a 400
+    (:data:`~plyngent.kernel.lm.caps.NO_LIMIT`).
+    """
+
     spells: frozenset[type] = frozenset({Off})
     """Which of :mod:`plyngent.kernel.lm.thinking`'s shapes this dialect can write, as one declaration and
     not three. A shape a route states for a model of this dialect that has no word for it is refused
