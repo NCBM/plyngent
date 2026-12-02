@@ -28,18 +28,21 @@ from plyngent.kernel.events import NoSink
 from plyngent.kernel.executor import ToolExecutor, _fix, _paths
 from plyngent.kernel.failure import Retry
 from plyngent.kernel.history import History
+from plyngent.kernel.lm.route import Route, Routes
 from plyngent.kernel.locks import Locks
 from plyngent.kernel.model import Call
 from plyngent.kernel.paths import key
 from plyngent.kernel.process import Execution, FromFile
+from plyngent.kernel.redact import MARK
+from plyngent.kernel.render import render
 from plyngent.kernel.session import Plan, TurnCtx
-from plyngent.kernel.toolresult import Effects, Status, ToolResult
+from plyngent.kernel.toolresult import Effects, Status, Text, ToolResult
 from plyngent.kernel.tools import fs
 from plyngent.kernel.tools.process.execution import ExecuteArgs
 from plyngent.kernel.toolspec import Group, Mutation, Posture, Res, Role, ToolArgs, ToolSpec
 from plyngent.kernel.trail import Effect
 from plyngent.kernel.workspace import Workspace
-from plyngent.wire.ask import AskSite
+from plyngent.wire.ask import AskSite, Confirmation, Severity, unanswered
 from plyngent.wire.event import TurnKind
 from tests import repositories
 
@@ -50,6 +53,7 @@ if TYPE_CHECKING:
     from plyngent.kernel.access import AccessMode
     from plyngent.kernel.cancel import Scope, Segments
     from plyngent.kernel.session import TurnCtx
+    from plyngent.wire.ask import AnyAnswer, AnyAsk
 
     type Run = Callable[[Env, object], Awaitable[ToolResult]]
 
@@ -86,6 +90,10 @@ class _Host:
     """
     trail: _Trail = field(default_factory=_Trail)
     """The journal, as these tests see it: the payload of every row, in the order it was written."""
+    routes: Routes = field(default_factory=Routes)
+    """The credentials this kernel was started with. None, in most of these: a test of the scheduler holds
+    no route, and a redaction over no route is the identity.
+    """
 
 
 @dataclass(frozen=True)
@@ -104,6 +112,18 @@ class _Session:
     plan: Plan = field(default_factory=Plan)
 
 
+@dataclass
+class _Recording:
+    """Who answers a question in these tests: it keeps what it was asked, and answers the way nobody does."""
+
+    asked: list[AnyAsk] = field(default_factory=list)
+
+    async def put(self, question: AnyAsk, *, site: AskSite | None = None) -> AnyAnswer:
+        _ = site
+        self.asked.append(question)
+        return unanswered(question)
+
+
 @dataclass(frozen=True)
 class _Ctx:
     """One turn's address, and the host it works through."""
@@ -112,6 +132,7 @@ class _Ctx:
     session: _Session = field(default_factory=_Session)
     turn_id: int = 1
     kind: TurnKind = TurnKind.CHAT
+    asker: _Recording = field(default_factory=_Recording)
 
     def scope(self, *segments: str) -> Scope:
         return CancelToken().at("1", "r0", *segments)
@@ -121,10 +142,12 @@ class _Ctx:
 
     effect = TurnCtx.effect
     """The row a call leaves, as the turn itself assembles it: what a step writes is not a second copy."""
+    ask = TurnCtx.ask
+    """A question, as the turn puts it: the same two readers a real kernel's question has."""
 
 
-def _ctx(root: Path, *, history: object = None) -> TurnCtx:
-    return cast("TurnCtx", cast("object", _Ctx(_Host(Workspace(root), history=history))))
+def _ctx(root: Path, *, history: object = None, routes: Routes | None = None) -> TurnCtx:
+    return cast("TurnCtx", cast("object", _Ctx(_Host(Workspace(root), history=history, routes=routes or Routes()))))
 
 
 # -- the paths a call holds ------------------------------------------------------------
@@ -534,3 +557,48 @@ def test_text_that_is_not_json_is_not_guessed_at() -> None:
     assert _fix(_spelled(_Spelling), json.dumps({"first": "a, b"})) == (), (
         "a list written with commas is not one the kernel can spell back"
     )
+
+
+# -- what a call leaves out of what it says --------------------------------------------
+
+SECRET = "sk-fake-0123456789abcdef0123456789"
+"""A credential of the shape a provider issues, invented so that no test carries a live one."""
+
+
+def _routes(secret: str = SECRET) -> Routes:
+    """One route, with *secret* as the credential this kernel was started with."""
+    return Routes((Route(name="endpoint", secret=secret),))
+
+
+async def test_a_credential_a_program_printed_is_gone_before_the_answer_is_written(tmp_path) -> None:
+    """A handler's words are what the model reads and what the journal keeps, and neither may hold one.
+
+    The answer is covered between the handler and both readers, so this holds for the same reason every
+    other reading does: there is one value, and it was already covered when it was handed over.
+    """
+
+    async def leaky(env: Env, args: object) -> ToolResult:
+        _ = env, args
+        return ToolResult.ok("ran the command", body=Text(value=f"token={SECRET}"))
+
+    executor = ToolExecutor(ToolTable(ToolCatalog([_holding("leaky", leaky)])))
+
+    (result,) = await executor.batch(_ctx(tmp_path, routes=_routes()), [_asked("tool-1", "leaky", "a.txt")])
+
+    assert SECRET not in render(result), "what the model reads"
+    assert MARK in render(result), "and it says something was removed rather than quietly losing it"
+
+
+async def test_a_credential_somebody_typed_into_a_command_is_not_in_the_question_or_the_journal(tmp_path) -> None:
+    """``executable_code`` is the command itself: shown before it runs, and kept as the row that says so."""
+    typed = f"curl -H 'Authorization: Bearer {SECRET}' https://example.invalid"
+    ctx = _Ctx(_Host(Workspace(tmp_path), routes=_routes()))
+
+    _ = await ctx.ask(Confirmation(prompt="run it?", executable_code=typed, severity=Severity.DANGER), tool="execute")
+
+    (asked,) = ctx.asker.asked
+    assert isinstance(asked, Confirmation)
+    assert SECRET not in asked.executable_code, "what the person is shown before agreeing"
+    (row,) = ctx.host.trail.rows[-1:]
+    assert SECRET not in row.question
+    assert SECRET not in row.executable_code, "and what the journal keeps afterwards"

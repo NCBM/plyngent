@@ -270,6 +270,11 @@ Four questions, three answers, and a question's kind says which answer it admits
 
 `secret` means: read without echo, never carry into an event, a result or a journal, and suggest nothing.
 
+A route's credential is not a question's `secret`, and the rule is the same one: the kernel holds every
+credential it was started with, and takes each one out of every result and every question it sends, with
+`[redacted]` standing where one was. A `tool-returned` summary, an entry's text and an `executable_code`
+can therefore carry that mark, and a client shows the text as it stands.
+
 ## A client's own tools
 
 A client may offer tools of its own, and only where the manifest carries the `client-offer` capability —

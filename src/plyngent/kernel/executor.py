@@ -63,6 +63,7 @@ from plyngent.kernel.history import History, Unreadable
 from plyngent.kernel.listing import walk
 from plyngent.kernel.model import Call
 from plyngent.kernel.paths import display, key
+from plyngent.kernel.redact import Redaction
 from plyngent.kernel.toolresult import DenialKind, Document, Effects, Hint, ToolResult
 from plyngent.kernel.toolspec import ArgsError, ExternalArgs, Mutation, Posture, Remember, Res, Role, argument
 from plyngent.kernel.workspace import PathRefused
@@ -290,6 +291,10 @@ class ToolExecutor:
         )
         result = node.refusal if node.refusal is not None else await self._ran(ctx, node, view)
         result = _reachable(result, self._table.catalog, view)
+        # What a tool printed belongs to the model that reads it and to the journal that keeps it; a
+        # credential it happened to print belongs to neither. Taken out here, between the handler and both
+        # readers, so no road past this point can carry one.
+        result = Redaction.over(ctx.host.routes).result(result)
         self._emit(
             ctx,
             ToolReturned(

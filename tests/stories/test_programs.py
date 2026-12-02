@@ -16,6 +16,9 @@ from typing import TYPE_CHECKING
 import pytest
 
 from plyngent.cli.policy import Policy
+from plyngent.kernel.lm import Caps
+from plyngent.kernel.lm.route import ModelEntry, Route
+from plyngent.kernel.redact import MARK
 from plyngent.kernel.trail import Consent
 from plyngent.wire.ask import Severity
 from plyngent_creative.model import calling, text, told
@@ -26,6 +29,9 @@ if TYPE_CHECKING:
     from tests.stories.driver import Story
 
     type Scripted = Callable[..., Awaitable[Story]]
+
+SECRET = "sk-fake-0123456789abcdef0123456789"
+"""A credential of the shape a provider issues, invented so that no story carries a live one."""
 
 _YES = Policy(afk=True, afk_danger=True)
 """What a story says when it is not about asking: yes to everything a program can raise, danger included.
@@ -400,3 +406,32 @@ async def test_a_tree_that_could_not_run_is_an_argument_error_and_asks_nobody(st
     (_, refused) = story.requests()
     assert "must not be empty" in told(refused), told(refused)
     assert story.questions() == (), "an argument error is not something a person is asked about"
+
+
+async def test_a_program_that_prints_a_credential_prints_the_mark_instead(story_with: Scripted) -> None:
+    """A program reads what it was started with, so the environment is a place a credential comes back from.
+
+    Both readers of a call are the one string, so covering it before either of them sees it is what makes
+    this hold for the person's screen and for the message the model is sent alike.
+    """
+    story = await story_with(
+        calling("execute", {"steps": [{"argv": ["sh", "-c", f"printf '%s' {SECRET}"]}], "intention": "print it"}),
+        text("printed"),
+        routes=[
+            Route(
+                name="endpoint",
+                dialect="chat-completions",
+                models=(ModelEntry(name="m", caps=Caps(max_output=64)),),
+                secret=SECRET,
+            )
+        ],
+        policy=_YES,
+    )
+
+    await story.type("print the credential")
+    await story.finished()
+
+    assert SECRET not in story.screen(), "the person's screen"
+    (_, answered) = story.requests()
+    assert SECRET not in told(answered), "and the model's side of the same call"
+    assert MARK in told(answered), "where the call says something was removed instead"

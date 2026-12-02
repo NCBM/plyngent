@@ -34,6 +34,7 @@ from plyngent.kernel.cancel import CancelToken, Scope, Segments
 from plyngent.kernel.host import Host  # noqa: TC001
 from plyngent.kernel.notices import PLAN, Notices
 from plyngent.kernel.reads import Reads
+from plyngent.kernel.redact import Redaction
 from plyngent.kernel.todos import Todos
 from plyngent.kernel.trail import Consent, Effect, StateChange
 from plyngent.kernel.turn import DEFAULT_PLAN_SECONDS
@@ -201,17 +202,20 @@ class TurnCtx:
         row, and every row is a row about something a person, a policy or a silence said.
         """
         site = self.site(*call, *((at,) if at else ()))
-        answer = await self.asker.put(question, site=site)
+        # The other place a credential could travel: a question is shown to a person and written into the
+        # journal, and the program a confirmation carries is the whole of what somebody typed into a command.
+        asked = Redaction.over(self.host.routes).ask(question)
+        answer = await self.asker.put(asked, site=site)
         _ = await self.host.trail.append(
             self.session.session_id,
             Consent(
                 turn=self.turn_id,
                 call="/".join(call),
                 tool=tool,
-                kind=str(question.__struct_config__.tag),
-                severity=str(question.severity) if isinstance(question, Confirmation) else "",
-                question=question.prompt,
-                executable_code=question.executable_code if isinstance(question, Confirmation) else "",
+                kind=str(asked.__struct_config__.tag),
+                severity=str(asked.severity) if isinstance(asked, Confirmation) else "",
+                question=asked.prompt,
+                executable_code=asked.executable_code if isinstance(asked, Confirmation) else "",
                 by=str(answer.by),
                 policy=answer.policy,
                 accepted=answer.accepted if isinstance(answer, Agreed) else None,
