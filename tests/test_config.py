@@ -25,7 +25,7 @@ from plyngent.kernel.journal import DEFAULT_CHECKPOINT_ROWS
 from plyngent.kernel.lm import ToolCalls
 from plyngent.kernel.lm.caps import DEFAULT_MAX_OUTPUT, Caps
 from plyngent.kernel.lm.route import Posted, RouteWeb
-from plyngent.kernel.lm.thinking import Budget
+from plyngent.kernel.lm.thinking import Budget, Toggle
 from plyngent.kernel.model import Request, User
 from plyngent.kernel.net.web import DEFAULT_TIMEOUT as WEB_TIMEOUT
 from plyngent.kernel.pty.registry import (
@@ -256,7 +256,7 @@ def test_a_route_that_asks_for_a_shape_its_dialect_lacks_is_refused(tmp_path: Pa
 
 
 def test_a_thinking_shape_is_read_into_the_value_the_dialect_writes(tmp_path: Path) -> None:
-    """One shape, one value: what the file says is what the dialect then has a branch for."""
+    """The file's shape is the value the dialect has a branch for, on either wire."""
     path = _written(
         tmp_path,
         '[[route]]\nname = "one"\ndialect = "messages"\nbase = "http://x"\n'
@@ -266,6 +266,19 @@ def test_a_thinking_shape_is_read_into_the_value_the_dialect_writes(tmp_path: Pa
     route = config.load(path).routes.named("one")
 
     assert route is not None and route.models[0].caps.thinking == Budget(tokens=8000)
+
+    speaking = _written(
+        tmp_path,
+        '[[route]]\nname = "two"\ndialect = "chat-completions"\nbase = "http://x"\n'
+        '\n[route.models."m"]\nmax_output = 64\n\n[route.models."m".thinking]\nshape = "toggle"\nenabled = false\n',
+        name="toggle.toml",
+    )
+
+    other = config.load(speaking).routes.named("two")
+
+    assert other is not None and other.models[0].caps.thinking == Toggle(enabled=False), (
+        "a vendor's own switch is a shape like any other"
+    )
 
 
 def test_a_cap_a_dialect_obeys_is_spelled_as_the_model_is_asked(tmp_path: Path) -> None:

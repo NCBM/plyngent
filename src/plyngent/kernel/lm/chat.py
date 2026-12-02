@@ -17,12 +17,14 @@ Two things this dialect cannot do, said here so that nobody discovers them later
 * **A picture has no channel.** Its only image slot is inside a *person's* message, and a tool's answer
   is not a person's; putting pixels there would be inventing a speaker. ``pictures`` is therefore
   ``False`` and a route on this dialect is blind however its caps read (see :class:`Codec`).
-* **Thinking has two spellings here, and neither is a budget.** An effort level (``reasoning.effort``) is
-  what the newer gateways took from ``responses``, and ``chat_template_kwargs.enable_thinking`` is what a
+* **Thinking has three spellings here, and none is a budget.** An effort level is a flat
+  ``reasoning_effort`` word on this wire — an effort *object* is a ``responses`` field that this endpoint
+  refuses. A vendor that reads thinking as a switch of its own puts ``thinking`` on the request
+  (``{"type": "enabled" | "disabled"}``), and ``chat_template_kwargs.enable_thinking`` is what a
   self-hosted server reads before rendering its own template. A token budget has no portable spelling on
-  this wire, so here it is a shape a route cannot ask for. What thinking *comes back* anyway is
-  read, kept and handed back (``reasoning_content``), because a vendor that produces it refuses the next
-  round without it.
+  this wire, so here it is a shape a route cannot ask for. What thinking *comes back* anyway is read, kept
+  and handed back (``reasoning_content``), because a vendor that produces it refuses the next round
+  without it.
 
 **The one thing it does that the others do not yet**: it reads a streamed answer (``sse``). Each frame
 carries a fragment of what the model is saying, and the calls it asks for arrive as fragments keyed by an
@@ -37,7 +39,7 @@ from plyngent.kernel.failure import Failure
 from plyngent.kernel.lm.caps import ToolCalls
 from plyngent.kernel.lm.codec import Codec, as_dict, as_int, as_list, as_text, decoded, document, frames, schema
 from plyngent.kernel.lm.route import PrefixCache
-from plyngent.kernel.lm.thinking import Effort, Off, Template
+from plyngent.kernel.lm.thinking import Effort, Off, Template, Toggle
 from plyngent.kernel.model import (
     Assistant,
     Call,
@@ -86,18 +88,18 @@ class Chat(Codec):
     sse: bool = True
     #: The role this row puts a notice's line in, and the one thing the two rows differ by.
     notice: str = ""
-    spells: frozenset[type] = frozenset({Off, Effort, Template})
+    spells: frozenset[type] = frozenset({Off, Effort, Template, Toggle})
 
     def __init__(self, *, legacy: bool = False) -> None:
         """One of the two rows: the newer family by default, the older one on request.
 
-        The older family takes the chat template's switch, because an effort level is a
-        field the newer gateways invented and an endpoint that only knows the older spelling refuses a
-        field it does not have.
+        The older family takes the chat template's switch, because an effort level and a vendor's own
+        thinking field are both keys the newer gateways invented, and an endpoint that only knows the
+        older spelling refuses a field it does not have.
         """
         self.name = CHAT_LEGACY if legacy else CHAT
         self.notice = "system" if legacy else "developer"
-        self.spells = frozenset({Off, Template}) if legacy else frozenset({Off, Effort, Template})
+        self.spells = frozenset({Off, Template}) if legacy else frozenset({Off, Effort, Template, Toggle})
 
     @override
     def encode(self, request: Request, *, model: str, caps: Caps, cache: PrefixCache) -> Body:
@@ -188,7 +190,7 @@ class Chat(Codec):
     def explain(self, payload: bytes) -> str:
         try:
             document = decoded(payload, where=self.name)
-        except Exception: # noqa: BLE001 — an error body that is not JSON is not a worse error
+        except Exception:  # noqa: BLE001 — an error body that is not JSON is not a worse error
             return payload.decode("utf-8", "replace").strip()
         said = as_dict(document).get("error")
         if isinstance(said, str):
@@ -214,16 +216,19 @@ def _thinking(thinking: ThinkingSpec, spells: frozenset[type]) -> Body | None:
 
     The declaration is read here as well as where the file is read, so that the two answers cannot drift:
     a shape this row cannot say is not invented into a field the endpoint would refuse, and one it can
-    say is exactly one of the two branches below. An effort level is what the newer gateways took from
-    ``responses``; ``chat_template_kwargs.enable_thinking`` is what a self-hosted server reads before it
-    renders its own template.
+    say is exactly one of the three branches below. An effort level is a flat word on this wire, which is
+    where it differs from ``responses``: that dialect nests the same word under ``reasoning``, and this
+    one refuses the object. The two switches belong to different readers — one to the vendor's API, one to
+    a self-hosted server's chat template.
     """
     if type(thinking) not in spells:
         return None
     if isinstance(thinking, Effort):
-        return {"reasoning": {"effort": thinking.level.value}}
+        return {"reasoning_effort": thinking.level.value}
     if isinstance(thinking, Template):
         return {"chat_template_kwargs": {"enable_thinking": thinking.enabled}}
+    if isinstance(thinking, Toggle):
+        return {"thinking": {"type": "enabled" if thinking.enabled else "disabled"}}
     return None
 
 
