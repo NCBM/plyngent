@@ -230,7 +230,8 @@ class Hint(Part, tag="hint", frozen=True, kw_only=True):
     (``write_file(overwrite=true)``). It is not the tool's parameter list, it does not overwrite the
     arguments that were already given, and it does not promise to be a complete call — a hint either
     changes one value in this call or says nothing at all. That is why a tree-shaped package never
-    has to be expressible here. Nothing else promises the step works: a hint is a suggestion.
+    has to be expressible here. Nothing else promises the step works: a hint is a suggestion, and
+    ``why`` says which of the two shapes it is — one field of a call, or a call of its own.
     """
 
     tool: str = ""
