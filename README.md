@@ -55,7 +55,8 @@ plyngent --connect --workspace .           # a frontend of that kernel, in one t
 `--serve` starts empty and takes its trees from the clients that name them, so a `--connect` run is
 what decides which directory is worked in.
 
-Inside the client, `/help` lists the commands and everything else you type is a message.
+Inside the client, `/help` lists the commands; `/travel` moves to another conversation in this tree and
+`/afk` says who answers the questions put to you while you are away. Everything else you type is a message.
 
 ## More
 
