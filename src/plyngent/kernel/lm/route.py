@@ -129,10 +129,10 @@ class Route(Struct, frozen=True, kw_only=True):
     """Where the endpoint lives, without the path: ``https://host/v1`` and the dialect adds its own."""
     secret: str = ""
     models: tuple[ModelEntry, ...] = ()
-    """The models this endpoint offers, in the order the file listed them. A description and not an
-    admission list: an id this tuple does not name is still asked, with :attr:`unlisted`. Empty is the
-    ordinary new profile — an endpoint somebody is trying out — and it is what ``--persist`` turns into
-    a table by asking the endpoint which ids it has.
+    """The models this endpoint offers, in the order the file listed them, each with what that one can do.
+    A description and not an admission list: an id this tuple does not name is still asked, with
+    :attr:`unlisted`. Empty is the ordinary new profile — an endpoint somebody is trying out — and it is
+    what ``--persist`` turns into a table by asking the endpoint which ids it has.
     """
     unlisted: Caps = Caps()
     """What a model this route does not describe is asked with: the file's ``[agent]`` defaults, which is
@@ -358,7 +358,7 @@ class Posted(Model):
             raise ModelFailed(Failure.ARGS, msg)
         ask = route.asking(request.model)
         if ask is None:
-            msg = f"route {route.name} offers no model {request.model!r}, so there is nothing to ask"
+            msg = f"no model is chosen for route {route.name}, so there is no id to carry"
             raise ModelFailed(Failure.MISSING, msg)
         caps = replace(ask.caps, stream=ask.caps.stream and codec.sse)
         return (

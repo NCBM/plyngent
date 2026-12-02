@@ -448,15 +448,15 @@ class RouteFile(Struct, forbid_unknown_fields=True, kw_only=True):
     """``[[route]]``: one endpoint, spelled the way :class:`~plyngent.kernel.lm.route.Route` is.
 
     The fields are the route's, with two differences and both are the point of having a file at all: the
-    credential arrives as the value itself or as *the name of the variable that holds it*, and a model's
-    table may be empty.
+    credential arrives as the value itself or as *the name of the variable that holds it*, and ``base`` is
+    the address the implementation gave when the file wrote none.
 
-    ``[route.models."<id>"]`` is one model this endpoint answers for, each with its own caps: one gateway
-    serves several ids, what one of them can do is nobody else's fact, and *which* of them answers a
-    conversation is that conversation's setting. It is a table of descriptions and never an admission
-    list — a route that names none is the ordinary new profile, and an id it does not name is asked with
-    the program's own defaults. Requiring it would make a file that cannot be typed from memory the price
-    of trying an endpoint out, and it is what ``--persist`` fills in by asking the endpoint.
+    ``[route.models."<id>"]`` describes the models a person wants numbers stated for: one gateway serves
+    several ids, what one of them can do is nobody else's fact, and *which* of them answers a conversation
+    is that conversation's setting. It is a table of descriptions and never an admission list — a route
+    that names none is the ordinary new profile, and an id it does not name is asked with the ``[agent]``
+    defaults. Requiring it would make a file that cannot be typed from memory the price of trying an
+    endpoint out, and it is what ``--persist`` fills in by asking the endpoint.
 
     ``provider`` is a different axis from ``dialect``: the first says *who* the endpoint is (and so what its
     web half can do), the second how it talks. Empty is a plain compatible endpoint, which is what a
@@ -503,9 +503,11 @@ class RouteFile(Struct, forbid_unknown_fields=True, kw_only=True):
         provider's address for the dialect this route speaks: what lands on the route is always a complete
         one, and never an address this program finished.
 
-        ``defaults`` is both the row an id this table does not describe is asked with and the row a
-        write-back compares against, which is why it is one value: a route that describes nothing is the
-        ordinary new profile, and an id whose room nobody stated is written as a name and reads back as one.
+        ``unlisted`` is the same row an id this table does not name is asked with, and it is what
+        ``[agent]`` says: a route that describes no model at all is a route whose every id is asked with
+        the program's own numbers, which is the profile somebody writes to try an endpoint out. It is also
+        the row a write-back compares against, which is why the two are one value: an id whose room nobody
+        stated is written as a name and reads back as one.
         """
         named = self.secret_from_env.strip()
         named_provider = self.provider.strip()
@@ -942,6 +944,13 @@ def _refused(parsed: ConfigFile, environment: Mapping[str, str]) -> None:
         codec = codec_named(one.dialect)
         if codec is None:
             msg = f"route {one.name!r} names the dialect {one.dialect!r}, which this build does not speak"
+            raise ConfigError(msg)
+        fallback = ModelFile().into_kernel(agent)
+        if type(fallback.thinking) not in codec.spells:
+            msg = (
+                f"an id route {one.name!r} does not describe is asked with the [agent] defaults, and those "
+                f"ask to think in a shape {codec.name!r} has no word for; it speaks {said(codec.spells)}"
+            )
             raise ConfigError(msg)
         for model, declared in one.models.items():
             if type(declared.into_kernel(agent).thinking) not in codec.spells:

@@ -23,7 +23,7 @@ from plyngent.__main__ import main
 from plyngent.kernel.command import DEFAULT_COMMAND_DENYLIST
 from plyngent.kernel.journal import DEFAULT_CHECKPOINT_ROWS
 from plyngent.kernel.lm import ToolCalls
-from plyngent.kernel.lm.caps import DEFAULT_MAX_OUTPUT, Caps
+from plyngent.kernel.lm.caps import DEFAULT_MAX_OUTPUT
 from plyngent.kernel.lm.route import Posted, RouteWeb
 from plyngent.kernel.lm.thinking import Budget, Toggle
 from plyngent.kernel.model import Request, User
@@ -351,18 +351,23 @@ def test_a_model_that_states_nothing_is_a_name_and_the_program_s_defaults(tmp_pa
 
 def test_a_route_that_names_no_model_is_a_route_somebody_is_trying_out(tmp_path: Path) -> None:
     """A model table is a description, so a route that describes nothing is still a route.
-
     A new profile is a base, a dialect and a key — the ids an endpoint answers are usually not something a
     person can type from memory, and a file that could not be started without them would make "try this
     endpoint" impossible. What an id it does not describe is asked with is the ``[agent]`` defaults, which
-    is the row the write-back also uses: a table discovered from an endpoint is a list of names.
+    is the same row every field a described model leaves out falls back to.
     """
-    path = _written(tmp_path, '[[route]]\nname = "one"\ndialect = "messages"\nbase = "http://x"\n')
+    path = _written(
+        tmp_path,
+        "[agent]\nmax_output = 512\ncontext_window = 4096\n"
+        '[[route]]\nname = "one"\ndialect = "messages"\nbase = "http://x"\n',
+    )
 
     route = config.load(path).routes.named("one")
 
     assert route is not None and route.models == (), "nothing was described, and nothing had to be"
-    assert route.unlisted == Caps(), "and an id nobody described is asked with the program's own numbers"
+    assert route.unlisted.max_output == 512 and route.unlisted.context_window == 4096, (
+        "and an id nobody described is asked with the file's own numbers"
+    )
 
 
 def test_a_model_asking_for_a_shape_its_dialect_lacks_is_refused_by_name(tmp_path: Path) -> None:
