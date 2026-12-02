@@ -19,7 +19,7 @@ from prompt_toolkit.input import create_pipe_input
 from prompt_toolkit.output.plain_text import PlainTextOutput
 
 from plyngent.cli.line import PromptEditor, Typed
-from plyngent.wire.ask import Agreed, By, Confirmation
+from plyngent.wire.ask import Agreed, By, Confirmation, FreeText
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -101,3 +101,38 @@ async def test_taking_back_a_prompt_that_is_not_there_is_not_an_error() -> None:
 
         editor.let_go()
         editor.let_go()
+
+
+async def test_a_question_shuts_the_line_until_it_is_answered() -> None:
+    """The next read waits on the question — a wait, because a read that asked again would never yield."""
+    with create_pipe_input() as keys:
+        editor = _editor(keys, io.StringIO())
+        asking = asyncio.create_task(editor.ask(FreeText(prompt="which id?")))
+        await _until(lambda: editor._wanted == 1)
+
+        assert not editor._free.is_set(), "a question has the cursor, so the line waits for the answer"
+
+        keys.send_text("m-one\r")
+        _ = await asyncio.wait_for(asking, timeout=PATIENCE)
+
+        assert editor._free.is_set(), "the answer is in, so the line may draw again"
+
+
+async def test_the_line_after_a_question_says_which_conversation_it_is_again() -> None:
+    """A question writes its own sentence over the prompt, and the line that follows takes it back."""
+    screen = io.StringIO()
+    with create_pipe_input() as keys:
+        editor = _editor(keys, screen)
+        asking = asyncio.create_task(editor.ask(FreeText(prompt="which id?")))
+        await _until(lambda: "which id?" in screen.getvalue())
+        keys.send_text("m-one\r")
+        _ = await asyncio.wait_for(asking, timeout=PATIENCE)
+
+        drawn = len(screen.getvalue())
+        reading = asyncio.create_task(editor.read_line())
+        await asyncio.sleep(0.05)
+
+        assert "[work]" in screen.getvalue()[drawn:], "the line is this conversation's, and not the question"
+
+        keys.send_text("hello\r")
+        assert await asyncio.wait_for(reading, timeout=PATIENCE) == Typed("hello")

@@ -400,7 +400,7 @@ class PromptEditor:
             self._gone = asyncio.Event()
             self._drawing = asyncio.current_task()
             try:
-                text = await self._prompt.prompt_async(default=self._restore)
+                text = await self._prompt.prompt_async(message=self._message(), default=self._restore)
             except KeyboardInterrupt:
                 return Cancelled()
             except EOFError:
@@ -419,6 +419,7 @@ class PromptEditor:
     async def ask(self, question: AnyAsk) -> AnyAnswer:
         """Take the cursor, ask, and ask again while the line does not answer the question."""
         self._wanted += 1
+        self._free.clear()
         taken = ""
         try:
             taken = await self._take()
@@ -443,6 +444,7 @@ class PromptEditor:
         message should be one that can be edited where it is recalled from.
         """
         self._wanted += 1
+        self._free.clear()
         try:
             async with self._cursor:
                 return await self._composed()
