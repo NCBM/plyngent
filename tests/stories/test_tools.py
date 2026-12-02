@@ -28,7 +28,7 @@ if TYPE_CHECKING:
 #: What a story says when it is not about asking: yes to everything a program can raise, danger included.
 #: A shell is a danger-level question here, so a story that runs one says this, and does not
 #: interrupt its own subject with an answer at the terminal.
-_YES = Policy(away=True, away_danger=True)
+_YES = Policy(afk=True, afk_danger=True)
 
 #: The rows one call writes, in the order it writes them: what the model answered, what it asked for,
 #: what came back. Nothing else sits between them for a call that changed no path.

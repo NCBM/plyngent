@@ -61,7 +61,7 @@ for line in sys.stdin:
 
 #: What answers the question a server's call asks: a tool somebody else wrote is ``danger`` until the
 #: file says otherwise, and a story that answers "yes" is a person who already agreed.
-_YES = Policy(away=True, away_danger=True)
+_YES = Policy(afk=True, afk_danger=True)
 
 
 #: A server that takes its time to come up, which is the one thing a round cannot afford to wait for.
