@@ -49,7 +49,7 @@ switch is on.
 """
 
 
-class AwayMode(StrEnum):
+class AfkMode(StrEnum):
     """How this run answers the questions put to it while nobody is at the terminal.
 
     Three words, and they are also the ones a person types: a switch with no name for its state is a
@@ -135,19 +135,19 @@ class Policy:
         return self.yolo or self.afk
 
     @property
-    def away(self) -> AwayMode:
+    def afk_mode(self) -> AfkMode:
         """Which of the three states the afk switch is in, as the word this run is described by."""
         if self.afk_danger:
-            return AwayMode.DANGER
-        return AwayMode.ON if self.afk else AwayMode.OFF
+            return AfkMode.DANGER
+        return AfkMode.ON if self.afk else AfkMode.OFF
 
-    def with_away(self, mode: AwayMode) -> Policy:
+    def with_afk(self, mode: AfkMode) -> Policy:
         """This policy with the afk switch set to *mode*, and every other switch left where it is.
 
         One word for the switch means one state at a time: ``off`` takes the loudest setting with it,
         and ``danger`` sets what it implies rather than trusting a caller to set both.
         """
-        return replace(self, afk=mode is not AwayMode.OFF, afk_danger=mode is AwayMode.DANGER)
+        return replace(self, afk=mode is not AfkMode.OFF, afk_danger=mode is AfkMode.DANGER)
 
     @property
     def mode(self) -> str:

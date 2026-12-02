@@ -53,7 +53,7 @@ from msgspec.structs import replace
 from plyngent.cli.grammar import Answers, Catalog, Composes, Help, Reads, Runs, Travels, Wrong, decode
 from plyngent.cli.line import Cancelled, EndOfInput, Preempted, Typed
 from plyngent.cli.offers import TERMINAL, ClientTools, dispatch
-from plyngent.cli.policy import AwayMode, Policy
+from plyngent.cli.policy import AfkMode, Policy
 from plyngent.cli.profile import Profile
 from plyngent.cli.profile import read as read_profile
 from plyngent.cli.profile import write as write_profile
@@ -916,7 +916,7 @@ class App:
         await self._terminal.tell(notice(f"continuing from {entry}"))
         return None
 
-    async def _answering(self, mode: AwayMode | None) -> int | None:
+    async def _answering(self, mode: AfkMode | None) -> int | None:
         """Say who answers this run's questions, or say where that stands and leave it there.
 
         The switch is this frontend's, so the line about it is this frontend's too: the kernel asks and is
@@ -928,10 +928,10 @@ class App:
         does: turning it on mid-run is a promise about questions nobody has been asked yet.
         """
         if mode is not None:
-            self.policy = self.policy.with_away(mode)
+            self.policy = self.policy.with_afk(mode)
             self._stage.answering(self.policy.mode)
-        await self._screen.tell(notice(f"afk: {self.policy.away}"))
-        if mode is AwayMode.DANGER:
+        await self._screen.tell(notice(f"afk: {self.policy.afk_mode}"))
+        if mode is AfkMode.DANGER:
             await self._screen.tell(notice(self.policy.opening()))
         return None
 
