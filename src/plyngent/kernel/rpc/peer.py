@@ -65,7 +65,7 @@ class RpcError(Exception):
         self.data = data
 
 
-class PeerGone(Exception): # noqa: N818 — the conversation ending is a state
+class PeerGone(Exception):  # noqa: N818 — the conversation ending is a state
     """The conversation is over: the stream ended, a write found nothing to write into, or it was
     closed by this end on purpose.
 
@@ -75,7 +75,7 @@ class PeerGone(Exception): # noqa: N818 — the conversation ending is a state
     """
 
 
-class ProtocolBroken(Exception): # noqa: N818 — what the other end is
+class ProtocolBroken(Exception):  # noqa: N818 — what the other end is
     """The other end stopped speaking the protocol: a line that is not a message, an answer that is
     neither a result nor an error, or an answer to an id this end never sent.
 

@@ -86,7 +86,7 @@ class Human(ABC):
         severity: Severity = Severity.CONFIRM,
         executable_code: str = "",
         site: AskSite | None = None,
-        timeout: float | None = None, # noqa: ASYNC109 — the caller's deadline for the question
+        timeout: float | None = None,  # noqa: ASYNC109 — the caller's deadline for the question
     ) -> Agreed:
         """Ask yes or no; ``default`` is the answer suggested to the human, if any.
 
@@ -106,7 +106,7 @@ class Human(ABC):
         default: str | None = None,
         multiple: bool = False,
         site: AskSite | None = None,
-        timeout: float | None = None, # noqa: ASYNC109 — the caller's deadline for the question
+        timeout: float | None = None,  # noqa: ASYNC109 — the caller's deadline for the question
     ) -> Picked:
         """Offer ``options`` and take one — or, with ``multiple``, any number of them.
 
@@ -122,7 +122,7 @@ class Human(ABC):
         prompt: str,
         default: str | None = None,
         site: AskSite | None = None,
-        timeout: float | None = None, # noqa: ASYNC109 — the caller's deadline for the question
+        timeout: float | None = None,  # noqa: ASYNC109 — the caller's deadline for the question
     ) -> Written:
         """Take a line of prose; the empty string is an answer and ``None`` is the absence of one."""
 
@@ -132,7 +132,7 @@ class Human(ABC):
         *,
         prompt: str,
         site: AskSite | None = None,
-        timeout: float | None = None, # noqa: ASYNC109 — the caller's deadline for the question
+        timeout: float | None = None,  # noqa: ASYNC109 — the caller's deadline for the question
     ) -> Written:
         """Take a line the client must not echo, and never offer one back as a suggestion.
 

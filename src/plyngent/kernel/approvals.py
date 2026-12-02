@@ -60,7 +60,7 @@ class Approvals:
             case Posture.ALWAYS:
                 return True
             case _:
-                if remember is None: # `ToolSpec` refuses this combination; asking is the safe reading
+                if remember is None:  # `ToolSpec` refuses this combination; asking is the safe reading
                     return True
                 granted = self._once.get((remember, key))
                 return granted is None or _rank(granted) < _rank(severity)

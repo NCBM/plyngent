@@ -47,7 +47,7 @@ class ToolNameTakenError(ValueError):
     """Two sources brought one tool name, which the sentence says and no user of the table can act on."""
 
 
-class TooSoon(Exception): # noqa: N818 — a state of somebody else's server
+class TooSoon(Exception):  # noqa: N818 — a state of somebody else's server
     """A group whose server died has not been gone long enough to be started again.
 
     ``seconds`` is what is left of the wait and ``lost`` is how many times in a row it has gone, because

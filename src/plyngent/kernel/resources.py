@@ -60,7 +60,7 @@ class Root:
         return f"{self.origin}-{self.scope}"
 
 
-class Clash(ValueError): # noqa: N818 — a table refusing to pick is its answer
+class Clash(ValueError):  # noqa: N818 — a table refusing to pick is its answer
     """Two roots hold one name, in a table whose :class:`Conflict` says it may not pick one."""
 
     kind: str

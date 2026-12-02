@@ -52,7 +52,7 @@ its own deadline and this is the one for a plugin that declared none — a check
 """
 
 
-class CheckFailed(Exception): # noqa: N818 — the sentence a check answers with
+class CheckFailed(Exception):  # noqa: N818 — the sentence a check answers with
     """One check's answer: what is wrong with the plugin, said so that an author can act on it."""
 
 
@@ -129,7 +129,7 @@ class Checked:
                 return await provider.materialise()
         except TimeoutError:
             return CheckFailed(f"{provider.group!r} did not come up in {timeout:.0f}s")
-        except Exception as exc: # noqa: BLE001 — what a provider raised is the sentence
+        except Exception as exc:  # noqa: BLE001 — what a provider raised is the sentence
             return CheckFailed(f"{provider.group!r} raised while it was coming up: {exc}")
 
 

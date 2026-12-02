@@ -39,7 +39,7 @@ if TYPE_CHECKING:
 from plyngent.wire.scope import CancelReason, CancelScope
 
 
-class Cancelled(Exception): # noqa: N818 — the design's value is ``Cancelled(user)``: a decision
+class Cancelled(Exception):  # noqa: N818 — the design's value is ``Cancelled(user)``: a decision
     """One scope's reason, raised where the work stopped and translated only at the outermost lane."""
 
     scope: CancelScope

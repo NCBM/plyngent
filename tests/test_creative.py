@@ -191,8 +191,8 @@ def test_an_answer_that_breaks_says_how_much_arrived() -> None:
 def test_an_expectation_is_a_tag_and_a_subset_of_fields() -> None:
     """The fields are a subset all the way down, which is what lets an author name one field of an event.
 
-    The tags and the words inside are the ones the contract spells, so an author writes ``"kind": "chat"``
-   : what is compared is the value the wire carries.
+    The tags and the words inside are the ones the contract spells, so an author writes ``"kind": "chat"``,
+    and what is compared is the value the wire carries.
     """
     (step,) = parse([{"expect": {"tag": "tool-returned", "fields": {"tool": "read_file", "status": "ok"}}}])
 

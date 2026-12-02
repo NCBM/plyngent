@@ -304,9 +304,9 @@ async def _room(env: Env) -> ToolResult | None:
     """Whether there is room for one more terminal, asked in the order the two limits are decided.
 
     The host's own budget first, because it is nobody's to raise and because it is the number that
-    needs a sweep before it refuses. Then the conversation's, which is *soft*
-   : the third terminal in one conversation is a question, and the answer is remembered
-    for that conversation, outliving the call, so the fourth does not ask again.
+    needs a sweep before it refuses. Then the conversation's, which is *soft*: the third terminal in one
+    conversation is a question, and the answer is remembered for that conversation, outliving the call,
+    so the fourth does not ask again.
     """
     reached = await room_for_session(env.pty)
     if reached is not None:

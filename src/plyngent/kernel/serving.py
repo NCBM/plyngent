@@ -1487,7 +1487,7 @@ class Serving:
             runner = TurnRunner(turned, giving=self)
             try:
                 end = await runner.run(text)
-            except Exception: # noqa: BLE001 — a turn's failure is reported as an event
+            except Exception:  # noqa: BLE001 — a turn's failure is reported as an event
                 return
             following = await self._following(turned, end)
             if following is None:
