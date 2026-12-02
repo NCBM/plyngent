@@ -258,6 +258,7 @@ class Story:
         markdown: bool = False,
         mark: Path | None = None,
         once: str | None = None,
+        typed: str | None = None,
         components: Iterable[Declaration] = (),
     ) -> Story:
         """Bring up a kernel in ``root`` and put a person in front of it.
@@ -318,6 +319,10 @@ class Story:
         ``once`` is the one message a run sends in place of reading lines (``-p``), and ``None`` is the
         ordinary run: a story about a script's shape says what it would say here.
 
+        ``typed`` is a line already in the queue when the program starts, which is a pipe written in one
+        go: a person's first line arrives after the screen has said where the conversation stands, and a
+        pipe's is there before the program has read anything at all.
+
         ``model_id`` is the id this client asks its route for, and it is the client's choice — the kernel
         chooses nothing. Empty is "the first id that route offers", which is what a story not about
         choosing says; a story about choosing passes the id it means.
@@ -376,6 +381,11 @@ class Story:
             interactive=interactive,
             once=once,
         )
+        # A line a pipe brought is in the queue before the program's first step — the race a line typed
+        # at the prompt cannot show, because that one arrives after the screen has said where the
+        # conversation stands. Nothing has run yet: the task this makes is started at the first wait below.
+        if typed is not None:
+            story.editor.lines.put_nowait(Typed(text=typed))
         await story.opened()
         # A setting belongs to a conversation, so the model is chosen after the open: the client attaches,
         # then says which of the route's models it asks for. The *route* is not chosen here — this client

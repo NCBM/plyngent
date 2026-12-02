@@ -28,7 +28,15 @@ from plyngent.kernel import local
 from plyngent.kernel.local import temporary_endpoint
 from plyngent.wire.bind import Bind
 from plyngent.wire.command import Cancel, ListSessions, Offer, Open, Submit
-from plyngent.wire.event import Answer, AssistantText, SessionsListed, TurnFinished, TurnStarted
+from plyngent.wire.event import (
+    Answer,
+    AssistantText,
+    ModelSet,
+    Routed,
+    SessionsListed,
+    TurnFinished,
+    TurnStarted,
+)
 from plyngent.wire.frame import Framer, Wire, encode
 from plyngent.wire.manifest import (
     CLIENT_OFFER,
@@ -214,9 +222,14 @@ class StandIn:
         async for command in cast("AsyncIterator[AnyCommand]", near.read(Wire.COMMAND)):
             self.commands.append(_word(command))
             match command:
-                case Open() | Offer() | Cancel():
-                    # Nothing to answer: a frontend learns what a conversation holds by listing it, and a
-                    # stand-in has no session to admit or evict.
+                case Open(session=session):
+                    # Where the conversation stands, which is what an opening is answered with: a stand-in
+                    # has no table and no model, so it says the one endpoint it is and the one id it has.
+                    # The model line is the answer a frontend counts, so both carry the command's number.
+                    self._say(near, Routed(session=session, route="stand-in", opening=True), cause=command.id)
+                    self._say(near, ModelSet(session=session, model="stand-in", opening=True), cause=command.id)
+                case Offer() | Cancel():
+                    # Nothing to answer: a stand-in has no tools to take and no turn to stop.
                     continue
                 case ListSessions():
                     self._say(near, SessionsListed(sessions=()), cause=command.id)

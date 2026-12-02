@@ -208,6 +208,12 @@ do not fan out — a question a turn asks goes back to the connection that start
 
 A refusal carries one word from a closed set; the sentence a person reads is the frontend's to write.
 
+**The opening is answered.** `open` comes back as `routed` and `model-set`, both with `opening` set, saying
+where the conversation stands: the endpoint it asks, and the id it asks there, each empty when choosing one
+is the client's. A frontend may wait for those two before its first `submit`, because a message is the one
+command with no answer of its own: a turn sent while a client is still choosing is a turn with nowhere to go,
+and what comes back is a failure about the kernel's table.
+
 **Events may be folded**: a `batch` carries items that keep their own `seq`, so an acknowledgement of a
 batch covers all of them. Folding changes how many messages arrive and nothing else.
 

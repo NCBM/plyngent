@@ -74,6 +74,7 @@ from plyngent.wire.command import (
 )
 from plyngent.wire.event import (
     Answer,
+    Batch,
     Compacted,
     ModelSet,
     Pruned,
@@ -166,6 +167,8 @@ class App:
     route: str
     _chosen: bool
     choosing: bool
+    _pointed: asyncio.Event
+    _awaiting: set[int]
     interactive: bool
     _seen: int
     editor: LineEditor
@@ -229,6 +232,13 @@ class App:
         # says back what it took, so a second attempt would be this client arguing with its own choice.
         self._chosen = False
         self.choosing = choosing
+        # Whether the conversation can be said anything yet. Every command this client sends to place it —
+        # the opening, a route, a model — is answered by an event, and a message is the one command with no
+        # answer of its own: the first line of a script or a pipe has no earlier line to wait behind, and a
+        # route or a model is taken at a turn's next request. So the numbers of the commands still owed an
+        # answer are kept here, and the first message waits for them to come back.
+        self._pointed = asyncio.Event()
+        self._awaiting = set()
         # Whether there is a person in front of this run to ask. A pipe is nobody, and a program that
         # waits for an answer nobody types is worse than one that says what it could have meant.
         self.interactive = interactive
@@ -311,8 +321,12 @@ class App:
         """Open the session, say what this client can run, and loop until somebody says goodbye."""
         if not self._resuming():
             return GONE
-        if self._send(Open(session=self.session)) is None:
+        opened = self._send(Open(session=self.session))
+        if opened is None:
             return GONE
+        # The opening is what this conversation is placed by: until it is answered, where it stands is
+        # unknown, and the first message waits for that answer rather than guessing.
+        self._awaiting.add(opened)
         if self._send(ListSessions(), asked=_Asked.SEED) is None:
             return GONE
         background = [
@@ -418,16 +432,7 @@ class App:
         async for event in self.client.events():
             self._seen = max(self._seen, event.seq)
             self._stirred.set()
-            if isinstance(event, Routed) and event.opening and not event.route:
-                # A conversation that attached carrying no route at all: choosing one is this client's,
-                # because the kernel keeps no default. A session that chose before arrives here *with* its
-                # name, and is left alone — that is a decision this client is not here to revisit.
-                await self._choosing_route()
-            if isinstance(event, ModelSet) and not event.model:
-                # A conversation with no model to ask: choosing one is this frontend's job when it was
-                # given one. The opening one arrives before the route is chosen, so this answers that one
-                # too once ``SetRoute`` has moved the conversation.
-                _ = await self._choosing_model(event)
+            await self._arriving(event)
             if not self._swallowed(event):
                 await self._drawn(event)
                 if isinstance(event, TurnFinished) and event.ends_at is not None:
@@ -448,6 +453,34 @@ class App:
                     self._cursor = event.entry
             self.client.ack(Ack(marks=(self._mark(event.seq),)))
         self._leaving.set()
+
+    async def _arriving(self, event: AnyEvent) -> None:
+        """Take what one event says about where this conversation stands, before it is drawn.
+
+        An opening that names no endpoint is this client's cue to choose one, and a model the kernel has
+        not picked is this client's to pick when it was given that job. Both are commands this client then
+        sends, and both are answered — so the last thing done here is to count an answer off, which is what
+        lets the first message go (:meth:`_settled`).
+        """
+        if isinstance(event, Batch):
+            # A folded message is one event on the lane and several facts inside it, and the facts are
+            # what a placement is read from: one of them may be the answer this client is waiting on.
+            for one in event.items:
+                await self._arriving(one)
+            return
+        if isinstance(event, Routed) and event.session == self.session:
+            if event.opening and not event.route:
+                await self._choosing_route()
+        elif isinstance(event, ModelSet) and event.session == self.session and not event.model:
+            # The opening one arrives before the route is chosen, so this answers that one too once
+            # ``SetRoute`` has moved the conversation.
+            _ = await self._choosing_model(event)
+        # A route is the one answer that is not the last word: the model line that follows it is said
+        # against the endpoint it just moved to, and reading the pair as one answer is why a change is
+        # waited for until that second line is in hand.
+        if isinstance(event, Answer) and not isinstance(event, Routed) and event.cause in self._awaiting:
+            self._awaiting.discard(event.cause)
+        self._settled()
 
     def _swallowed(self, event: AnyEvent) -> bool:
         """Take one answer this client was waiting for off its own list, and answer whether nobody asked for it.
@@ -649,7 +682,7 @@ class App:
         waits through), so this is not a second driver: a script and a person arrive at the same place,
         and the code they leave with is the same judgement about the same run.
         """
-        if self._send(self._message(self.session, said)) is None:
+        if await self._command(self._message(self.session, said)) is None:
             return GONE
         await self._drained()
         return LEFT
@@ -772,11 +805,11 @@ class App:
                 await self._terminal.tell(notice(said))
                 return None
             case Runs(command=command):
-                return None if self._send(self._continuing(command)) is not None else GONE
+                return None if await self._command(command) is not None else GONE
             case Composes(session=session):
                 composed = await self.editor.compose()
                 if isinstance(composed, Typed):
-                    return None if self._send(self._message(session, composed.text)) is not None else GONE
+                    return None if await self._command(self._message(session, composed.text)) is not None else GONE
                 return None
             case _ as other:
                 return await self._otherwise(other)
@@ -871,6 +904,31 @@ class App:
         remembered = read_profile(self.profile) if self.profile is not None else Profile()
         self._routed(remembered.route if remembered.route in names else names[0])
 
+    def _settled(self) -> None:
+        """Open the way to the first message once nothing this client asked for is still out.
+
+        What was never asked for is never waited on: a conversation that arrived already pointed somewhere
+        is spoken to at once, and the commands that place one are the only reason to hold a line back.
+        """
+        if not self._awaiting:
+            self._pointed.set()
+
+    async def _pointed_or_gone(self) -> None:
+        """Wait until this conversation can be said something, or until the connection is gone.
+
+        The two ways out are the two this loop always has: the fact, and the event lane ending. A run that
+        awaited the fact alone would wait out the whole programme when the kernel it asked had already
+        left, and every other wait here reads the same pair.
+        """
+        if self._pointed.is_set():
+            return
+        pointed = asyncio.create_task(self._pointed.wait())
+        left = asyncio.create_task(self._leaving.wait())
+        _, pending = await asyncio.wait({pointed, left}, return_when=asyncio.FIRST_COMPLETED)
+        for task in pending:
+            _ = task.cancel()
+            _ = await asyncio.gather(task, return_exceptions=True)
+
     async def _routes(self) -> RouteTable | None:
         """Which endpoints this program has, or nothing when the question went unanswered."""
         try:
@@ -880,8 +938,16 @@ class App:
         return answer if isinstance(answer, RouteTable) else None
 
     def _routed(self, route: str) -> None:
-        """Say which endpoint this conversation asks, and let the kernel answer what it stands at."""
-        _ = self._send(SetRoute(session=self.session, route=route))
+        """Say which endpoint this conversation asks, and let the kernel answer what it stands at.
+
+        The answer is what the first message waits for (:meth:`_settled`): the name is taken at the next
+        request, and a line handed over before it lands is refused for having nowhere to go.
+        """
+        number = self._send(SetRoute(session=self.session, route=route))
+        if number is None:
+            return
+        self._awaiting.add(number)
+        self._pointed.clear()
 
     async def _choosing_model(self, event: ModelSet) -> int | None:
         """Choose a model for the conversation that just attached without one.
@@ -973,8 +1039,11 @@ class App:
 
     def _picked(self, route: str, model: str) -> None:
         """Say which id this conversation asks for, and remember the pair for the next run."""
-        if self._send(SetModel(session=self.session, model=model)) is None:
+        number = self._send(SetModel(session=self.session, model=model))
+        if number is None:
             return
+        self._awaiting.add(number)
+        self._pointed.clear()
         if self.profile is not None:
             write_profile(self.profile, Profile(route=route, model=model))
 
@@ -1033,6 +1102,18 @@ class App:
         return None
 
     # -- what a message is sent as -------------------------------------------------
+
+    async def _command(self, command: AnyCommand) -> int | None:
+        """Hand one command over, once a conversation has anywhere to be asked something.
+
+        Only a turn needs it: every other command is answered by the kernel whether or not this session
+        has chosen an endpoint, while a message can only become a request once one is there. The wait is
+        inside the shape the kernel runs, because a compaction the client turns into a turn is one too.
+        """
+        shaped = self._continuing(command)
+        if isinstance(shaped, Submit | Retry):
+            await self._pointed_or_gone()
+        return self._send(shaped)
 
     def _continuing(self, command: AnyCommand) -> AnyCommand:
         """Put a command in the conversation this client is looking at, in the shape the kernel runs.

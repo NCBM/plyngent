@@ -2,15 +2,20 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
+from plyngent.cli.profile import Profile, write
+from plyngent.config import load
 from plyngent.kernel.failure import Failure
 from plyngent_creative.model import Failing, text
+from tests.loopback import answered
+from tests.stories.driver import Story
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
+    from pathlib import Path
 
-    from tests.stories.driver import Story
+    from tests.loopback import Site
 
     type Scripted = Callable[..., Awaitable[Story]]
 
@@ -84,3 +89,82 @@ async def test_a_run_whose_turn_failed_leaves_with_one(story_with: Scripted) -> 
     await story.until("turn 1 failed")
 
     assert await story.stop() == 1
+
+
+def _configured(tmp_path: Path, base: str) -> tuple[Path, Path]:
+    """A file naming one endpoint, and the profile that remembers which of its ids to ask for.
+
+    The route is chosen by this client as it starts, so the file says only where the endpoint is; the id
+    is the frontend's own memory, and a run that found none would stop to say which word to type instead
+    of asking anything.
+    """
+    config = tmp_path / "config.toml"
+    _ = config.write_text(
+        f'[[route]]\nname = "one"\ndialect = "chat-completions"\nbase = "{base}/v1"\n'
+        '\n[route.models."m"]\nmax_output = 8\n'
+        f'\n[journal]\npath = "{tmp_path / "journal.db"}"\n',
+        encoding="utf-8",
+    )
+    profile = tmp_path / "profile.toml"
+    write(profile, Profile(route="one", model="m"))
+    return config, profile
+
+
+async def test_the_one_message_of_a_script_is_asked_of_the_endpoint_the_run_chose(
+    tmp_path: Path, transport: str, serve: Callable[[], Site]
+) -> None:
+    """A conversation that never chose is pointed somewhere before its first message is sent.
+
+    The kernel takes a route at a turn's next request, and a script's one message has no earlier line to
+    wait behind: it goes out in the same breath as the opening, and comes back "no route answers this
+    session" with the line lost. What says it arrived is the body the endpoint was handed, and this run
+    asks the routes' own model — a scripted one would answer from nowhere in particular.
+    """
+    site = serve()
+    config, profile = _configured(tmp_path, site.says(answered({}, say="an answer")))
+    story = await Story.start(
+        tmp_path / "workspace",
+        transport=transport,
+        config=load(config),
+        profile=profile,
+        choosing=True,
+        once="say something",
+    )
+    try:
+        assert await story.stop() == 0
+        assert "an answer" in story.screen()
+        assert site.asked == ["/v1/chat/completions"], "the message reached the endpoint, once"
+        messages = cast("list[dict[str, str]]", site.bodies[0]["messages"])
+        assert messages[-1] == {"role": "user", "content": "say something"}
+    finally:
+        await story.close()
+
+
+async def test_the_first_line_of_a_pipe_is_asked_of_the_endpoint_the_run_chose(
+    tmp_path: Path, transport: str, serve: Callable[[], Site]
+) -> None:
+    """A pipe has no line before its first one either, and the same wait holds that one too.
+
+    Every later line waits behind an answer, so the race is only ever the first: a person's line is
+    typed after the screen has said where the conversation stands, and a pipe's is in the queue before
+    the program has read anything at all.
+    """
+    site = serve()
+    config, profile = _configured(tmp_path, site.says(answered({}, say="an answer")))
+    story = await Story.start(
+        tmp_path / "workspace",
+        transport=transport,
+        config=load(config),
+        profile=profile,
+        choosing=True,
+        typed="say something",
+    )
+    try:
+        await story.finished()
+
+        assert await story.stop() == 0
+        assert site.asked == ["/v1/chat/completions"], "the line reached the endpoint, once"
+        messages = cast("list[dict[str, str]]", site.bodies[0]["messages"])
+        assert messages[-1] == {"role": "user", "content": "say something"}
+    finally:
+        await story.close()
