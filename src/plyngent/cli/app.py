@@ -308,7 +308,7 @@ class App:
         ]
         if not self.client.submit(Offer(tools=self.tools.offer)):
             return GONE
-        if self.policy.away_danger:
+        if self.policy.afk_danger:
             # Once, before anything is asked: a program that will answer the heaviest questions with a
             # yes says so up front, and nobody has to discover it afterwards.
             await self._screen.tell(notice(self.policy.opening()))

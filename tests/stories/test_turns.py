@@ -388,7 +388,7 @@ async def test_a_soft_wall_asks_and_an_answered_window_keeps_the_turn_going(stor
 
 
 async def test_a_soft_wall_is_answered_by_the_policy_when_nobody_is_there(story_with: Scripted) -> None:
-    """`--away` reaches the choice through its default, so an unattended run keeps the ceiling it was given.
+    """`--afk` reaches the choice through its default, so an unattended run keeps the ceiling it was given.
 
     Nobody in front of the machine answered nothing: the option already in front of them was answered, and
     the screen says which policy did it — which is the whole difference between this and a wall.
@@ -398,14 +398,14 @@ async def test_a_soft_wall_is_answered_by_the_policy_when_nobody_is_there(story_
         calling("read", {"path": "notes.txt"}),
         text("that is all"),
         turn=Turn(rounds=2, soft=True),
-        policy=Policy(away=True),
+        policy=Policy(afk=True),
     )
 
     await story.type("keep looking")
     await story.finished()
 
     assert story.questions() == (), "the question never reached a person, because it had an answer in front of it"
-    assert "away: allowed" in story.notices(), f"and the screen says which policy answered: {story.notices()!r}"
+    assert "afk: allowed" in story.notices(), f"and the screen says which policy answered: {story.notices()!r}"
     assert len(story.requests()) == 3, "the window opened, and the turn finished inside it"
 
 

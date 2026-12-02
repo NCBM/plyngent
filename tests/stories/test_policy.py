@@ -59,13 +59,13 @@ async def test_a_policy_that_says_yes_stops_at_the_question_nothing_undoes(story
     ], "and the journal says the same thing without the screen, policy name and all"
 
 
-async def test_away_answers_each_question_as_its_own_silence_would_have(story_with: Scripted) -> None:
-    """The light question is a yes while it waits and the ordinary one is not, so away says both at once."""
+async def test_afk_answers_each_question_as_its_own_silence_would_have(story_with: Scripted) -> None:
+    """The light question is a yes while it waits and the ordinary one is not, so afk says both at once."""
     story = await story_with(
         calling("write_file", {"path": "notes.txt", "content": "hi"}),
         calling("edit_replace", {"path": "notes.txt", "old_string": "hi", "new_string": "hello"}),
         text("done"),
-        policy=Policy(away=True),
+        policy=Policy(afk=True),
     )
 
     await story.type("write it, then change it")
@@ -73,15 +73,15 @@ async def test_away_answers_each_question_as_its_own_silence_would_have(story_wi
 
     assert story.questions() == (), "nothing was put to somebody who said they were not there"
     assert (story.workspace / "notes.txt").read_text(encoding="utf-8") == "hi", "and the ordinary one's no held"
-    assert [line for line in story.notices() if line.startswith("away:")] == ["away: allowed", "away: refused"]
+    assert [line for line in story.notices() if line.startswith("afk:")] == ["afk: allowed", "afk: refused"]
 
 
 async def test_answering_the_heaviest_with_a_yes_is_a_switch_of_its_own(story_with: Scripted) -> None:
-    """``--away-danger`` is what allows what nothing here can undo, and it says so once at the start."""
+    """``--afk-danger`` is what allows what nothing here can undo, and it says so once at the start."""
     story = await story_with(
         calling("delete_path", {"path": "gone.txt", "permanent": True, "intention": "clean up"}),
         text("done"),
-        policy=Policy(away=True, away_danger=True),
+        policy=Policy(afk=True, afk_danger=True),
     )
     _ = (story.workspace / "gone.txt").write_text("x", encoding="utf-8")
     await story.require("fs")
@@ -91,18 +91,18 @@ async def test_answering_the_heaviest_with_a_yes_is_a_switch_of_its_own(story_wi
 
     assert story.questions() == (), "the heaviest question was answered too — that is what the switch means"
     assert not (story.workspace / "gone.txt").exists()
-    assert story.notices().count("away: the heaviest questions are answered with a yes too") == 1, (
+    assert story.notices().count("afk: the heaviest questions are answered with a yes too") == 1, (
         "said once, so that everything after it is readable"
     )
-    assert "away: allowed" in story.notices()
+    assert "afk: allowed" in story.notices()
 
 
-async def test_away_without_the_second_switch_refuses_the_heaviest(story_with: Scripted) -> None:
+async def test_afk_without_the_second_switch_refuses_the_heaviest(story_with: Scripted) -> None:
     """The same story with one flag fewer: nothing is deleted, and the screen says who refused."""
     story = await story_with(
         calling("delete_path", {"path": "gone.txt", "permanent": True, "intention": "clean up"}),
         text("done"),
-        policy=Policy(away=True),
+        policy=Policy(afk=True),
     )
     _ = (story.workspace / "gone.txt").write_text("x", encoding="utf-8")
     await story.require("fs")
@@ -111,5 +111,5 @@ async def test_away_without_the_second_switch_refuses_the_heaviest(story_with: S
     await story.finished()
 
     assert (story.workspace / "gone.txt").exists()
-    assert "away: refused" in story.notices()
+    assert "afk: refused" in story.notices()
     assert "nobody answered in time" not in story.screen()[-1], "the policy answered; no deadline ran out"
