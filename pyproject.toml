@@ -1,6 +1,6 @@
 [project]
 name = "plyngent"
-version = "1.0.0a1"
+version = "1.0.0a2"
 description = "LLM chat and agent toolkit"
 authors = [
     {name = "HivertMoZara",email = "worldmozara@163.com"},
