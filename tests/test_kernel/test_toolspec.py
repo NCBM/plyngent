@@ -9,6 +9,7 @@ import pytest
 from msgspec import Struct
 
 from plyngent.kernel.toolresult import ToolResult
+from plyngent.kernel.tools.document import EDIT_LINENO
 from plyngent.kernel.toolspec import (
     MAX_INTENTION_CHARS,
     ArgsError,
@@ -182,6 +183,15 @@ def test_where_in_a_nested_package_a_bad_value_sits_is_read_from_the_message() -
 
     assert caught.value.field == "", "no structural path exists to put here"
     assert "$.steps[0].argv" in caught.value.message, "the place is in the sentence the validator wrote"
+
+
+def test_a_numbered_edit_asks_for_the_lines_at_its_edges_by_name() -> None:
+    with pytest.raises(ArgsError) as caught:
+        _ = EDIT_LINENO.decode(b'{"path": "n.txt", "start_line": 1, "end_line": 1, "new_content": "x"}')
+
+    assert "before" in caught.value.message, (
+        "both edges are asked for, since a default is the one answer that is right at the top of a file"
+    )
 
 
 def test_a_tool_that_has_to_be_told_why_refuses_a_call_that_does_not_say() -> None:
