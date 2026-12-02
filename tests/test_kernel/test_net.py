@@ -15,6 +15,7 @@ import pytest
 
 from plyngent.kernel.failure import Failure
 from plyngent.kernel.lm.caps import Caps
+from plyngent.kernel.lm.messages import MESSAGES
 from plyngent.kernel.lm.route import ModelEntry, Route, RouteWeb
 from plyngent.kernel.net import client, deepseek
 from plyngent.kernel.net.bing import parse_rss
@@ -373,6 +374,22 @@ def test_the_platform_paths_carry_the_version_its_model_api_does_not() -> None:
     """
     assert deepseek.DEFAULT_BASE == "https://api.deepseek.com", "the model API's own root, no version"
     assert deepseek.SEARCH_PATH == "/v1/tools/search"
+    assert deepseek.FETCH_PATH == "/v1/tools/fetch"
+
+
+def test_an_account_bills_the_root_a_wire_address_was_one_segment_under() -> None:
+    """A route's address is where its *models* answer, and the platform's two endpoints are not under it.
+
+    The one wire whose address this vendor moves under a segment is ``messages``, so an account built from
+    such a route still searches at the root. A base the file wrote stays the root itself, which is how a
+    lookalike or another region is reached.
+    """
+    under = dict(deepseek.WIRES)[MESSAGES]
+    route = Route(name="ds", dialect=MESSAGES, base=under, secret="A", provider="deepseek")
+
+    assert deepseek._account(route, count=1, timeout=1.0).base_url == deepseek.DEFAULT_BASE, (
+        "the platform's endpoints are the vendor's root, not the wire's address"
+    )
     assert deepseek.FETCH_PATH == "/v1/tools/fetch"
 
 

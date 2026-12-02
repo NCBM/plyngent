@@ -81,6 +81,13 @@ own. It carries no version segment: what a file writes is an address, and this i
 model endpoint answers on.
 """
 
+WIRES: tuple[tuple[str, str], ...] = ((MESSAGES, DEFAULT_BASE + "/anthropic"),)
+"""The wires whose model API is not at :data:`DEFAULT_BASE`: this vendor's Anthropic-compatible API sits
+one segment under the root the two OpenAI-shaped wires answer at. The platform's own endpoints — the
+search and the fetch — live at the root, which is why a route's address and an account's are not the
+same value here.
+"""
+
 SEARCH_PATH = "/v1/tools/search"
 """Where one search or one page read is posted. The platform's API lives under a version prefix the model
 API does not have, so these two paths carry it — that prefix is part of where *these* endpoints are.
@@ -176,12 +183,25 @@ def _account(route: Route, *, count: int, timeout: float) -> Account:
     web = route.web
     return Account(
         route=route.name,
-        base_url=route.base.rstrip("/"),
+        base_url=_root(route).rstrip("/"),
         token=route.secret,
         count=max(1, count if web is None or web.count is None else web.count),
         timeout=timeout if web is None or web.timeout is None else web.timeout,
         shared=web is not None and web.share,
     )
+
+
+def _root(route: Route) -> str:
+    """Where the platform's two endpoints are: the route's own address, and this vendor's root for the rest.
+
+    A route's base is where this vendor's *models* answer, so a wire whose model API sits a segment under
+    the root names an address the platform knows nothing about. An address the file wrote is the root —
+    that is how a lookalike or another region is reached — and the ones this build gave are the vendor's
+    own, so the root is what lies above the segment.
+    """
+    known = {address for _, address in WIRES}
+    base = route.base.rstrip("/")
+    return DEFAULT_BASE if base in known else base
 
 
 class _SearchRequest(Struct, omit_defaults=True):
