@@ -44,6 +44,7 @@ from plyngent import plugins
 from plyngent.boot import Configured, engines_for
 from plyngent.boot import install as install_kernel
 from plyngent.boot import serve as serve_kernel
+from plyngent.cli.render import DEFAULT_THOUGHTS, Thoughts
 from plyngent.kernel.command import DEFAULT_COMMAND_DENYLIST
 from plyngent.kernel.documents import KEEP_CHARS
 from plyngent.kernel.journal import DEFAULT_CHECKPOINT_ROWS
@@ -255,6 +256,24 @@ class NotifyFile(Struct, forbid_unknown_fields=True, kw_only=True):
             grace_seconds=self.grace_seconds,
             min_interval_seconds=self.min_interval_seconds,
         )
+
+
+class DisplayFile(Struct, forbid_unknown_fields=True, kw_only=True):
+    """``[display]``: how much of what a model thought this frontend draws while it is thinking.
+
+    One key, because there is one thing about a thought a person can decide: whether to watch it, and how
+    much of it to keep. The three words are the renderer's own
+    (:data:`plyngent.cli.render.Thoughts`), named here and never spelled again — a name in a file and a
+    branch on the screen cannot drift apart — and the default is that module's too. It is read by the
+    client and nowhere in the kernel: a thought is a field of an answer, and how much of one a screen
+    shows is nobody else's business.
+    """
+
+    thoughts: Thoughts = DEFAULT_THOUGHTS
+
+    def into_kernel(self) -> Display:
+        """This answer as the value a frontend reads."""
+        return Display(thoughts=self.thoughts)
 
 
 class JournalFile(Struct, forbid_unknown_fields=True, kw_only=True):
@@ -586,6 +605,7 @@ class ConfigFile(Struct, forbid_unknown_fields=True, kw_only=True):
     pty: PtyFile | None = None
     turn: TurnFile | None = None
     notify: NotifyFile | None = None
+    display: DisplayFile | None = None
     sandbox: SandboxFile | None = None
     trash: TrashFile | None = None
     journal: JournalFile | None = None
@@ -607,6 +627,13 @@ class Notify:
     enabled: bool | None = None
     grace_seconds: float = DEFAULT_NOTIFY_GRACE
     min_interval_seconds: float = DEFAULT_NOTIFY_INTERVAL
+
+
+@dataclass(frozen=True, slots=True)
+class Display:
+    """``[display]`` as the one answer a frontend reads: how much of a thought this run draws."""
+
+    thoughts: Thoughts = DEFAULT_THOUGHTS
 
 
 @dataclass(frozen=True, slots=True)
@@ -660,6 +687,10 @@ class Settings:
     notify: Notify = field(default_factory=Notify)
     """What this program says out loud about a question nobody is sitting in front of, and how often — a
     frontend's own table, read there and nowhere in the kernel.
+    """
+    display: Display = field(default_factory=Display)
+    """How much of a model's thinking this program's frontend draws, and how — the other frontend's own
+    table, read there and nowhere in the kernel.
     """
     sandbox: WorkspaceConfig = field(default_factory=WorkspaceConfig)
     trash: bool = True
@@ -940,6 +971,7 @@ def _settings(
         pty=(parsed.pty or PtyFile()).into_kernel(),
         turn=(parsed.turn or TurnFile()).into_kernel(),
         notify=(parsed.notify or NotifyFile()).into_kernel(),
+        display=(parsed.display or DisplayFile()).into_kernel(),
         sandbox=(parsed.sandbox or SandboxFile()).into_kernel(),
         trash=(parsed.trash or TrashFile()).enabled,
         journal=_resolved(journal.path, path) if journal.path else None,

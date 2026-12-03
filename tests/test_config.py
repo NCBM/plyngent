@@ -1128,6 +1128,20 @@ def test_the_notify_table_is_three_answers_and_the_key_left_out_is_whatever_this
         _ = config.load(_written(tmp_path, "[notify]\ngrace_seconds = 0\n", "no-grace.toml"))
 
 
+def test_the_display_table_says_how_much_of_a_thought_a_screen_draws(tmp_path: Path) -> None:
+    """``[display]`` is the other frontend's table, and its one key is a closed set of three words.
+
+    A file that says nothing is this build's default — a viewport that scrolls — and a word this build does
+    not know is refused where the file is read, because a typo nobody can see the effect of is the one
+    thing a configuration file must not do silently.
+    """
+    assert config.load(_written(tmp_path, "", "none.toml")).display.thoughts == "last5"
+    assert config.load(_written(tmp_path, '[display]\nthoughts = "full"\n', "held.toml")).display.thoughts == "full"
+    assert config.load(_written(tmp_path, '[display]\nthoughts = "hide"\n', "quiet.toml")).display.thoughts == "hide"
+    with pytest.raises(config.ConfigError):
+        _ = config.load(_written(tmp_path, '[display]\nthoughts = "las5"\n', "typo.toml"))
+
+
 def test_asking_for_notifications_an_install_cannot_give_is_refused_where_the_file_is_read(
     tmp_path: Path, monkeypatch
 ) -> None:
