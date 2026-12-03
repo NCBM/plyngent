@@ -37,8 +37,8 @@ from plyngent.cli.app import App
 from plyngent.cli.grammar import Catalog, build
 from plyngent.cli.line import Cancelled, EndOfInput, Line, Typed, answer_to
 from plyngent.cli.offers import TERMINAL, ClientTools
+from plyngent.cli.render import DEFAULT_THOUGHTS, Thoughts, workspace_label
 from plyngent.cli.render import question as question_text
-from plyngent.cli.render import workspace_label
 from plyngent.kernel.host import Host
 from plyngent.kernel.lm.route import Routes
 from plyngent.kernel.pty.registry import Limits
@@ -185,6 +185,7 @@ class Story:
         policy: Policy | None = None,
         announce: Announcements | None = None,
         markdown: bool = False,
+        thoughts: Thoughts = DEFAULT_THOUGHTS,
         mark: Path | None = None,
         profile: Path | None = None,
         route: str = "",
@@ -220,6 +221,7 @@ class Story:
             policy=policy,
             announce=announce,
             markdown=markdown,
+            thoughts=thoughts,
             mark=mark,
             profile=profile,
             route=route,
@@ -256,6 +258,7 @@ class Story:
         policy: Policy | None = None,
         announce: Announcements | None = None,
         markdown: bool = False,
+        thoughts: Thoughts | None = None,
         mark: Path | None = None,
         once: str | None = None,
         typed: str | None = None,
@@ -312,6 +315,11 @@ class Story:
         in place while it arrives, which a story reads as the rows plus the cursor movements the screen
         sent. It is off by default because a story that is not about that reads bytes.
 
+        ``thoughts`` is how much of what the model thought that screen draws, and it is a story's to say
+        because it is a person's to choose in the file. Left out, it is the value the settings value says
+        when this story was handed one, and this build's default otherwise — so a story about the file's
+        answer passes the file and nothing else.
+
         ``mark`` is where this client remembers how far it had read, and ``None`` is a client that
         remembers nothing: a story about a reconnect names a file in its own directory, the way a program
         names the one in the person's.
@@ -339,11 +347,17 @@ class Story:
             "turn": turn is not None,
             "deadline": deadline is not None,
             "grades": grades is not None,
+            "thoughts": thoughts is not None,
         }
         if config is not None and any(settled.values()):
             also = ", ".join(name for name, given in settled.items() if given)
             msg = f"a settings value decides {also} as well; say it in the file, or pass no settings"
             raise TypeError(msg)
+        # How much of a thought the screen shows: this story's own answer, or the file's when it handed
+        # one over, or this build's default.
+        shown = thoughts if thoughts is not None else DEFAULT_THOUGHTS
+        if config is not None and thoughts is None:
+            shown = config.display.thoughts
         kernel = (
             await configured.install(root, config, model=model, transport=transport, components=components)
             if config is not None
@@ -374,6 +388,7 @@ class Story:
             policy=policy,
             announce=announce,
             markdown=markdown,
+            thoughts=shown,
             mark=mark,
             profile=profile,
             route=route,
@@ -410,6 +425,7 @@ class Story:
         tools: ClientTools = TERMINAL,
         policy: Policy | None = None,
         markdown: bool = False,
+        thoughts: Thoughts = DEFAULT_THOUGHTS,
         mark: Path | None = None,
     ) -> Story:
         """Put a person in front of a kernel that is reached at an address.
@@ -438,6 +454,7 @@ class Story:
             tools=tools,
             policy=policy,
             markdown=markdown,
+            thoughts=thoughts,
             mark=mark,
             leaving=partial(_client_leaves, client),
         )

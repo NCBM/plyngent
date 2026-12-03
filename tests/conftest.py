@@ -22,6 +22,7 @@ import pytest
 from plyngent import admin, config
 from plyngent.cli import line, profile
 from plyngent.cli.offers import TERMINAL
+from plyngent.cli.render import Thoughts
 from plyngent.kernel import journal, space
 from plyngent_creative.model import ScriptedModel
 from tests.loopback import Site, handler
@@ -171,6 +172,7 @@ async def story_with(tmp_path, transport):
         policy: Policy | None = None,
         announce: Announcements | None = None,
         markdown: bool = False,
+        thoughts: Thoughts | None = None,
         mark: Path | None = None,
         once: str | None = None,
         components: Iterable[Declaration] = (),
@@ -202,6 +204,7 @@ async def story_with(tmp_path, transport):
             policy=policy,
             announce=announce,
             markdown=markdown,
+            thoughts=thoughts,
             mark=mark,
             once=once,
             components=components,

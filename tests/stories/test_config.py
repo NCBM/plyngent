@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 from plyngent.config import load
+from plyngent.kernel.model import Reply, Thought
 from plyngent.kernel.prompt import CORE, PERSONA
 from plyngent.wire.ask import Selection
 from plyngent_creative.model import ScriptedModel, calling, text, told
@@ -401,5 +402,30 @@ async def test_a_file_may_take_the_trash_away(tmp_path: Path, transport: str) ->
     )
     try:
         assert story.host.trash_enabled is False, "a delete that cannot be taken back is what the file asked for"
+    finally:
+        await story.close()
+
+
+async def test_the_file_says_how_much_of_a_thought_the_screen_draws(tmp_path: Path, transport: str) -> None:
+    """``[display].thoughts`` is a frontend's key, carried from the file to the screen a person reads.
+
+    The two halves meet in one value: the file is read before a kernel exists, the frontend is built after a
+    connection, and what the run was told travels between them as the setting's own word. ``hide`` is the
+    answer a story can read here, because it is the one that writes nothing at all.
+    """
+    settings = _settings(tmp_path, '[display]\nthoughts = "hide"\n')
+
+    story = await Story.start(
+        tmp_path / "workspace",
+        transport=transport,
+        model=ScriptedModel([Reply(text="the answer", thoughts=(Thought(text="looking first"),))]),
+        config=settings,
+        markdown=True,
+    )
+    try:
+        await story.type("a thought")
+        await story.finished()
+
+        assert "looking first" not in "\n".join(story.screen()), "the file said a thought is drawn nowhere"
     finally:
         await story.close()

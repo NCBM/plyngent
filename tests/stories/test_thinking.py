@@ -5,13 +5,15 @@ and then asked for a tool has to carry its thinking into the next request, or a 
 the request. So the story that matters asserts the *second* request, and the ones about the screen assert
 that a thought is readable as what it is.
 
-What a thought is not: a message. It is a field of the answer the model gave, so it belongs to that
-round— which is why a pipe gets the answer, and why
-the two screenings below are two lanes.
+What a thought is: a field of the answer the model gave, so it belongs to that round, and the journal keeps
+it whatever a screen was told to draw. How much of it *is* drawn is the ``[display]`` table's one key, and
+the stories below are its three answers: nothing at all, a viewport that scrolls and is taken down, and the
+block that stays where it was written.
 """
 
 from __future__ import annotations
 
+import asyncio
 from typing import TYPE_CHECKING
 
 from plyngent.kernel.model import Assistant, Call, Reply, Thought
@@ -26,11 +28,11 @@ if TYPE_CHECKING:
 
 
 async def test_a_pipe_is_given_the_answer_and_not_the_thinking(story_with: Scripted) -> None:
-    """A block of thinking with nothing to mark it off would read as something the model said.
+    """A lane that cannot move its cursor has no viewport to scroll a thought in.
 
-    So the lane that cannot say *which* of the two a line is writes only the one a script came for. The
-    thought is still in the journal and still on its way back to the model; what it is not is part of the
-    text a pipe is reading.
+    The setting a run that says nothing gets is ``last5``, and a stream cannot take a row back — so a pipe
+    is written the conversation, and the thinking stays in the journal where it still goes back to the
+    model. ``full`` is the one setting that writes it here, and a story below says what that looks like.
     """
     story = await story_with(Reply(text="the answer", thoughts=(Thought(text="looking first"),)))
 
@@ -45,8 +47,10 @@ async def test_a_pipe_is_given_the_answer_and_not_the_thinking(story_with: Scrip
 
 
 async def test_a_screen_is_shown_what_the_model_thought_before_its_answer(story_with: Scripted) -> None:
-    """The other lane: a thought is a block of its own, and it comes before the answer it led to."""
-    story = await story_with(Reply(text="the answer", thoughts=(Thought(text="looking first"),)), markdown=True)
+    """The other lane, and the setting that keeps the thinking: a block of its own, before the answer."""
+    story = await story_with(
+        Reply(text="the answer", thoughts=(Thought(text="looking first"),)), markdown=True, thoughts="full"
+    )
 
     await story.type("say something")
     await story.finished()
@@ -65,6 +69,7 @@ async def test_a_thought_is_read_as_lines_while_it_is_still_being_thought(story_
             reply=Reply(text="four", thoughts=(Thought(text="one two\nthree"),)),
         ),
         markdown=True,
+        thoughts="full",
     )
 
     await story.type("say something")
@@ -74,6 +79,41 @@ async def test_a_thought_is_read_as_lines_while_it_is_still_being_thought(story_
     assert "one two" in read and "three" in read, "the thought is gathered into lines the way an answer is"
     assert read.index("three") < read.index("four"), "and it is finished before what it led to begins"
     assert "one two\nthree" not in read, "a line is not written twice, once per fragment"
+
+
+async def test_a_thought_scrolls_past_in_a_viewport(story_with: Scripted) -> None:
+    """A slow model on the screen that says nothing: the thinking is there, and none of it is kept."""
+    ready = asyncio.Event()
+    story = await story_with(
+        Streamed(
+            thought=("thinking about it\n", "and about it again\n"),
+            pieces=("the answer",),
+            reply=Reply(text="the answer", thoughts=(Thought(text="thinking about it\nand about it again\n"),)),
+            ready=ready,
+        ),
+        markdown=True,
+    )
+
+    await story.type("say something")
+    await story.until("thinking about it")
+
+    assert "thinking about it" in "\n".join(story.screen()), "a viewport is drawn while the thinking goes on"
+    ready.set()
+    await story.finished()
+    assert story.screen()[-2].endswith("the answer"), "and what the next frame draws where it stood is the answer"
+
+
+async def test_a_hidden_thought_is_never_written_at_all(story_with: Scripted) -> None:
+    story = await story_with(
+        Reply(text="the answer", thoughts=(Thought(text="looking first"),)), markdown=True, thoughts="hide"
+    )
+
+    await story.type("say something")
+    await story.finished()
+
+    read = "\n".join(story.screen())
+    assert "looking first" not in read, "a run that hid the thinking is not given it"
+    assert "the answer" in read, "and the words it led to are written as they always were"
 
 
 async def test_a_round_that_thought_hands_its_thinking_to_the_next_one(story_with: Scripted) -> None:

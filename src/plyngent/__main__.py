@@ -41,7 +41,7 @@ from plyngent.cli.grammar import build
 from plyngent.cli.line import PlainEditor, PromptEditor, history_path, mark_path
 from plyngent.cli.policy import Policy
 from plyngent.cli.profile import default_path as profile_path
-from plyngent.cli.render import workspace_label
+from plyngent.cli.render import Thoughts, workspace_label
 from plyngent.kernel import space
 from plyngent.wire.bind import Bind
 
@@ -346,6 +346,7 @@ async def _serve(
             no_diff=no_diff,
             policy=policy,
             notify=settings.notify,
+            thoughts=settings.display.thoughts,
             once=once,
         )
     # The single run is the one shape whose tree is decided before there is a connection: "I am working
@@ -363,6 +364,7 @@ async def _serve(
             no_diff=no_diff,
             policy=policy,
             notify=settings.notify,
+            thoughts=settings.display.thoughts,
             once=once,
         )
     finally:
@@ -378,6 +380,7 @@ async def _connected(
     no_diff: bool,
     policy: Policy,
     notify: config.Notify,
+    thoughts: Thoughts,
     once: str | None,
 ) -> int:
     """Talk to a kernel somebody else is serving, over the one address they named (``--connect``).
@@ -402,6 +405,7 @@ async def _connected(
             no_diff=no_diff,
             policy=policy,
             notify=notify,
+            thoughts=thoughts,
             once=once,
         )
     finally:
@@ -509,6 +513,7 @@ async def _talk(
     no_diff: bool,
     policy: Policy,
     notify: config.Notify,
+    thoughts: Thoughts,
     once: str | None = None,
 ) -> int:
     """Be this program in front of one connection: the loop, the editor, and the screen.
@@ -522,7 +527,9 @@ async def _talk(
 
     ``notify`` is the ``[notify]`` table, and it is read here because this is where a frontend is built:
     a question nobody answers at the prompt is put where the person may be, when this run has a terminal
-    in front of it to have lost them from.
+    in front of it to have lost them from. ``thoughts`` is the ``[display]`` table, read here for the same
+    reason: how much of what a model thought a screen draws is a fact about the screen in front of the
+    person.
     """
     catalog = build(client.manifest, session=session)
     # A pipe has nobody to ask, and ``-p`` asked for one message and no questions: both are a run that
@@ -542,6 +549,7 @@ async def _talk(
         announce=_announcements(notify) if interactive else None,
         color=_color(asked=no_color, stream=sys.stdout),
         markdown=_markdown(reading=sys.stdin, written=sys.stdout),
+        thoughts=thoughts,
         diff=not no_diff,
         mark=mark_path(session, address=address, workspace=str(workspace)),
         profile=profile_path(),

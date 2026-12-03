@@ -56,7 +56,7 @@ from plyngent.cli.policy import AfkMode, Policy
 from plyngent.cli.profile import Profile
 from plyngent.cli.profile import read as read_profile
 from plyngent.cli.profile import write as write_profile
-from plyngent.cli.render import Stage, held, notice, unfinished
+from plyngent.cli.render import DEFAULT_THOUGHTS, Stage, Thoughts, held, notice, unfinished
 from plyngent.cli.terminal import Terminal
 from plyngent.wire.ask import Agreed, FreeText, Picked, Selection, Written, unanswered
 from plyngent.wire.command import (
@@ -202,6 +202,7 @@ class App:
         announce: Announcements | None = None,
         color: bool = False,
         markdown: bool = False,
+        thoughts: Thoughts = DEFAULT_THOUGHTS,
         diff: bool = True,
         mark: Path | None = None,
         profile: Path | None = None,
@@ -281,7 +282,7 @@ class App:
         # What the kernel is saying right now, and where this conversation stands while it says it: only
         # a client knows what a person has already read, so only a client can say what a message looks
         # like when it arrives in pieces, whether it has a screen to grow one on, and how
-        # much of a turn has gone by.
+        # much of a turn has gone by — and how much of what the model thought is worth drawing.
         self._stage = Stage(
             session=session,
             workspace=workspace,
@@ -289,6 +290,7 @@ class App:
             decorated=markdown,
             diff=diff,
             markdown=markdown,
+            thoughts=thoughts,
         )
 
     async def run(self) -> int:
