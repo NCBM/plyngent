@@ -1,9 +1,10 @@
 """The lanes a connection is made of, and nothing about what a value means.
 
-A connection carries eleven kinds of value, one direction each: the six a client sends (the command it wants
-run, the read it wants answered, the answer to a question, the result of a call that was its own tool, the
-number it has read to, and the version it speaks) and the five a kernel sends (the greeting, an event, a
-question, a call for the client's own tool, and the reply to a read). This is the layer that
+A connection carries twelve kinds of value, one direction each: the seven a client sends (the command it
+wants run, the read it wants answered, the answer to a question, the word that a question has reached a
+person, the result of a call that was its own tool, the number it has read to, and the version it speaks)
+and the five a kernel sends (the greeting, an event, a question, a call for the client's own tool, and the
+reply to a read). This is the layer that
 holds *where they wait* — and only that. Nothing here reads a value: what a command means, and who may
 send one, is the kernel's business and the contract's.
 

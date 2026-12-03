@@ -80,6 +80,16 @@ class KernelLink(Protocol):
         """
         ...
 
+    def ready(self, id_: int) -> bool:
+        """Say that question ``id_`` has reached the person it was put to; ``False`` when the connection is gone.
+
+        The client is the only end that can see a person, so it is the only end that can start a
+        question's clock: a question is backlogged until this arrives, and the kernel's own clock covers
+        a backlog as a whole. Saying it twice is not a second start, and an id nobody is waiting on is
+        dropped.
+        """
+        ...
+
     def completed(self, returned: Returned) -> bool:
         """Deliver what one of this client's tools came back with; ``False`` when that call is over.
 

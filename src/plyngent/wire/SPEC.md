@@ -34,6 +34,7 @@ forever: a new lane is a new number, never a renumbering.
 | 7 | `invocation` | kernel → client | the same lane's rules, for a tool the client offered |
 | 8 | `query` | client → kernel | correlated by a number, answered once |
 | 9 | `reply` | kernel → client | the answer to one query, carrying its number |
+| 11 | `ready` | client → kernel | never dropped; one per question, and before its answer |
 
 ## The handshake
 
@@ -257,6 +258,15 @@ Four questions, three answers, and a question's kind says which answer it admits
   heavier ones never do — and it travels with the question so a client can say what silence will mean.
 - **`timeout`** is how long the question gets, already resolved by the connection: the level's grade and
   the caller's own number, whichever is shorter, with `null` meaning the connection's clock.
+- **`ready`** (`{id}`) is the client saying that question `id` has reached the person. The kernel counts
+  that question's `timeout` from this frame, so a client sends one per question, in the order it puts
+  them to somebody. Until it arrives the question is **backlogged**, and the connection's own clock
+  covers a backlog as a whole; saying it twice starts nothing, and an id nobody is waiting on is dropped.
+  A backlog that runs out answers
+  `nobody`, never the level's fallback: a question put to nobody is not a question that was allowed.
+  A client with one cursor therefore sends `ready` with the prompt and not with the answer, which is
+  what makes four questions asked at once four questions, rather than the first one and three
+  unanswered ones.
 - **`default`** is the answer already in front of the person: the word an empty line gives. Empty means a
   blank line is not an answer, and a client may send that option *by itself* only when the question is a
   `selection` whose `default` is one of its `options` — that is not a policy deciding on somebody's

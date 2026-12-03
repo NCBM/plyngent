@@ -23,7 +23,7 @@ from typing import TYPE_CHECKING, Any
 
 import msgspec
 
-from plyngent.wire.ask import AnyAnswer, AnyAsk, Invocation, Returned
+from plyngent.wire.ask import AnyAnswer, AnyAsk, Invocation, ReadyAsk, Returned
 from plyngent.wire.bind import Bind
 from plyngent.wire.command import AnyCommand
 from plyngent.wire.event import AnyEvent, Batch
@@ -55,6 +55,10 @@ class Wire(StrEnum):
     """Client to kernel, once, at the head of the stream: which version of the contract it speaks. It
     travels on a lane of its own for the reason the greeting does — it has to be readable before
     either end may read anything else, and a value a kernel cannot read must not arrive as a command.
+    """
+    READY = "ready"
+    """Client to kernel: one question has reached the person it was put to, and its own clock can start.
+    A question nothing says this about is backlogged, and the connection's clock covers the backlog.
     """
     COMMAND = "command"
     """Client to kernel, never dropped and never reordered."""
@@ -93,6 +97,7 @@ KINDS: dict[Wire, int] = {
     Wire.QUERY: 8,
     Wire.REPLY: 9,
     Wire.BIND: 10,
+    Wire.READY: 11,
 }
 """The byte that names a lane. Written out, so adding a lane cannot quietly change what an old frame
 means at the other end of a socket.
@@ -114,6 +119,7 @@ _DECODERS: dict[Wire, msgspec.msgpack.Decoder[Any]] = {
     Wire.QUERY: msgspec.msgpack.Decoder(AnyQuery),
     Wire.REPLY: msgspec.msgpack.Decoder(AnyReply),
     Wire.BIND: msgspec.msgpack.Decoder(Bind),
+    Wire.READY: msgspec.msgpack.Decoder(ReadyAsk),
 }
 """One decoder per lane, because each lane's union is the set of values it may carry: a decoder shared
 by two lanes would be a body one of them was never allowed to send.

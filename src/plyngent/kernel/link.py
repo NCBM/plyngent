@@ -56,6 +56,7 @@ from plyngent.wire.ask import (
     Grades,
     Invocation,
     Picked,
+    ReadyAsk,
     Returned,
     Secret,
     Selection,
@@ -706,6 +707,15 @@ class Link:
         arriving answer is decided (:meth:`_take_answer`), and what it does is nothing.
         """
         return self._channel.send(Wire.ANSWER, answer)
+
+    def ready(self, id_: int) -> bool:
+        """Say that one question has reached the person it was put to; ``False`` when the connection is gone.
+
+        The client is the only end that can see a person, so it is the only end that can start a
+        question's clock: a question is backlogged until this arrives, and the kernel counts the backlog
+        as a whole. Saying it twice starts nothing, and an id nobody is waiting on is dropped.
+        """
+        return self._channel.send(Wire.READY, ReadyAsk(id=id_))
 
     def events(self) -> AsyncIterator[AnyEvent]:
         """Read what the kernel says, in emission order, until it closes the lane."""

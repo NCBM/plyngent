@@ -311,6 +311,21 @@ type AnyAnswer = Agreed | Picked | Written
 """The three answers those four questions can produce."""
 
 
+class ReadyAsk(Struct, frozen=True, kw_only=True):
+    """One question has reached the person it was put to, said by the end that can see them.
+
+    A question's deadline is counted from this, not from the moment the kernel handed it over: a client
+    with one cursor puts questions to a person one at a time, so the second of four asked at once has
+    been put to nobody until the first is answered. Until this arrives the question is *backlogged*, and
+    the connection's own clock covers a backlog as a whole.
+
+    A duplicate is not a second start, and an id this connection is not waiting on changes nothing:
+    saying it twice cannot buy a question more time.
+    """
+
+    id: int = 0
+
+
 def answer_kind(ask: AnyAsk) -> type[AnyAnswer]:
     """Which answer this question admits.
 
