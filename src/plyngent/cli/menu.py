@@ -20,7 +20,8 @@ from prompt_toolkit.key_binding import KeyBindings
 from prompt_toolkit.layout import Layout
 from prompt_toolkit.layout.containers import Window
 from prompt_toolkit.layout.controls import FormattedTextControl
-from prompt_toolkit.styles import Style
+
+from plyngent.cli.render import STYLING
 
 if TYPE_CHECKING:
     from prompt_toolkit.formatted_text import StyleAndTextTuples
@@ -34,14 +35,6 @@ POINTER = "❯"  # noqa: RUF001 — the mark a terminal menu draws, not an angle
 CHECKED = "●"
 UNCHECKED = "○"
 """The two marks a menu that takes several draws, so a checked choice reads as checked."""
-
-_STYLE = Style(
-    [
-        ("question", "bold"),
-        ("pointer", "fg:ansigreen noreverse"),
-        ("checked", "fg:ansigreen noreverse"),
-    ]
-)
 
 
 class Menu:
@@ -73,7 +66,7 @@ class Menu:
         self._application: Application[str | tuple[str, ...] | None] = Application(
             layout=Layout(Window(FormattedTextControl(self._draw), always_hide_cursor=True)),
             key_bindings=self._bindings(),
-            style=_STYLE,
+            style=STYLING,
             input=keys,
             output=output,
             full_screen=False,

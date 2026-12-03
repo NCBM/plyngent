@@ -60,7 +60,7 @@ from prompt_toolkit.output import create_output
 
 from plyngent.cli.grammar import SlashCompleter
 from plyngent.cli.menu import Menu
-from plyngent.cli.render import DEFAULT_FOCUS, code_block, question_line
+from plyngent.cli.render import DEFAULT_FOCUS, STYLING, code_block, question_line
 from plyngent.cli.render import question as question_text
 from plyngent.wire.ask import Agreed, By, Confirmation, FreeText, Picked, Secret, Selection, Written, unanswered
 
@@ -392,6 +392,7 @@ class PromptEditor:
             history=self._history,
             key_bindings=KEYS,
             multiline=True,
+            style=STYLING,
             input=keys,
             output=create_output(sys.stderr) if output is None else output,
         )
