@@ -1083,7 +1083,6 @@ async def _assembled(
         graded=Grades() if grades is None else grades,
     )
     # The process-level parts, before any tree: which tools this program can give is not a fact about a
-    # The process-level parts, before any tree: which tools this program can give is not a fact about a
     # tree, and a group brought up for one conversation is up for all of them.
     started = await assembly.start(
         Declaration(Tools).key, *(one.key for one in given if issubclass(one.component_class, ToolSet))
@@ -1255,7 +1254,7 @@ def _accepted(kernel: _Kernel, near: local.SocketChannel, *, manifest: KernelMan
 async def _told_what_it_loses(kernel: _Kernel) -> None:
     """Give every host the one chance to say what this process takes with it.
 
-    Before the assembly goes down,, and this is the whole of the timing: the sentence is a
+    Before the assembly goes down, and this is the whole of the timing: the sentence is a
     row, so it needs a journal that is still open, and what it counts — the children on terminals and the
     scratch directories — is still there to be counted only until the host lets go of it.
 

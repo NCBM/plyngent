@@ -199,7 +199,7 @@ _KERNELS_OWN: dict[TurnKind, Refusal] = {
 class Serving:
     """One tree, as one connection sees it: what this client asked for there, and what happened said back.
 
-    A connection with several trees has one of these per tree (), and they share its link: the
+    A connection with several trees has one of these per tree, and they share its link: the
     routing between them is :class:`~plyngent.kernel.connection.Connection`'s, and what a *tree* means by
     a command is here. That is why ``workspace`` exists as well as ``host``: ``host`` is the qualifier
     this tree's components are declared under (``ws``, and ``ws2`` for the second one), while
@@ -283,7 +283,7 @@ class Serving:
         """Join this tree's audience, so that what happens here reaches this connection.
 
         Joining is a set: a second frontend on the same tree is a second view of one
-        conversation and both are told what happens (). Questions are *not* part of this — a turn
+        conversation and both are told what happens. Questions are *not* part of this — a turn
         asks the connection that started it (:attr:`_asker`), so a second watcher never takes a question
         away from the frontend whose own work asked it.
         """

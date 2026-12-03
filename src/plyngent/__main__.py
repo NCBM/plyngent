@@ -384,8 +384,7 @@ async def _connected(
 
     Which tree this connection means is asked *after* the greeting, because the greeting is the only
     list of the trees that kernel has open. The declaration is therefore this function's, and the
-    version is still compared before it: a connection that turns out to be another program is a sentence
-    is a sentence,.
+    version is still compared before it: a connection that turns out to be another program is a sentence.
     """
     try:
         client = await boot.connect(at, declare=False)

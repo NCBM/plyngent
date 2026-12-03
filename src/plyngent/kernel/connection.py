@@ -22,7 +22,7 @@ answers:
 The trees are found through a *foundry* — a callable that hands back a tree this process serves, opening
 one it does not, or saying which of the three structural refusals applies. It is a callable, because
 opening a tree is the composition root's decision: it is the only place that knows how a tree is declared
-and what a process may hold at once ().
+and what a process may hold at once.
 """
 
 from __future__ import annotations
