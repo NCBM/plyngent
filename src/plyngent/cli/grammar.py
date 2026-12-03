@@ -40,7 +40,7 @@ import click
 import msgspec
 from prompt_toolkit.completion import CompleteEvent, Completer, Completion
 
-from plyngent.cli.policy import AfkMode
+from plyngent.cli.policy import AfkMode, YoloMode
 from plyngent.wire.command import AnyCommand, Command, PersistModels, SetModel, SetRoute, Submit
 from plyngent.wire.event import TurnKind
 from plyngent.wire.manifest import command_classes
@@ -133,6 +133,18 @@ AFK_NOTE = "Say who answers these questions while you are away: you, afk, or afk
 
 AFK_USAGE = "[off|on|danger]"
 """The three states that word takes, spelled as it takes them."""
+
+YOLO = "yolo"
+"""The word that says this run answers the light and ordinary questions with a yes. It sends nothing,
+like its neighbour: what it changes is a fact about this frontend, and the kernel asks and is answered
+either way.
+"""
+
+YOLO_NOTE = "Say whether the light and ordinary questions are answered with a yes: off, or on."
+"""What that word is for, in the words a person reads."""
+
+YOLO_USAGE = "[off|on]"
+"""The two states that word takes, spelled as it takes them."""
 
 HELP = "help"
 """The word that asks what the words are. It is the adapter's, like the two above: the manifest lists the
@@ -310,8 +322,20 @@ class Answers:
     mode: AfkMode | None = None
 
 
-type Intent = Runs | Composes | Reads | Travels | Answers | Help | Wrong
-"""What one line came to. Seven outcomes, seven different things for the loop to do."""
+@dataclass(frozen=True)
+class Yolos:
+    """Whether the light and ordinary questions are answered with a yes from now on, or as it stands.
+
+    The fourth thing a line can do that sends nothing, for the reason ``Answers`` is the third: the yolo
+    switch is this frontend's, and the kernel never hears which way it is set. ``mode`` empty is the
+    question, so ``/yolo`` says where it stands and ``/yolo on`` moves it.
+    """
+
+    mode: YoloMode | None = None
+
+
+type Intent = Runs | Composes | Reads | Travels | Answers | Yolos | Help | Wrong
+"""What one line came to. Eight outcomes, eight different things for the loop to do."""
 
 
 def build(manifest: KernelManifest, *, session: str) -> Catalog:
@@ -367,6 +391,8 @@ def word_help(catalog: Catalog, word: str) -> str:  # noqa: PLR0911 — one shap
         return f"{SLASH}{TRAVELLED} {TRAVEL_USAGE}\n\n {TRAVEL_NOTE}"
     if word == AFK:
         return f"{SLASH}{AFK} {AFK_USAGE}\n\n {AFK_NOTE}"
+    if word == YOLO:
+        return f"{SLASH}{YOLO} {YOLO_USAGE}\n\n {YOLO_NOTE}"
     if word == MODELS:
         return f"{SLASH}{MODELS} {MODEL_USAGE}\n\n {MODEL_NOTE}"
     if word == ASIDE:
@@ -384,6 +410,7 @@ def help_text(catalog: Catalog) -> str:
     spelled.extend((f"{SLASH}{word} {_read_usage(kind)}".rstrip(), _read_summary(kind)) for word, kind in READS.items())
     spelled.append((f"{SLASH}{TRAVELLED} {TRAVEL_USAGE}", TRAVEL_NOTE))
     spelled.append((f"{SLASH}{AFK} {AFK_USAGE}", AFK_NOTE))
+    spelled.append((f"{SLASH}{YOLO} {YOLO_USAGE}", YOLO_NOTE))
     spelled.append((f"{SLASH}{MODELS} {MODEL_USAGE}", MODEL_NOTE))
     spelled.append((f"{SLASH}{ROUTED} [<name>]", ROUTED_NOTE))
     spelled.append((f"{SLASH}{ASIDE} {ASIDE_USAGE}", ASIDE_NOTE))
@@ -416,6 +443,8 @@ def _slash(text: str, catalog: Catalog, *, session: str) -> Intent:  # noqa: PLR
         return _travelling(rest, catalog=catalog)
     if said == AFK:
         return _answering(rest, catalog=catalog)
+    if said == YOLO:
+        return _yolod(rest, catalog=catalog)
     if said == ASIDE:
         return _betwixt(rest, catalog=catalog, session=session)
     tag = catalog.word(said)
@@ -435,7 +464,19 @@ def _asking_help(said: str, rest: str, catalog: Catalog) -> Intent:
     if said and asked:
         # The example is the word they asked about when this client has it, so the sentence points at the
         # line that would actually answer them.
-        known = catalog.word(asked) is not None or asked in READS or asked in (TRAVELLED, ASIDE, MODELS, ROUTED, AFK)
+        known = (
+            catalog.word(asked) is not None
+            or asked in READS
+            or asked
+            in (
+                TRAVELLED,
+                ASIDE,
+                MODELS,
+                ROUTED,
+                AFK,
+                YOLO,
+            )
+        )
         example = asked if known else "open"
         return Wrong(text=f"{SLASH}{HELP} takes no argument; a word describes itself, as {SLASH}{example} --help")
     return Help(text=help_text(catalog))
@@ -589,6 +630,28 @@ def _answering(rest: str, *, catalog: Catalog) -> Intent:
             return Answers(mode=AfkMode(one))
         case _:
             return Wrong(text=f"{SLASH}{AFK} takes {AFK_USAGE} and nothing else")
+
+
+def _yolod(rest: str, *, catalog: Catalog) -> Intent:
+    """Whether the lighter questions are answered with a yes, in the two shapes a switch has.
+
+    Two words and nothing else, because those two are the whole of what the switch is: a line that names
+    neither is a line that forgot its value, and this client says so instead of guessing which way the
+    person meant.
+    """
+    try:
+        parts = shlex.split(rest)
+    except ValueError as exc:
+        return Wrong(text=f"{SLASH}{YOLO}: {exc}")
+    if parts in (["--help"], ["-h"]):
+        return Help(text=word_help(catalog, YOLO))
+    match parts:
+        case []:
+            return Yolos()
+        case [one] if one in {mode.value for mode in YoloMode}:
+            return Yolos(mode=YoloMode(one))
+        case _:
+            return Wrong(text=f"{SLASH}{YOLO} takes {YOLO_USAGE} and nothing else")
 
 
 def _known(tag: str, entry: Entry, rest: str, *, catalog: Catalog, session: str) -> Intent:
@@ -928,7 +991,7 @@ class SlashCompleter(Completer):
         """Every word this client has that starts with what has been typed so far."""
         word = head[len(SLASH) :]
         for candidate in sorted(
-            {*self._catalog.aliases, *self._catalog.offers, *READS, MODELS, ROUTED, TRAVELLED, ASIDE, AFK}
+            {*self._catalog.aliases, *self._catalog.offers, *READS, MODELS, ROUTED, TRAVELLED, ASIDE, AFK, YOLO}
         ):
             if candidate.startswith(word):
                 yield Completion(
@@ -942,6 +1005,7 @@ class SlashCompleter(Completer):
         noted = {
             TRAVELLED: TRAVEL_NOTE,
             AFK: AFK_NOTE,
+            YOLO: YOLO_NOTE,
             ASIDE: ASIDE_NOTE,
             MODELS: MODEL_NOTE,
             ROUTED: ROUTED_NOTE,

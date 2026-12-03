@@ -15,6 +15,7 @@ from prompt_toolkit.document import Document
 from plyngent.cli.grammar import (
     AFK,
     TRAVELLED,
+    YOLO,
     Answers,
     Catalog,
     Help,
@@ -23,12 +24,13 @@ from plyngent.cli.grammar import (
     SlashCompleter,
     Travels,
     Wrong,
+    Yolos,
     build,
     decode,
     help_text,
     word_help,
 )
-from plyngent.cli.policy import AfkMode
+from plyngent.cli.policy import AfkMode, YoloMode
 from plyngent.wire.command import Goal, Inherit, Open, PersistModels, Rollback, SetModel, SetRoute, Submit
 from plyngent.wire.event import GoalMode
 from plyngent.wire.manifest import KernelManifest, command_specs
@@ -278,3 +280,22 @@ def test_the_policy_word_is_a_switch_with_three_words_of_its_own() -> None:
         text="/afk takes [off|on|danger] and nothing else"
     ), "one word for the switch, so two of them is a line that did not mean anything"
     assert "afk" in help_text(catalog), "and the listing says the word exists"
+
+
+def test_the_yolo_word_is_a_switch_with_two_words_of_its_own() -> None:
+    """``/yolo`` asks where it stands, and the same word moves it: the two halves every switch has.
+
+    Two words and not three: the switch says yes to the lighter questions or it does not, and it never
+    claimed the heaviest one, so a third state here would be promising what the flag never did.
+    """
+    catalog = _catalog()
+
+    assert decode("/yolo", catalog, session="main") == Yolos(), "no argument is the question"
+    assert decode("/yolo off", catalog, session="main") == Yolos(mode=YoloMode.OFF)
+    assert decode("/yolo on", catalog, session="main") == Yolos(mode=YoloMode.ON)
+    assert decode("/yolo danger", catalog, session="main") == Wrong(text="/yolo takes [off|on] and nothing else")
+    assert decode("/yolo on off", catalog, session="main") == Wrong(text="/yolo takes [off|on] and nothing else"), (
+        "one word for the switch, so two of them is a line that did not mean anything"
+    )
+    assert YOLO in help_text(catalog), "and the listing says the word exists"
+    assert word_help(catalog, YOLO).startswith("/yolo [off|on]"), "the word describes itself the way the rest do"

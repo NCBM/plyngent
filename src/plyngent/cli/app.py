@@ -49,10 +49,10 @@ import msgspec
 from msgspec import Struct
 from msgspec.structs import replace
 
-from plyngent.cli.grammar import Answers, Catalog, Composes, Help, Reads, Runs, Travels, Wrong, decode
+from plyngent.cli.grammar import Answers, Catalog, Composes, Help, Reads, Runs, Travels, Wrong, Yolos, decode
 from plyngent.cli.line import Cancelled, EndOfInput, Preempted, Typed
 from plyngent.cli.offers import TERMINAL, ClientTools, dispatch
-from plyngent.cli.policy import AfkMode, Policy
+from plyngent.cli.policy import AfkMode, Policy, YoloMode
 from plyngent.cli.profile import Profile
 from plyngent.cli.profile import read as read_profile
 from plyngent.cli.profile import write as write_profile
@@ -819,13 +819,13 @@ class App:
             case _ as other:
                 return await self._otherwise(other)
 
-    async def _otherwise(self, intent: Reads | Travels | Answers | Help | Wrong) -> int | None:
+    async def _otherwise(self, intent: Reads | Travels | Answers | Yolos | Help | Wrong) -> int | None:
         """The lines that neither send a command nor compose one: a read, a place to stand, a policy,
         or a word.
 
         Four answers, one shape between them, and the same exit code: a connection that ended
         while a read was out is the departure any other command would have found, and a word is a line
-        this client writes for itself. The parameter is the whole of the last four members of
+        this client writes for itself. The parameter is the whole of the last members of
         :data:`~plyngent.cli.grammar.Intent`, so a new one fails to type-check at the call above, and
         never falls through to nothing here.
         """
@@ -836,6 +836,8 @@ class App:
                 return await self._travel(entry)
             case Answers(mode=mode):
                 return await self._answering(mode)
+            case Yolos(mode=mode):
+                return await self._yoloing(mode)
             case Help(text=text) | Wrong(text=text):
                 await self._terminal.tell(notice(text))
                 return None
@@ -1091,6 +1093,19 @@ class App:
         await self._terminal.tell(notice(f"afk: {self.policy.afk_mode}"))
         if mode is AfkMode.DANGER:
             await self._terminal.tell(notice(self.policy.opening()))
+        return None
+
+    async def _yoloing(self, mode: YoloMode | None) -> int | None:
+        """Say whether the lighter questions are answered with a yes, or say where that stands.
+
+        The switch is this frontend's, so the line about it is this frontend's too: the kernel asks and is
+        answered either way, and never hears that a policy spoke. Turning it on mid-run is a promise about
+        questions nobody has been asked yet, which is why the row says so as it happens.
+        """
+        if mode is not None:
+            self.policy = self.policy.with_yolo(mode)
+            self._stage.answering(self.policy.mode)
+        await self._screen.tell(notice(f"yolo: {self.policy.yolo_mode}"))
         return None
 
     async def _next_line(self) -> Line | None:

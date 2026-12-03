@@ -62,6 +62,17 @@ class AfkMode(StrEnum):
     DANGER = "danger"
 
 
+class YoloMode(StrEnum):
+    """Whether this run answers the light and ordinary questions with a yes.
+
+    Two words, because the switch is on or it is not: it stopped at the two lighter levels when it was a
+    flag, and a mode with a third state would be promising something the flag never did.
+    """
+
+    OFF = "off"
+    ON = "on"
+
+
 @dataclass(frozen=True, slots=True, kw_only=True)
 class Answered:
     """One answer a policy gave: whether it agreed, which policy it was, and the option it picked.
@@ -148,6 +159,15 @@ class Policy:
         and ``danger`` sets what it implies rather than trusting a caller to set both.
         """
         return replace(self, afk=mode is not AfkMode.OFF, afk_danger=mode is AfkMode.DANGER)
+
+    @property
+    def yolo_mode(self) -> YoloMode:
+        """Which of the two states the yolo switch is in, as the word this run is described by."""
+        return YoloMode.ON if self.yolo else YoloMode.OFF
+
+    def with_yolo(self, mode: YoloMode) -> Policy:
+        """This policy with the yolo switch set to *mode*, and every other switch left where it is."""
+        return replace(self, yolo=mode is YoloMode.ON)
 
     @property
     def mode(self) -> str:

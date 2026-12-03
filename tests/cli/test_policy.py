@@ -7,7 +7,7 @@ one line each answer leaves on the screen.
 
 from __future__ import annotations
 
-from plyngent.cli.policy import AFK, YOLO, Answered, Policy
+from plyngent.cli.policy import AFK, YOLO, Answered, Policy, YoloMode
 from plyngent.wire.ask import Agreed, By, Confirmation, FreeText, Picked, Secret, Selection, Severity
 
 
@@ -89,6 +89,30 @@ def test_a_choice_that_names_its_own_default_is_answered_with_it() -> None:
     assert Policy(yolo=True, afk=True).answers(question) == Answered(accepted=True, policy=YOLO, picked="again"), (
         "the first one with an answer gives it, which is the rule a confirmation already follows"
     )
+
+
+def test_the_yolo_switch_is_moved_where_it_stands_and_leaves_afk_alone() -> None:
+    """``/yolo on`` turns it on mid-run, and it is the same switch the flag set, so the flag follows."""
+    off = Policy()
+    assert off.yolo_mode is YoloMode.OFF
+
+    on = off.with_yolo(YoloMode.ON)
+    assert on.yolo_mode is YoloMode.ON
+    assert on.yolo is True, "the switch is the flag, whichever way it was thrown"
+    assert on == Policy(yolo=True), "and turning it on is exactly what starting with the flag did"
+
+    back = on.with_yolo(YoloMode.OFF)
+    assert back.yolo_mode is YoloMode.OFF
+    assert back.yolo is False
+
+
+def test_moving_the_yolo_switch_leaves_the_afk_switch_where_it_was() -> None:
+    """Two switches, two words: one of them moving is not the other one changing."""
+    both = Policy(afk=True, afk_danger=True)
+
+    flipped = both.with_yolo(YoloMode.ON)
+
+    assert flipped.afk is True and flipped.afk_danger is True, "the afk switch is not touched by the yolo one"
 
 
 def test_a_choice_with_nothing_in_front_of_the_person_stays_theirs() -> None:
