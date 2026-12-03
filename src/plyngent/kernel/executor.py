@@ -96,10 +96,12 @@ ASKING = "tool_require"
 nobody has been shown points at, and that tool exists to be named by exactly such a line.
 """
 
-PATCH_CHARS = 20_000
-"""How much of one difference an event carries. Past this the patch is cut and the event says so; the
-whole of it is still in the store under the version the event names, so nothing is lost — this is a
-limit on what crosses one wire.
+PATCH_CHARS = 4_000
+"""How much of one difference an event carries: about one screen of text, and no more.
+
+Past this the patch is cut and the event says so; the whole of it is still in the store under the version
+the event names, so nothing is lost — this is a limit on what crosses one wire, and a wall to scroll past
+is not what an event is for.
 """
 
 FIX_ITEMS = 5

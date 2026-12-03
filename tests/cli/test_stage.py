@@ -8,7 +8,7 @@ clock, so the duration it would read is whatever the machine happened to take.
 
 from __future__ import annotations
 
-from plyngent.cli.render import BAR, CORNER, Frame, Painted, Stage, render, workspace_label
+from plyngent.cli.render import BAR, CORNER, DIFF_ROWS, Frame, Painted, Stage, render, workspace_label
 from plyngent.wire.event import (
     Batch,
     Changed,
@@ -196,6 +196,21 @@ def test_a_change_is_said_without_its_difference_when_asked() -> None:
     assert _lines(frame) == ("write_file changed 1 path (aaaaaaaa)",), (
         "that something changed is a fact about the workspace; how much of it a screen shows is not"
     )
+
+
+def test_a_patch_longer_than_a_screen_is_cut_where_it_stops_being_readable() -> None:
+    """A change is read by the person watching, so its length is a question about a screen.
+
+    Past one screen a difference stops being something to look at. What is left out is counted and the
+    version it is kept under is named, so the rest is askable — a row that only said "more" would be a
+    difference nobody could reach.
+    """
+    patch = "\n".join(f"+line {index}" for index in range(DIFF_ROWS + 7))
+
+    rows = render(Changed(revision="b" * 40, patch=patch), diff=True)
+
+    assert len(rows) == 1 + DIFF_ROWS + 1, "the heading, one screen of rows, and the row that says how many"
+    assert rows[-1].text == f"… 7 more rows in {'b' * 8}", "the rest is counted, and named where it lives"
 
 
 def test_one_patch_row_says_which_of_three_things_it_is() -> None:

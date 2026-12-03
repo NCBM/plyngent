@@ -121,6 +121,15 @@ DEFAULT_WIDTH = 80
 screen to ask reads. A terminal passes its own every frame (:meth:`plyngent.cli.terminal.Terminal.width`).
 """
 
+DIFF_ROWS = 40
+"""How many rows of a change are shown: one screen, and no more.
+
+A patch is read by the person watching and never by the model, so how long it may be is a question about a
+screen and not about a wire. Forty rows is a screen at the height a terminal usually is; a change longer
+than that is cut where it stops being readable in one look, and the row that says so names the version the
+whole of it is kept under, which is what somebody needs to ask for the rest.
+"""
+
 type Thoughts = Literal["hide", "last5", "full"]
 """How much of what a model thought this run draws while it is thinking.
 
@@ -1199,7 +1208,14 @@ def _diffed(event: _Diffed, *, diff: bool = True) -> tuple[_Row, ...]:
             counted = "1 path" if len(paths) == 1 else f"{len(paths)} paths"
             rows = [(session, Shown(f"{tool} changed {counted} ({revision[:8]})", "tool"))]
             if diff:
-                rows.extend((session, Shown(line, _difference(line))) for line in patch.splitlines())
+                shown = patch.splitlines()
+                rows.extend((session, Shown(line, _difference(line))) for line in shown[:DIFF_ROWS])
+                if len(shown) > DIFF_ROWS:
+                    # One screen is what a person reads at once: past it the difference stops being
+                    # something to look at, and the version it is kept under is what asks for the rest.
+                    rows.append(
+                        (session, Shown(f"… {len(shown) - DIFF_ROWS} more rows in {revision[:8]}", "notice")),
+                    )
             if truncated:
                 rows.append((session, Shown(f"the rest is kept under {revision}", "notice")))
             return tuple(rows)
