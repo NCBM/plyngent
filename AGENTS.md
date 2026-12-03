@@ -67,6 +67,5 @@ brought to the rewritten history in the same breath.
 | what no story can express — import rules, exhaustive unions, declared schemas, help text | `tests/test_structure.py`, `tests/cli/` |
 | what this program is allowed to write where | `user_data_path("plyngent")` and nothing inside a workspace: the journal, the versions, the documents, the marks, the profile, the config and the space pointers all live there, and `kernel/journal.py`'s `workspace_dir` is the one rule that names a place in it |
 | what landed, in order, and why | `git log` — the message is the record; this tree keeps no changelog |
-| the decisions and the refusals behind them, and what is still owed | `docs/rewrite-requirements.md` — a local working doc, excluded from git, so a fresh clone does not have it; §5 is the `E<n>` a code docstring cites |
 | how the program is assembled and started | `src/plyngent/__main__.py` (`run`), `src/plyngent/boot.py`, `config.py` |
 | lint, type and test rules | `pyproject.toml`, `prek.toml` |

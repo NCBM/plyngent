@@ -65,8 +65,8 @@ class Limits:
     """How much of a host its terminals may take, as one value.
 
     A host's budgets are a fact about how the program was started, so they are handed in at install — but
-    they are three numbers that only ever travel together, and a composition root that grew a parameter
-    per number is the signature this rewrite exists to end. The defaults are this value's, so a program
+    they are three numbers that only ever travel together, and a composition root with a parameter per
+    number is the signature that shape exists to end. The defaults are this value's, so a program
     started with no configuration file has the numbers this tree shipped with, and a story that wants one
     terminal's worth of room says so here, and reaches no registry it did not build.
 

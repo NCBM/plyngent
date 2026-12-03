@@ -444,7 +444,7 @@ def test_only_an_answer_carries_the_number_of_a_command() -> None:
 
 
 SPEC = pathlib.Path(wire.__file__).parent / "SPEC.md"
-"""The contract as a stranger reads it: in the package, because `docs/` is not in git."""
+"""The contract as a stranger reads it: in the package, so a wheel carries it."""
 
 
 def test_the_spec_names_exactly_the_words_this_build_answers() -> None:
@@ -1020,7 +1020,7 @@ def test_the_kernel_does_not_know_the_names_of_the_policies() -> None:
 
     ``--yolo`` and ``--afk`` are what a *client* answers with. The kernel asks and is
     answered, so the words cannot appear below the boundary: a tool, a policy or the wire that knew
-    them could act on "what mode is this run in", which is the coupling this rewrite exists to end.
+    them could act on "what mode is this run in", which is the coupling that boundary exists to end.
     """
     root = pathlib.Path(__file__).resolve().parents[1] / "src" / "plyngent"
     named = [path for package in ("kernel", "wire") for path in (root / package).rglob("*.py")]

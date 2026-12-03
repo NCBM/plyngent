@@ -17,10 +17,9 @@ and a ``secret_from_env`` naming a variable that is not set is a conversation th
 request, with nothing said at the start. All three are answered here, before a kernel exists, with the file's own
 path in the sentence — a program that will not start is a program that says why.
 
-**Nothing is written back yet.** The parse keeps the document object beside the decoded value
-(``tomlkit.parse``, because ``tomllib`` discards the document) because perfect editing — a ``config set``
-that does not reflow somebody's comments — is a later step of the same surface; nothing in this module
-writes.
+**What a write-back may change is one table.** The parse keeps the document object beside the decoded
+value (``tomlkit.parse``, because ``tomllib`` discards the document), because editing a file without
+reflowing somebody's comments needs the document; nothing else in this module writes.
 """
 
 from __future__ import annotations

@@ -32,8 +32,8 @@ they hold whichever backend is behind this protocol:
    which tool groups a session has been shown, and whatever else a session knows about itself.
    ``summary`` is the second record of its own kind and the opposite case — what a conversation was
    compressed into, which a model does read (:class:`Summary`). Beside them are the records that are
-   bookkeeping — ``attempt``, ``prune``, ``effect`` — and the ones still to come (``failure``,
-   ``document-ref``): each becomes one more tag when the feature that writes it lands, never a column.
+   bookkeeping — ``attempt``, ``prune``, ``effect`` — and each new kind of row becomes one more tag when
+   the feature that writes it lands, never a column.
    Three consequences
    come with that: **a body never enters a row** (a payload too big for one entry is kept in the
    document store and the row carries only the handle); **:meth:`Trail.derive` is the projector** and

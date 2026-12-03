@@ -181,8 +181,8 @@ class Route(Struct, frozen=True, kw_only=True):
     def asking(self, model: str) -> Asking | None:
         """This endpoint asked for *model*, as the three values one request is built from.
 
-        ``None`` only when the conversation never chose an id: choosing one is the client's business
-        (E170), and an empty name is a conversation nobody has pointed at anything yet.
+        ``None`` only when the conversation never chose an id: choosing one is the client's business,
+        and an empty name is a conversation nobody has pointed at anything yet.
 
         A model table is a *description*, not an admission list. An id it names is asked with that row's
         caps; an id it does not name — including every id of a route whose table is empty — is asked with

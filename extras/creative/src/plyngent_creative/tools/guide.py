@@ -2,8 +2,8 @@
 
 The page is long, and that is the point of it being a call: what a
 model needs on every request is two paragraphs, and what an author needs while writing one is a page. It
-ships as package data — ``guide.md`` inside the installed distribution — so a wheel carries it and a
-``docs/`` directory, which never enters a release, is not what this depends on.
+ships as package data — ``guide.md`` inside the installed distribution — so a wheel carries it wherever
+the program is installed.
 """
 
 from __future__ import annotations

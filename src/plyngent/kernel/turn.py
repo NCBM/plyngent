@@ -143,8 +143,8 @@ class Turn:
     """How far a turn may go, as one value: the seven numbers `[turn]` names.
 
     One value because they are seven answers to the same question — "how much of this host may one
-    conversation take" — and a composition root with a parameter per number is the signature this
-    rewrite exists to end. ``running`` bounds the process and the other six bound one turn, and they
+    conversation take" — and a composition root with a parameter per number is the signature that shape
+    exists to end. ``running`` bounds the process and the other six bound one turn, and they
     travel together because a program is configured as a whole: the defaults are this value's, so a
     program with no file is the program it always was.
     """
