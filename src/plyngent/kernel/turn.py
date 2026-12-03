@@ -418,6 +418,7 @@ class TurnRunner:
             else:
                 if ctx.kind not in (TurnKind.GOAL, TurnKind.RETRY):
                     state = await self._append(state, User(text=text))
+                await self._based(state)
                 while True:
                     await self._walled(state)
                     self._terminals_gone(state)
@@ -591,6 +592,22 @@ class TurnRunner:
         connection will find what it brought.
         """
         _ = await self._ctx.scope("tools").guard(self._giving.ready(self._ctx.session.session_id))
+
+    async def _based(self, state: TurnState) -> None:
+        """Keep what somebody else changed, so a sweep later cannot blame this turn's call for it.
+
+        A call that cannot say what it touched is swept, and a sweep compares the tree with the version in
+        force. Between two runs of this program the tree may have been written by anything — an editor, a
+        formatter, another program — and that would arrive at the first mutating call as if the call had
+        done it. So the tree is read before a turn asks anything, and what the last version does not hold
+        is kept as a version of its own: it is a real change to this workspace, it just is not this turn's.
+
+        A tree that is not there yet has nothing to compare, and a store that cannot answer leaves this
+        unsaid for the reason a sweep gives up: a bookkeeping problem is not a reason to fail a turn.
+        """
+        if not state.ctx.host.workspace.root.exists():
+            return
+        _ = await self._executor.baselined(state.ctx, scope=state.ctx.scope("baseline"))
 
     async def _arrived(self, state: TurnState) -> None:
         """Say the groups that came up after the round asking for them had stopped waiting.

@@ -361,6 +361,46 @@ async def test_a_program_that_cannot_say_what_it_wrote_is_swept(tmp_path) -> Non
     assert await store.blob(revision, "built.txt") == b"made by a program\n"
 
 
+async def test_what_somebody_else_wrote_before_a_round_is_not_blamed_on_its_call(tmp_path) -> None:
+    """A tree can be written between two runs of this program, and the first sweep must not claim it.
+
+    A sweep compares the tree with the version in force, so without a baseline the first mutating call
+    after a restart would report every change an editor, a formatter or another program had made in the
+    meantime — and the version it wrote would say this call did all of it. The baseline is taken at the
+    round's head, so the row a person reads answers for the call and nothing else.
+    """
+    _ = (tmp_path / "stale.txt").write_text("written while nobody was running\n", encoding="utf-8")
+    _ = (tmp_path / "touched.txt").write_text("also not this call's\n", encoding="utf-8")
+
+    async def ran(env: Env, args: object) -> ToolResult:
+        _ = args
+        (env.workspace.root / "built.txt").write_text("made by the call\n", encoding="utf-8")
+        return ToolResult.ok("ran", effects=Effects(external=("ran: make",)))
+
+    spec = ToolSpec(
+        name="execute",
+        group=Group.PROCESS,
+        args=_CommandArgs,
+        run=ran,
+        uses=Res.EXEC | Res.PATHS,
+        mutates=Mutation.WORKSPACE,
+        posture=Posture.AUTO,
+    )
+    store = History(tmp_path, tmp_path.parent / f"{tmp_path.name}-history.git")
+    executor = ToolExecutor(ToolTable(ToolCatalog([spec])))
+    ctx = _ctx(tmp_path, history=store)
+    asked = (("tool-1",), Call(id="tool-1", tool="execute", arguments=json.dumps({"path": "x", "intention": "build"})))
+
+    _ = await executor.baselined(ctx, scope=ctx.scope("baseline"))
+    results = await executor.batch(ctx, [asked])
+
+    revision = results[0].effects.revision
+    assert revision, (results[0],)
+    assert await store.changed(revision) == ("built.txt",), (
+        "the version this call wrote holds what the call left, and not what was already there"
+    )
+
+
 async def test_a_step_of_a_plan_is_one_call_that_asks_nothing_and_leaves_its_own_row(tmp_path) -> None:
     """A program's step goes through the same envelope a round's call does, under the plan's own name.
 

@@ -98,8 +98,8 @@ nobody has been shown points at, and that tool exists to be named by exactly suc
 
 PATCH_CHARS = 20_000
 """How much of one difference an event carries. Past this the patch is cut and the event says so; the
-whole of it is still in the store under the version the event names, so nothing is lost — a limit on
-what crosses one wire.
+whole of it is still in the store under the version the event names, so nothing is lost — this is a
+limit on what crosses one wire.
 """
 
 FIX_ITEMS = 5
@@ -407,6 +407,28 @@ class ToolExecutor:
         except Unreadable:
             return result
         return replace(result, effects=replace(result.effects, revision=revision))
+
+    async def baselined(self, ctx: TurnCtx, *, scope: Scope) -> bool:
+        """Keep the tree as this round found it, so what a sweep sees afterwards is this round's doing.
+
+        A version is recorded for what somebody else changed before the round began — an editor, a
+        formatter, another program, or an earlier run of this one. Nothing is kept when the tree already
+        matches the last version, which is the ordinary case and leaves no commit behind.
+
+        ``False`` is a store that could not be read or written: the baseline is a kindness to the sweep,
+        and a bookkeeping problem is not a reason to fail a round before it asks anything.
+        """
+        store = ctx.host.history
+        if store is None:
+            return False
+        try:
+            stray = await self._swept(ctx, store, scope=scope)
+            if not stray.changed:
+                return True
+            _ = await store.record(stray.changed, says="the tree as this round found it", scope=scope)
+        except Unreadable:
+            return False
+        return True
 
     async def _swept(self, ctx: TurnCtx, store: History, *, scope: Scope) -> _Swept:
         """What a program left behind, read off the tree because the call cannot say.
