@@ -400,6 +400,11 @@ class Fold:
             # and the message itself is dropped.
             self._spoke = None
             return self._closed(focus, width)
+        if isinstance(event, AssistantText) and self._markdown:
+            # A route that does not stream says its answer in one event, and that answer is markdown like
+            # any other. Laid out here, it is the same screen a streamed one makes — and saying it any
+            # other way would make the rendering depend on a transport fact nobody chose.
+            return Painted(self._whole(event, focus, width))
         closed = self._closed(focus, width)
         return Painted(closed.lines + render(event, focus=focus))
 
@@ -507,6 +512,32 @@ class Fold:
         self._window = window
         return Painted(lines, window)
 
+    def _whole(self, event: AssistantText, focus: str, width: int) -> tuple[Shown, ...]:
+        """A message that arrived all at once, as the blocks a streamed one would have made.
+
+        The same two steps the stream takes, run on a text that is already finished: cut it at the blank
+        lines that close a block, and lay each block out. What is different is only that nothing is left
+        over — the last block is closed too, because there is no more to come — so no region is returned
+        and every row here is final.
+        """
+        # Whether a blank line belongs in front of the first block. The streamed lane starts its own
+        # spacing whenever the half of the answer changes, so a thought never opens a gap above the words
+        # it led to; the same fact decides it here, and it is read before ``_closed`` resets the part.
+        spaced = self._wrote and self._part == "assistant"
+        started = self._closed(focus, width).lines
+        self._who, self._turn, self._part = event.session, event.turn, "assistant"
+        blocks, rest = markdown.chunks(event.text)
+        if rest.strip():
+            blocks += (rest,)
+        lines: tuple[Shown, ...] = started
+        for block in blocks:
+            rows = self._rows(block, "assistant", focus, width)
+            if not rows:
+                continue
+            lines += (Shown("", "assistant"), *rows) if spaced and lines else rows
+            spaced = True
+        self._wrote = bool(lines)
+        return lines
     def _closed(self, focus: str, width: int) -> Painted:
         """Everything still being held becomes final: a line in one lane, a block in the other.
 
