@@ -154,6 +154,24 @@ def test_the_width_a_block_is_laid_out_for_is_the_width_it_is_given() -> None:
     assert len(narrow) > len(wide), "the screen's own width decides the wrapping: this layer never measures"
 
 
+def test_a_block_is_laid_out_for_the_width_left_after_the_session_prefix() -> None:
+    """A row of a named session fits the terminal, prefix and all: a row that ran over would wrap.
+
+    A row wider than the screen is wrapped by the terminal into more rows than the client counted, and the
+    window the screen takes back by counting its rows then erases fewer than it wrote. That residue is why
+    a streamed thought could be read two or three times over, so the prefix comes off the width first.
+    """
+    width = 30
+    fold = Fold(markdown=True, thoughts="full")
+
+    drawn = fold.push(_thought("the model is thinking about a fairly long problem here"), focus="away", width=width)
+
+    assert drawn.window, "the thought is being drawn as the window a screen redraws in place"
+    assert all(len(row.text) <= width for row in drawn.window), (
+        f"every row fits the terminal width, prefix and all: {[row.text for row in drawn.window]}"
+    )
+
+
 # -- the other half of a streamed answer: what the model thought ---------------------
 
 

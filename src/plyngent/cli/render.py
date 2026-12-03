@@ -574,10 +574,17 @@ class Fold:
         return (Shown("", part), *rows) if self._wrote else rows
 
     def _rows(self, text: str, part: Role, focus: str, width: int) -> tuple[Shown, ...]:
-        """One piece of markdown as the rows it takes — a final block and a region are drawn alike."""
+        """One piece of markdown as the rows it takes — a final block and a region are drawn alike.
+
+        The prefix a line may wear is taken off the width before the text is laid out, because the width
+        is the terminal's and the prefix is written into it: laid out for the whole width and prefixed
+        after, every row of a named session runs over the edge and the terminal wraps it into more rows
+        than were drawn.
+        """
         if not text.strip():
             return ()
-        return tuple(_named(self._who, focus, Shown(row, part)) for row in markdown.lines(text, width=width))
+        inner = width - len(_prefix(self._who, focus))
+        return tuple(_named(self._who, focus, Shown(row, part)) for row in markdown.lines(text, width=inner))
 
 
 @dataclass(frozen=True, slots=True)
@@ -1515,9 +1522,18 @@ def _offered(*, default: bool | None) -> str:
     return "Y/n" if default else "y/N"
 
 
+def _prefix(session: str, focus: str) -> str:
+    """What stands in front of a line's own text: its session, when that is not the one in focus.
+
+    One home for the rule, because two places need it and they need different things of it: the line
+    writes it, and the layout has to know how wide it is before it wraps the text behind it.
+    """
+    return "" if not session or session == focus else f"[{session}] "
+
+
 def _joined(session: str, focus: str, text: str) -> str:
     """One line, prefixed with its session when that session is not the one in focus."""
-    return text if not session or session == focus else f"[{session}] {text}"
+    return _prefix(session, focus) + text
 
 
 def _ended(text: str) -> tuple[tuple[str, ...], str]:
