@@ -19,6 +19,7 @@ from typing import TYPE_CHECKING, final, override
 
 from plyngent.kernel.access import AccessMode
 from plyngent.kernel.client import NO_CLIENT
+from plyngent.kernel.redact import Redaction
 from plyngent.kernel.toolspec import Res
 
 if TYPE_CHECKING:
@@ -290,6 +291,18 @@ class Env:
         """
         self._granted(Res.HISTORY, "session_state")
         return self._ctx.session
+
+    @property
+    def redaction(self) -> Redaction:
+        """What takes a credential out of text on its way into the store. Granted by :attr:`Res.DOCUMENT`.
+
+        The executor covers what a result carries and runs after the handler, so by then a body too long
+        for the conversation is already written down: the file is the one reader that pass never reaches.
+        Granted with the store because it is the same act — what may write a body is what has to say that
+        nothing in it was left behind.
+        """
+        self._granted(Res.DOCUMENT, "redaction")
+        return Redaction.over(self._ctx.host.routes)
 
     @property
     def documents(self) -> Documents:

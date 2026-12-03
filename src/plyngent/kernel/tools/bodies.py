@@ -30,10 +30,17 @@ async def kept(env: Env, content: str, *, summary: str, media: str = TEXT_MEDIA)
 
     Content past the store's own limit comes back as a refusal, carrying the number in it: a handle
     nobody can make is not an answer, and the fix (a window) is a different call.
+
+    A credential the tool printed is taken out here, before the length is measured and before anything
+    is written: the executor covers what a result carries, and it runs after the handler, so a body in
+    the store would be the one place a credential outlived the call that printed it.
     """
     refusal = refuses(content)
     if refusal is not None:
         return ToolResult.of(Failure.LIMIT, refusal)
+    redaction = env.redaction
+    content = redaction.text(content)
+    summary = redaction.text(summary)
     if len(content) <= env.documents.keep_chars:
         return Text(value=content)
     handle = await env.documents.put(env.session, content, summary=summary, media=media)
@@ -45,10 +52,12 @@ async def kept_bytes(env: Env, content: bytes, *, summary: str, media: str) -> D
 
     Text that does not fit is still text, and a model can read a window of it; bytes are not text in
     any window, so there is no size at which handing them over would be a favour — which is why a body
-    past the stored limit is refused here outright.
+    past the stored limit is refused here outright. Bytes carry no credential this kernel could find:
+    what a picture is called is covered, and the pixels are kept as they came.
     """
     refusal = refuses(content)
     if refusal is not None:
         return ToolResult.of(Failure.LIMIT, refusal)
+    summary = env.redaction.text(summary)
     handle = await env.documents.put(env.session, content, summary=summary, media=media)
     return Document(document_id=handle.id, summary=handle.summary, chars=handle.chars)

@@ -21,6 +21,7 @@ from plyngent.kernel.catalog import ToolCatalog
 from plyngent.kernel.documents import Documents
 from plyngent.kernel.env import Env
 from plyngent.kernel.failure import Failure, Retry
+from plyngent.kernel.lm.route import Routes
 from plyngent.kernel.mcp.result import answered
 from plyngent.kernel.mcp.server import McpServer
 from plyngent.kernel.mcp.spec import as_object, group_of, named, specs
@@ -122,9 +123,10 @@ class _Session:
 
 @dataclass(frozen=True)
 class _Host:
-    """As much of a host as an answer reads: where a body too long for the conversation is kept."""
+    """As much of a host as an answer reads: where a body is kept, and the routes its credentials come from."""
 
     documents: Documents
+    routes: Routes = field(default_factory=Routes)
 
 
 @dataclass(frozen=True)

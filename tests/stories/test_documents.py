@@ -11,9 +11,15 @@ import re
 from typing import TYPE_CHECKING
 
 from plyngent.kernel.documents import MAX_TEXT_CHARS
+from plyngent.kernel.lm import Caps
+from plyngent.kernel.lm.route import ModelEntry, Route
 from plyngent.kernel.model import Reply, Result
+from plyngent.kernel.redact import MARK
 from plyngent_creative.model import ScriptedModel, Step, calling, text, told
 from tests.stories.driver import Story
+
+SECRET = "sk-fake-0123456789abcdef0123456789"
+"""A credential of the shape providers issue, invented so that no test ever carries a live one."""
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
@@ -678,6 +684,40 @@ async def test_a_body_too_long_to_send_is_kept_and_the_result_carries_the_handle
     assert f"document d1 kept ({len(content)} chars)" in story.screen(), (
         "the person watching is told that what they are not seeing still exists"
     )
+
+
+async def test_a_credential_in_a_long_body_is_taken_out_before_the_store_keeps_it(story_with: Scripted) -> None:
+    """The store is written while the handler runs, so it is the one reader the result's own pass misses.
+
+    A body over what a result may send never reaches the executor as words: the handle does, and the words
+    are already in a file by then. So what a tool read is scrubbed on the way in, and the file the store
+    wrote is the one thing that can say whether it was.
+    """
+    content = f"{SECRET} was in this file\n{_log()}"
+    story = await story_with(
+        calling("read", {"path": "big.log"}),
+        text("that is a lot"),
+        routes=[
+            Route(
+                name="endpoint",
+                dialect="chat-completions",
+                models=(ModelEntry(name="m", caps=Caps()),),
+                secret=SECRET,
+            )
+        ],
+    )
+    _ = _file(story, "big.log", content)
+
+    await story.type("read the whole log")
+    await story.finished()
+
+    (kept,) = await story.host.documents.listing(story.session)
+    found = await story.host.documents.get(story.session, kept.id)
+    assert found is not None
+    stored = found.data.decode("utf-8")
+    assert SECRET not in stored, "the file the store wrote"
+    assert stored.startswith(MARK), "and the mark stands where the credential did"
+    assert len(stored) == kept.chars, "the count is of what was kept, which is what the model is offered"
 
 
 async def test_a_kept_document_is_read_back_by_its_handle(story_with: Scripted) -> None:
