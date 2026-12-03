@@ -59,6 +59,7 @@ from prompt_toolkit.key_binding import KeyBindings
 from prompt_toolkit.output import create_output
 
 from plyngent.cli.grammar import SlashCompleter
+from plyngent.cli.menu import Menu
 from plyngent.cli.render import DEFAULT_FOCUS, code_block, question_line
 from plyngent.cli.render import question as question_text
 from plyngent.wire.ask import Agreed, By, Confirmation, FreeText, Picked, Secret, Selection, Written, unanswered
@@ -486,15 +487,20 @@ class PromptEditor:
             _ = await self._free.wait()
 
     async def _read_answer(self, question: AnyAsk, taken: str) -> Line:
-        """One line read *for* a question: no echo for a secret, a suggestion for the rest.
+        """One line read *for* a question: a menu by arrow keys, no echo for a secret, a suggestion for the rest.
 
         Nothing read here is remembered: an answer is not something this person said, and the one kind
         of answer that must never be written down is the one nobody can see being typed.
 
-        A question that is about code has it printed above the prompt first, and the prompt itself draws
-        only the sentence: the block is written straight to the same stream, as it is, because code that
+        A menu is put with :class:`~plyngent.cli.menu.Menu` — the pointer moves with the arrows, Enter
+        takes the highlighted one and, when several are wanted, Space checks them — because a row of
+        choices drawn inside a one-line prompt runs off the edge of a narrow terminal and is then drawn
+        as nothing at all. Every other question is a line, and a question that is about code has it
+        printed above the prompt first: the block goes straight to the same stream, because code that
         happens to look like markup is not markup and must not be read as any.
         """
+        if isinstance(question, Selection):
+            return await self._menu(question)
         default, secret = _offer(question, taken)
         self._said(code_block(question))
         self._asking = True
@@ -512,6 +518,29 @@ class PromptEditor:
         finally:
             self._asking = False
         return Typed(text)
+
+    async def _menu(self, question: Selection) -> Line:
+        """One choice from a menu, by moving a pointer — several of them, by checking them.
+
+        The answer is written back as the line it would have been typed as: the option's own text for one,
+        the same texts joined by commas for several, so nothing past this point has to know a menu drew
+        it. A menu left without a pick is a cancelled question, which is what closing any other prompt is.
+        """
+        self._asking = True
+        try:
+            picked = await Menu(
+                question=question_line(question, focus=self._focus),
+                options=question.options,
+                multiple=question.multiple,
+                default=question.default,
+                keys=self._prompt.input,
+                output=self._prompt.app.output,
+            ).run()
+        finally:
+            self._asking = False
+        if picked is None:
+            return Cancelled()
+        return Typed(",".join(picked) if isinstance(picked, tuple) else picked)
 
     @contextmanager
     def _not_remembered(self) -> Generator[None]:
@@ -615,8 +644,9 @@ def _offer(question: AnyAsk, taken: str) -> tuple[str, bool]:
     """What to suggest for this question, and whether it is read without echo.
 
     A secret is never suggested, which is ordinary text the human was
-    typing about something else. The other three kinds offer what they asked for, and a text question
-    offers back the line it interrupted, and loses nothing.
+    typing about something else. A text question offers back the line it interrupted, and loses nothing.
+    A menu is answered by its own widget and never reaches here, but its case stays so the match is over
+    every kind a question can be rather than the ones this lane happens to see.
     """
     match question:
         case Confirmation(default=default):

@@ -19,7 +19,7 @@ from prompt_toolkit.input import create_pipe_input
 from prompt_toolkit.output.plain_text import PlainTextOutput
 
 from plyngent.cli.line import PromptEditor, Typed
-from plyngent.wire.ask import Agreed, By, Confirmation, FreeText
+from plyngent.wire.ask import Agreed, By, Confirmation, FreeText, Picked, Selection
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -136,3 +136,17 @@ async def test_the_line_after_a_question_says_which_conversation_it_is_again() -
 
         keys.send_text("hello\r")
         assert await asyncio.wait_for(reading, timeout=PATIENCE) == Typed("hello")
+
+
+async def test_a_menu_is_answered_by_moving_the_pointer_not_by_typing_it() -> None:
+    """A selection over this editor is the menu, so an arrow and an enter answer it — nothing is typed."""
+    screen = io.StringIO()
+    with create_pipe_input() as keys:
+        editor = _editor(keys, screen)
+        asking = asyncio.create_task(editor.ask(Selection(prompt="which model?", options=("gpt-4", "claude"))))
+        await _until(lambda: "claude" in screen.getvalue())
+
+        keys.send_text("\x1b[B\r")
+        answer = await asyncio.wait_for(asking, timeout=PATIENCE)
+
+    assert answer == Picked(value="claude", by=By.HUMAN), "the second choice, taken by the arrow and the enter"
