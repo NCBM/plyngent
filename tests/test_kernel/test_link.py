@@ -37,9 +37,11 @@ def _link(
 
 
 async def _asked(link: Link, *, prompt: str, patience: float) -> tuple[AnyAsk, asyncio.Task[AnyAnswer]]:
-    """One question asked, and the question a client would read on its lane."""
+    """One question asked, the question a client would read, and the word that it reached a person."""
     asking = asyncio.create_task(link.ask(FreeText(prompt=prompt, timeout=patience)))
-    return await anext(link.questions()), asking
+    asked = await anext(link.questions())
+    assert link.ready(asked.id) is True, "the question has been handed over, so a client could say it landed"
+    return asked, asking
 
 
 async def _written(asking: asyncio.Task[AnyAnswer]) -> str | None:
@@ -260,5 +262,107 @@ async def test_an_event_with_no_tree_gets_a_number_and_a_mark_for_no_tree_gets_t
         again = await asyncio.wait_for(anext(link.events()), 1.0)
 
         assert again.seq == 1, "and the claim about no tree is answered from that same count"
+    finally:
+        link.close()
+
+
+# -- the two clocks: a question's own, and the one a backlog waits under ---------------------------
+
+
+async def test_a_question_nobody_was_told_about_is_given_up_on_by_the_connection() -> None:
+    """A question the client never said it reached a person runs under the connection's clock, and it
+    is ``nobody``: a question put to nobody is not a question whose silence says anything.
+    """
+    link = Link(InProcChannel(), timeout=0.02)
+    link.start()
+    try:
+        asking = asyncio.create_task(link.ask(FreeText(prompt="what next?", timeout=5.0)))
+        _ = await anext(link.questions())
+
+        refused = await asyncio.wait_for(asking, 1.0)
+
+        assert isinstance(refused, Written)
+        assert (refused.text, refused.by) == (None, By.NOBODY), (
+            "the backlog's clock ended it long before the question's own five seconds could"
+        )
+    finally:
+        link.close()
+
+
+async def test_a_question_a_person_was_shown_holds_the_backlogs_clock_still() -> None:
+    """A backlog only advances one question at a time: while somebody is being asked, its clock is
+    stopped, and answering restarts it from the beginning.
+    """
+    link = Link(InProcChannel(), timeout=0.02)
+    link.start()
+    try:
+        (first, waiting_first) = await _asked(link, prompt="first", patience=0.5)
+        second_asking = asyncio.create_task(link.ask(FreeText(prompt="second", timeout=0.5)))
+        second = await anext(link.questions())
+
+        await asyncio.sleep(0.1)  # five backlog clocks long, and nobody has been asked the second
+        assert not waiting_first.done(), "the question a person was shown has its own clock"
+        assert not second_asking.done(), "and the backlog does not run while somebody is being asked"
+
+        _ = link.answer(Written(id=first.id, text="one", by=By.HUMAN))
+        assert await _written(waiting_first) == "one"
+
+        refused = await asyncio.wait_for(second_asking, 1.0)
+        assert isinstance(refused, Written)
+        assert (refused.text, refused.by, refused.id) == (None, By.NOBODY, second.id), (
+            "the backlog starts over from the answer, and ends what nobody was shown"
+        )
+    finally:
+        link.close()
+
+
+async def test_saying_a_question_reached_a_person_twice_does_not_buy_more_time() -> None:
+    """The word starts a clock; it is not a heartbeat, so a repeat leaves that clock alone."""
+    link = Link(InProcChannel(), timeout=10.0)
+    link.start()
+    try:
+        (asked, waiting) = await _asked(link, prompt="what next?", patience=0.05)
+
+        await asyncio.sleep(0.04)
+        assert link.ready(asked.id) is True, "a repeat is taken by the connection"
+        await asyncio.sleep(0.03)
+
+        assert waiting.done(), "the clock started once, at the first word"
+        assert (await waiting).by is By.TIMEOUT
+    finally:
+        link.close()
+
+
+async def test_a_word_about_a_question_this_connection_is_not_waiting_on_changes_nothing() -> None:
+    """An id nobody is waiting on is dropped where it arrives, and the waiting question keeps its clock."""
+    link = Link(InProcChannel(), timeout=0.02)
+    link.start()
+    try:
+        asking = asyncio.create_task(link.ask(FreeText(prompt="what next?", timeout=5.0)))
+        asked = await anext(link.questions())
+
+        assert link.ready(asked.id + 100) is True, "the connection took it, so nothing was refused"
+
+        refused = await asyncio.wait_for(asking, 1.0)
+        assert isinstance(refused, Written)
+        assert refused.by is By.NOBODY, "a word about somebody else's question did not start this one's clock"
+    finally:
+        link.close()
+
+
+async def test_a_connection_that_ends_refuses_the_backlog_and_stops_its_clock() -> None:
+    """Closing is not a deadline: nobody can answer any more, and no clock is left running."""
+    link = Link(InProcChannel(), timeout=30.0)
+    link.start()
+    try:
+        asking = asyncio.create_task(link.ask(FreeText(prompt="what next?")))
+        _ = await anext(link.questions())
+
+        link.close()
+
+        refused = await asyncio.wait_for(asking, 1.0)
+        assert isinstance(refused, Written)
+        assert (refused.text, refused.by) == (None, By.NOBODY)
+        assert link._expiry is None, "a connection that ended has no task waiting out a deadline"
     finally:
         link.close()

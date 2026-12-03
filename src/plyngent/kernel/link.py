@@ -19,6 +19,10 @@ The streams differ in exactly one thing, and it is the reason they are separate 
 * ``invocations`` — the same lane for the other kind of asking: a tool the client offered, called and
   answered. Never dropped either, and it differs from ``questions`` in exactly one rule — a
   disconnect does not answer a call that is in flight, it lets the deadline do it.
+* ``ready`` — client to kernel: one question has reached the person it was put to. It is the clock's
+  starting gun and nothing else, which is why it is not a value on the question lane: only a client
+  can see a person, and a kernel that counted from the moment it handed the question over would be
+  counting a question nobody had been asked yet (:meth:`Link.ask`).
 
 The queues themselves are not here: they are a :class:`~plyngent.kernel.channel.Channel`, and this file
 holds what both ends *do* with them — the lanes, the watermark, who is waiting on what, and what a claim
@@ -36,7 +40,8 @@ from __future__ import annotations
 
 import asyncio
 import time
-from typing import TYPE_CHECKING, NamedTuple, cast, override
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, cast, override
 
 from msgspec.structs import replace
 
@@ -273,16 +278,22 @@ def _placed[Q: Ask](question: Q, site: AskSite | None) -> Q:
     return replace(question, session=where.session, turn=where.turn, scope=where.scope)
 
 
-class _Waiting(NamedTuple):
-    """One outstanding question: what was asked, and who is waiting on the answer.
+@dataclass(slots=True)
+class _Waiting:
+    """One outstanding question: what was asked, who is waiting, and when a person was put to it.
 
     The question is kept, because :func:`~plyngent.wire.ask.unanswered`
     has to know which question is being given up on — and the answer kind is read off it, so a
     connection never holds a separate opinion about what it is waiting for.
+
+    ``asked_at`` is the moment the client said the question had reached a person
+    (:meth:`Link.ready`); ``None`` is a question still backlogged, with no clock of its own running
+    because nobody has been asked anything yet.
     """
 
     question: AnyAsk
     future: asyncio.Future[AnyAnswer]
+    asked_at: float | None = None
 
     @property
     def admits(self) -> type[AnyAnswer]:
@@ -320,7 +331,9 @@ class Link:
 
     ``timeout`` is this connection's own clock for a question or a call that named no budget, and
     ``grades`` is what each level of question gets instead: the two are read together in
-    :meth:`_patience`, because "how long does this wait" has one answer and it is not a session's.
+    :meth:`_patience`, because "how long does this wait" has one answer and it is not a session's. A
+    question's own clock starts when the client says it reached a person (:meth:`ready`); until then
+    it is backlogged, and this connection's clock covers the backlog as a whole (:meth:`_expiring`).
     """
 
     manifest: KernelManifest
@@ -334,6 +347,9 @@ class Link:
     _running: dict[int, asyncio.Future[Returned]]
     _reads: dict[int, asyncio.Future[AnyReply]]
     _watching: asyncio.Task[None] | None
+    _expiry: asyncio.Task[None] | None
+    _changed: asyncio.Event
+    _backlog_since: float | None
     _timeout: float | None
     _grades: Grades
     _next_id: int
@@ -375,6 +391,9 @@ class Link:
         self._running = {}
         self._reads = {}
         self._watching = None
+        self._expiry = None
+        self._changed = asyncio.Event()
+        self._backlog_since = None
         self._timeout = timeout
         self._grades = Grades() if grades is None else grades
         self._next_id = 1
@@ -396,9 +415,9 @@ class Link:
         self._pump = asyncio.get_running_loop().create_task(self._settling())
 
     async def _settling(self) -> None:
-        """Read the three lanes a client answers on, until the connection ends."""
+        """Read the lanes a client answers on, until the connection ends."""
         try:
-            _ = await asyncio.gather(self._acknowledging(), self._answering(), self._completing())
+            _ = await asyncio.gather(self._acknowledging(), self._answering(), self._completing(), self._readying())
         finally:
             self._vanished()
 
@@ -415,6 +434,7 @@ class Link:
         if self._closed:
             return
         self._closed = True
+        self._stop_the_clock()
         for waiting in tuple(self._waiting.values()):
             if not waiting.future.done():
                 waiting.future.set_result(unanswered(waiting.question, by=By.NOBODY))
@@ -486,6 +506,15 @@ class Link:
         async for returned in cast("AsyncIterator[Returned]", self._channel.read(Wire.RETURNED)):
             self._take_returned(returned)
 
+    async def _readying(self) -> None:
+        """Read what a client says about questions it has put to a person.
+
+        The word is a clock and not a value: it belongs here, where the connection keeps what it is
+        waiting on, and nowhere near the answer it precedes.
+        """
+        async for ready in cast("AsyncIterator[ReadyAsk]", self._channel.read(Wire.READY)):
+            self._take_ready(ready)
+
     async def _replying(self) -> None:
         """Give each arriving answer to the read waiting on it.
 
@@ -530,6 +559,109 @@ class Link:
             return
         del self._running[returned.id]
         waiter.set_result(returned)
+
+    def _take_ready(self, ready: ReadyAsk) -> None:
+        """Start one question's own clock, the first time a client says a person has been asked it.
+
+        A question nothing is waiting on is dropped, and so is a second word about one already clocked:
+        what this says is when the clock starts, so repeating it would be buying more time.
+        """
+        waiting = self._waiting.get(ready.id)
+        if waiting is None or waiting.future.done() or waiting.asked_at is not None:
+            return
+        waiting.asked_at = asyncio.get_running_loop().time()
+        self._clocks_changed()
+
+    # -- the two clocks ------------------------------------------------------------
+
+    def _clocks_changed(self) -> None:
+        """Recompute which deadline is nearest after any change, and nudge the task that waits for it.
+
+        Two clocks, one task. A question's own clock runs from the moment a client said a person had
+        been put to it; until then it is backlogged, and the connection's clock runs for the backlog —
+        but only while nothing is being asked, because a backlog advances one question at a time.
+        """
+        asked = [waiting for waiting in self._waiting.values() if waiting.asked_at is not None]
+        backlog = [waiting for waiting in self._waiting.values() if waiting.asked_at is None]
+        if asked or not backlog:
+            self._backlog_since = None
+        elif self._backlog_since is None:
+            self._backlog_since = asyncio.get_running_loop().time()
+        if self._expiry is None and not self._closed:
+            self._expiry = asyncio.get_running_loop().create_task(self._expiring())
+        self._changed.set()
+
+    async def _expiring(self) -> None:
+        """Settle what the nearest clock has run out on, and nothing it has not.
+
+        Every change to what is outstanding nudges this task (:meth:`_clocks_changed`); it sleeps until
+        the nearest moment, settles whatever is due, and looks again. ``None`` from :meth:`_nearest` is
+        "neither clock is running", which is a connection sleeping until something changes.
+        """
+        loop = asyncio.get_running_loop()
+        try:
+            while True:
+                self._changed.clear()
+                when = self._nearest()
+                if when is None:
+                    _ = await self._changed.wait()
+                    continue
+                delay = when - loop.time()
+                if delay > 0:
+                    try:
+                        _ = await asyncio.wait_for(self._changed.wait(), delay)
+                    except TimeoutError:
+                        pass
+                    else:
+                        continue
+                self._expire()
+        finally:
+            self._expiry = None
+
+    def _nearest(self) -> float | None:
+        """When the next of the two clocks runs out, or ``None`` while neither of them is running."""
+        moments = [
+            waiting.asked_at + waiting.question.timeout
+            for waiting in self._waiting.values()
+            if waiting.asked_at is not None and waiting.question.timeout is not None
+        ]
+        if self._backlog_since is not None and self._timeout is not None:
+            moments.append(self._backlog_since + self._timeout)
+        return min(moments) if moments else None
+
+    def _expire(self) -> None:
+        """Give up on what is due now: one question whose own clock ran out, or a whole backlog.
+
+        The two are not one answer. A question that was put to a person and went unanswered is the
+        silence its level said it was (:func:`~plyngent.wire.ask.unanswered` with
+        :data:`~plyngent.wire.ask.By.TIMEOUT`), while a backlog nobody got to was never put to anybody,
+        so it is ``nobody`` — which is never a yes, whatever the level.
+        """
+        now = asyncio.get_running_loop().time()
+        for id_, waiting in tuple(self._waiting.items()):
+            clock = waiting.question.timeout
+            if waiting.asked_at is None or clock is None or now < waiting.asked_at + clock:
+                continue
+            del self._waiting[id_]
+            self._settle(waiting, unanswered(waiting.question))
+        if self._backlog_since is not None and self._timeout is not None and now >= self._backlog_since + self._timeout:
+            for id_, waiting in tuple(self._waiting.items()):
+                if waiting.asked_at is None:
+                    del self._waiting[id_]
+                    self._settle(waiting, unanswered(waiting.question, by=By.NOBODY))
+        self._clocks_changed()
+
+    @staticmethod
+    def _settle(waiting: _Waiting, answer: AnyAnswer) -> None:
+        """Hand one answer to a wait that is still there; a wait already settled is answered once."""
+        if not waiting.future.done():
+            waiting.future.set_result(answer)
+
+    def _stop_the_clock(self) -> None:
+        """Take the deadline task down: this connection is over, so nothing is left to give up on."""
+        if self._expiry is not None:
+            _ = self._expiry.cancel()
+            self._expiry = None
 
     # -- the kernel's face ---------------------------------------------------------
 
@@ -579,6 +711,13 @@ class Link:
         question, so the client counts down to the same moment the kernel does and can say what
         silence will mean — and neither is something the caller chooses.
 
+        That clock starts when the client says the question reached a person (:meth:`ready`), because
+        only that end can see one. Until then the question is *backlogged*, and this connection's own
+        clock covers a backlog as a whole (:meth:`_expiring`); a backlog that runs out is
+        :data:`~plyngent.wire.ask.By.NOBODY`, since nobody was asked. This is why the wait is a plain
+        ``await``: there is one task per connection that reads both clocks, and a second one here
+        would be a second opinion about the same moment.
+
         The answer is of the kind the question admits (:func:`~plyngent.wire.ask.answer_kind`); a
         wrong kind is refused at :meth:`answer` and leaves this wait running. Nobody answering is two
         answers, and :func:`~plyngent.wire.ask.unanswered` names both: a deadline falls back to the
@@ -594,13 +733,13 @@ class Link:
             ask = replace(ask, id=id_, timeout=patience, timeout_default=falls_back)
         waiter: asyncio.Future[AnyAnswer] = asyncio.get_running_loop().create_future()
         self._waiting[id_] = _Waiting(question=ask, future=waiter)
+        self._clocks_changed()
         _ = self._channel.send(Wire.QUESTION, ask)
         try:
-            return await asyncio.wait_for(waiter, patience)
-        except TimeoutError:
-            return unanswered(ask)
+            return await waiter
         finally:
             _ = self._waiting.pop(id_, None)
+            self._clocks_changed()
 
     def _patience(self, ask: AnyAsk) -> float | None:
         """How long this question waits: its level's grade, and never more than the caller asked.
@@ -711,9 +850,9 @@ class Link:
     def ready(self, id_: int) -> bool:
         """Say that one question has reached the person it was put to; ``False`` when the connection is gone.
 
-        The client is the only end that can see a person, so it is the only end that can start a
-        question's clock: a question is backlogged until this arrives, and the kernel counts the backlog
-        as a whole. Saying it twice starts nothing, and an id nobody is waiting on is dropped.
+        The clock a question's deadline is counted from starts here (:meth:`_take_ready`), so a client
+        says it once per question, in the order it puts them to somebody. Saying it twice starts
+        nothing, and an id nobody is waiting on is dropped where it arrives.
         """
         return self._channel.send(Wire.READY, ReadyAsk(id=id_))
 
@@ -818,6 +957,7 @@ class Link:
         if self._pump is not None:
             _ = self._pump.cancel()
             self._pump = None
+        self._stop_the_clock()
         # A question that is still waiting is dropped, so the two lanes that
         # carry one are emptied before they are ended; the command lane is only ended, because what a
         # client already said is still the kernel's to read.
