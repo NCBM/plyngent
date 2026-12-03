@@ -23,14 +23,29 @@ from __future__ import annotations
 import base64
 from typing import TYPE_CHECKING, override
 
+import msgspec
+
 from plyngent.kernel.failure import Failure
 from plyngent.kernel.lm.caps import ToolCalls
-from plyngent.kernel.lm.codec import Codec, as_dict, as_int, as_list, as_text, decoded, schema
+from plyngent.kernel.lm.codec import Codec, as_dict, as_int, as_list, as_text, decoded, document, frames, schema
 from plyngent.kernel.lm.route import PrefixCache
 from plyngent.kernel.lm.thinking import Effort, Off
-from plyngent.kernel.model import Assistant, Call, ModelFailed, Note, Reply, Result, Thought, Usage, User
+from plyngent.kernel.model import (
+    Assistant,
+    Call,
+    Delta,
+    ModelFailed,
+    Note,
+    Part,
+    Reply,
+    Result,
+    Thought,
+    Usage,
+    User,
+)
 
 if TYPE_CHECKING:
+    from collections.abc import AsyncIterator
     from typing import Any
 
     from plyngent.kernel.lm.caps import Caps
@@ -55,14 +70,14 @@ class Responses(Codec):
     pictures: bool = True
     optional_room: bool = True
     spells: frozenset[type] = frozenset({Off, Effort})
+    sse: bool = True
 
     @override
     def encode(self, request: Request, *, model: str, caps: Caps, cache: PrefixCache) -> Body:
         body: Body = {
             "model": model,
             "input": [item for message in request.messages for item in _items(message)],
-            # Not one this dialect can read yet (``sse`` is False), so it never asks for one.
-            "stream": False,
+            "stream": caps.stream,
             "parallel_tool_calls": caps.tools is ToolCalls.PARALLEL,
         }
         if caps.max_output:
@@ -93,6 +108,40 @@ class Responses(Codec):
             usage=_usage(document),
             cut=_CUT.get(as_text(as_dict(as_dict(document).get("incomplete_details")).get("reason"))),
         )
+
+    @override
+    async def stream(self, chunks: AsyncIterator[bytes]) -> AsyncIterator[Delta | Reply]:
+        """One streamed answer: each word as it arrives, then the reply the words add up to.
+
+        This dialect names every frame instead of putting one shape inside ``delta``: what the model says
+        arrives as ``response.output_text.delta``, what it thinks as ``response.reasoning_text.delta``,
+        and the answer as a whole — with its calls, its reasoning items and what it cost — comes last in
+        ``response.completed``. So nothing is assembled here: the calls are complete items when they
+        arrive, and the final document is read by :meth:`decode` like any other body.
+
+        A frame this dialect's reader does not know is not an error: the vocabulary is larger than the two
+        parts of an answer (a created, an in-progress, a content-part event, each carrying nothing a
+        person reads), and a stream that refused one would break the moment the endpoint added another.
+        """
+        said: list[str] = []
+        thought: list[str] = []
+        async for name, data in frames(chunks):
+            if name.endswith("output_text.delta"):
+                text = as_text(as_dict(document(data, where=f"{self.name} stream")).get("delta"))
+                if text:
+                    said.append(text)
+                    yield Delta(text=text)
+            elif name.endswith("reasoning_text.delta"):
+                piece = as_text(as_dict(document(data, where=f"{self.name} stream")).get("delta"))
+                if piece:
+                    thought.append(piece)
+                    yield Delta(text=piece, part=Part.THOUGHT)
+            elif name.endswith("response.completed"):
+                whole = as_dict(document(data, where=f"{self.name} stream")).get("response")
+                yield self.decode(msgspec.json.encode(whole))
+                return
+        msg = f"{self.name} ended its stream without saying the answer was complete"
+        raise ModelFailed(Failure.PROTOCOL, msg)
 
     @override
     def explain(self, payload: bytes) -> str:

@@ -75,8 +75,9 @@ class Codec(ABC):
     """
 
     sse: bool = False
-    """Whether this dialect can read an answer that arrives in pieces (server-sent events). A route whose
-    dialect says ``False`` cannot claim ``Caps.stream``, and asking one to is answered as an ordinary
+    """Whether this dialect can read an answer that arrives in pieces (server-sent events). Every dialect
+    in this build sets it, and a new one that cannot yet is asked without a stream rather than refused:
+    a route claiming ``Caps.stream`` over a dialect that says ``False`` is answered as an ordinary
     request, and the body is not read as if it were a stream — the same two-gate rule a picture has.
     """
 

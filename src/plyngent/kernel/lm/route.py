@@ -356,7 +356,7 @@ class Posted(Model):
         and a setting that changed mid-turn takes effect at the next request — which is the boundary this
         method is called at.
         """
-        route, codec, body = self._prepared(request)
+        route, codec, body = self._prepared(request, streaming=False)
         return await self._tried(route, codec, body)
 
     @override
@@ -371,8 +371,15 @@ class Posted(Model):
         """
         return self._streamed(request)
 
-    def _prepared(self, request: Request) -> tuple[Route, Codec, bytes]:
-        """The route that answers, the words it speaks, and the body to send — or why there is none."""
+    def _prepared(self, request: Request, *, streaming: bool = True) -> tuple[Route, Codec, bytes]:
+        """The route that answers, the words it speaks, and the body to send — or why there is none.
+
+        ``streaming`` is which of the two ways this request is being made. :meth:`stream` reads the answer
+        as it arrives and asks the body for one; :meth:`respond` waits for the whole of it and must not
+        ask, because an endpoint that is told to stream answers in frames and a reader expecting one
+        document would be reading bytes that are not one. The two gates are the same either way: a stream
+        is asked for only where the route claims one *and* the dialect here can read it.
+        """
         route = self._routes.resolve(request.route)
         if route is None:
             msg = f"no route answers {request.route or 'this session'}, and this kernel has none by default"
@@ -385,7 +392,7 @@ class Posted(Model):
         if ask is None:
             msg = f"no model is chosen for route {route.name}, so there is no id to carry"
             raise ModelFailed(Failure.MISSING, msg)
-        caps = replace(ask.caps, stream=ask.caps.stream and codec.sse)
+        caps = replace(ask.caps, stream=streaming and ask.caps.stream and codec.sse)
         return (
             route,
             codec,

@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 from plyngent.kernel.failure import Failure
-from plyngent.kernel.lm import Chat
+from plyngent.kernel.lm import DIALECTS, Chat, Messages, Responses
 from plyngent.kernel.lm.codec import frames
 from plyngent.kernel.model import Call, Delta, ModelFailed, Part, Reply, Thought
 
@@ -116,3 +116,121 @@ async def test_a_stream_that_is_not_json_is_a_protocol_failure_naming_the_stream
 
     assert failed.value.failure is Failure.PROTOCOL
     assert "chat-completions stream" in failed.value.says
+
+
+RESPONSES_SSE = (
+    b"event: response.created\n"
+    b'data: {"type":"response.created","response":{"id":"r1"}}\n\n'
+    b"event: response.reasoning_text.delta\n"
+    b'data: {"type":"response.reasoning_text.delta","delta":"hm"}\n\n'
+    b"event: response.output_text.delta\n"
+    b'data: {"type":"response.output_text.delta","delta":"Hel"}\n\n'
+    b"event: response.output_text.delta\n"
+    b'data: {"type":"response.output_text.delta","delta":"lo"}\n\n'
+    b"event: response.completed\n"
+    b'data: {"type":"response.completed","response":{"output":['
+    b'{"type":"reasoning","content":[{"type":"reasoning_text","text":"hm"}]},'
+    b'{"type":"message","content":[{"type":"output_text","text":"Hello"}]},'
+    b'{"type":"function_call","call_id":"c1","name":"read_file","arguments":"{}"}'
+    b'],"usage":{"input_tokens":10,"output_tokens":3,"input_tokens_details":{"cached_tokens":4}}}}\n\n'
+)
+"""One streamed ``responses`` answer: the parts of it as named events, and the whole of it last."""
+
+
+async def test_a_responses_stream_is_the_same_fragments_and_reply_as_any_other() -> None:
+    """The dialect names its frames differently and means the same two things by them."""
+    pieces = [piece async for piece in Responses().stream(_chunks(RESPONSES_SSE))]
+    answer = pieces[-1]
+
+    assert [(piece.part, piece.text) for piece in pieces if isinstance(piece, Delta)] == [
+        (Part.THOUGHT, "hm"),
+        (Part.TEXT, "Hel"),
+        (Part.TEXT, "lo"),
+    ]
+    assert isinstance(answer, Reply)
+    assert answer.text == "Hello", "the answer is read from the document that completed it"
+    assert answer.calls == (Call(id="c1", tool="read_file", arguments="{}"),), "a call is a whole item here"
+    assert answer.thoughts == (Thought(text="hm"),)
+    assert (answer.usage.prompt, answer.usage.completion, answer.usage.cached) == (10, 3, 4)
+
+
+async def test_a_responses_stream_that_never_completes_is_a_protocol_failure() -> None:
+    body = b'event: response.output_text.delta\ndata: {"type":"response.output_text.delta","delta":"x"}\n\n'
+
+    with pytest.raises(ModelFailed) as failed:
+        _ = [piece async for piece in Responses().stream(_chunks(body))]
+
+    assert failed.value.failure is Failure.PROTOCOL
+    assert "responses ended its stream" in failed.value.says
+
+
+MESSAGES_SSE = (
+    b"event: message_start\n"
+    b'data: {"type":"message_start","message":{"usage":{"input_tokens":10,"output_tokens":0}}}\n\n'
+    b"event: content_block_start\n"
+    b'data: {"type":"content_block_start","index":0,'
+    b'"content_block":{"type":"thinking","thinking":""}}\n\n'
+    b"event: content_block_delta\n"
+    b'data: {"type":"content_block_delta","index":0,'
+    b'"delta":{"type":"thinking_delta","thinking":"hm"}}\n\n'
+    b"event: content_block_start\n"
+    b'data: {"type":"content_block_start","index":1,"content_block":{"type":"text","text":""}}\n\n'
+    b"event: content_block_delta\n"
+    b'data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"Hel"}}\n\n'
+    b"event: content_block_delta\n"
+    b'data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"lo"}}\n\n'
+    b"event: content_block_start\n"
+    b'data: {"type":"content_block_start","index":2,"content_block":{"type":"tool_use","id":"c1",'
+    b'"name":"read_file","input":{}}}\n\n'
+    b"event: content_block_delta\n"
+    b'data: {"type":"content_block_delta","index":2,'
+    b'"delta":{"type":"input_json_delta","partial_json":"{\\"pa\\""}}\n\n'
+    b"event: content_block_delta\n"
+    b'data: {"type":"content_block_delta","index":2,'
+    b'"delta":{"type":"input_json_delta","partial_json":": \\"a\\"}"}}\n\n'
+    b"event: message_delta\n"
+    b'data: {"type":"message_delta","delta":{"stop_reason":"tool_use"},'
+    b'"usage":{"output_tokens":3}}\n\n'
+    b"event: message_stop\n"
+    b'data: {"type":"message_stop"}\n\n'
+)
+"""One streamed ``messages`` answer: a block announced before its fragments, and its halves apart."""
+
+
+async def test_a_messages_stream_assembles_a_call_out_of_its_block() -> None:
+    """A call is complete only when its block is, which is why it is read at the end."""
+    pieces = [piece async for piece in Messages().stream(_chunks(MESSAGES_SSE))]
+    answer = pieces[-1]
+
+    assert [(piece.part, piece.text) for piece in pieces if isinstance(piece, Delta)] == [
+        (Part.THOUGHT, "hm"),
+        (Part.TEXT, "Hel"),
+        (Part.TEXT, "lo"),
+    ]
+    assert isinstance(answer, Reply)
+    assert answer.text == "Hello"
+    assert answer.calls == (Call(id="c1", tool="read_file", arguments='{"pa": "a"}'),), (
+        "the arguments are the fragments joined, not the empty object the block began with"
+    )
+    assert answer.thoughts == (Thought(text="hm"),)
+    assert (answer.usage.prompt, answer.usage.completion) == (10, 3), (
+        "the prompt half comes with the start and the completion half with the delta"
+    )
+    assert answer.cut is None, "asking for a tool is finishing, not being cut off"
+
+
+async def test_a_messages_stream_that_never_stops_is_a_protocol_failure() -> None:
+    body = b'event: message_start\ndata: {"type":"message_start","message":{}}\n\n'
+
+    with pytest.raises(ModelFailed) as failed:
+        _ = [piece async for piece in Messages().stream(_chunks(body))]
+
+    assert failed.value.failure is Failure.PROTOCOL
+    assert "messages ended its stream" in failed.value.says
+
+
+async def test_every_dialect_here_can_read_a_stream() -> None:
+    """``Caps.stream`` defaults on, so a dialect that could not read one would make that default a lie."""
+    assert [codec.name for codec in DIALECTS if not codec.sse] == [], (
+        "a dialect filed here that cannot read a stream has to say so, and none now does"
+    )

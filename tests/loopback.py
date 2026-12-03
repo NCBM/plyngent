@@ -32,6 +32,10 @@ class Answer:
     body: bytes = b""
     sleepy: float = 0.0
     gate: threading.Event | None = None
+    streamable: bool = True
+    """Whether this body may also be sent as frames when the request asked for a stream. A listing is not
+    an answer to a turn, so it is never framed however the request reads; an answer always is.
+    """
 
 
 @dataclass
@@ -78,6 +82,18 @@ def handler(site: Site) -> type[BaseHTTPRequestHandler]:
                 time.sleep(answer.sleepy)
             if answer.gate is not None:
                 answer.gate.wait()
+            asked = site.bodies[-1] if site.bodies else {}
+            if asked.get("stream") and answer.streamable:
+                # A streamed request is answered in frames, the way a real endpoint answers one: the
+                # whole body is what the last frame carries, and the rest is the same answer said in
+                # pieces. Steering a test back to a whole body would test a request nobody sends.
+                said = _framed(answer.body)
+                self.send_response(answer.status)
+                self.send_header("Content-Type", "text/event-stream")
+                self.send_header("Content-Length", str(len(said)))
+                self.end_headers()
+                self.wfile.write(said)
+                return
             self.send_response(answer.status)
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(answer.body)))
@@ -91,6 +107,38 @@ def handler(site: Site) -> type[BaseHTTPRequestHandler]:
     return Handler
 
 
+def _framed(body: bytes) -> bytes:
+    """One chat-completions body, said as the frames a streamed answer arrives in.
+
+    The answer's own words are what the last frame carries, and the frame before it carries the same
+    words as one fragment: a reader that ignores the fragments still gets the whole answer, which is the
+    rule :meth:`~plyngent.kernel.lm.codec.Codec.stream` states. A body that is not a chat-completions
+    answer is sent whole, because there is nothing here to cut it into.
+    """
+    try:
+        document = json.loads(body.decode("utf-8"))
+    except ValueError:
+        return body
+    if not isinstance(document, dict) or "choices" not in document:
+        return body
+    text = ""
+    for choice in document.get("choices") or []:
+        message = (choice or {}).get("message") or {}
+        text = message.get("content") or ""
+    return b"".join(
+        [
+            _frame({"choices": [{"delta": {"content": text}, "index": 0}]}),
+            _frame({"choices": [{"delta": {}, "finish_reason": "stop", "index": 0}]}),
+            b"data: [DONE]\n\n",
+        ]
+    )
+
+
+def _frame(document: dict[str, object]) -> bytes:
+    """One frame of a server-sent-events body."""
+    return b"data: " + json.dumps(document).encode() + b"\n\n"
+
+
 def answered(body: dict[str, object], *, say: str = "hello") -> Answer:
     """A chat-completions answer that said *say*."""
     said = {"choices": [{"message": {"content": say, "finish_reason": "stop"}}], "usage": {"prompt_tokens": 3}}
@@ -100,4 +148,4 @@ def answered(body: dict[str, object], *, say: str = "hello") -> Answer:
 def listed(*ids: str) -> Answer:
     """What an endpoint answers a listing with: the ids it has, and nothing about any of them."""
     said = {"data": [{"id": name, "object": "model"} for name in ids]}
-    return Answer(body=json.dumps(said).encode(), status=200)
+    return Answer(body=json.dumps(said).encode(), status=200, streamable=False)

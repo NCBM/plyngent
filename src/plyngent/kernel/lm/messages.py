@@ -28,15 +28,40 @@ import base64
 from typing import TYPE_CHECKING, override
 
 import msgspec
+from msgspec.structs import replace
 
 from plyngent.kernel.failure import Failure
-from plyngent.kernel.lm.codec import Codec, as_dict, as_int, as_list, as_text, decoded, schema, spelled
+from plyngent.kernel.lm.codec import (
+    Codec,
+    as_dict,
+    as_int,
+    as_list,
+    as_text,
+    decoded,
+    document,
+    frames,
+    schema,
+    spelled,
+)
 from plyngent.kernel.lm.route import PrefixCache
 from plyngent.kernel.lm.thinking import Adaptive, Budget, Off
-from plyngent.kernel.model import Assistant, Call, ModelFailed, Note, Reply, Result, Thought, Usage, User
+from plyngent.kernel.model import (
+    Assistant,
+    Call,
+    Delta,
+    ModelFailed,
+    Note,
+    Part,
+    Reply,
+    Result,
+    Thought,
+    Usage,
+    User,
+)
 from plyngent.kernel.toolresult import Status
 
 if TYPE_CHECKING:
+    from collections.abc import AsyncIterator
     from typing import Any
 
     from plyngent.kernel.lm.caps import Caps
@@ -62,6 +87,7 @@ class Messages(Codec):
     endpoint: str = "/messages"
     pictures: bool = True
     spells: frozenset[type] = frozenset({Off, Budget, Adaptive})
+    sse: bool = True
 
     @override
     def encode(self, request: Request, *, model: str, caps: Caps, cache: PrefixCache) -> Body:
@@ -69,8 +95,7 @@ class Messages(Codec):
             "model": model,
             "messages": _messages(request.messages),
             "max_tokens": caps.max_output,
-            # Not one this dialect can read yet (``sse`` is False), so it never asks for one.
-            "stream": False,
+            "stream": caps.stream,
         }
         if request.system:
             body["system"] = _system(request.system, cache)
@@ -95,6 +120,36 @@ class Messages(Codec):
             usage=_usage(document),
             cut=_CUT.get(as_text(as_dict(document).get("stop_reason"))),
         )
+
+    @override
+    async def stream(self, chunks: AsyncIterator[bytes]) -> AsyncIterator[Delta | Reply]:
+        """One streamed answer: each word as it arrives, then the reply the words add up to.
+
+        This dialect names its frames after the part of the response they are about
+        (``message_start``, ``content_block_start``, ``content_block_delta``, ``message_delta``,
+        ``message_stop``), and a block is announced before its fragments come. So the answer is assembled
+        here: a ``text`` block's ``text_delta`` is what the model says, a ``thinking`` block's
+        ``thinking_delta`` is what it thinks, and a ``tool_use`` block's ``input_json_delta`` is its
+        arguments — which is why the calls are read at the end, out of the blocks, and a call is complete
+        only when its block is.
+
+        ``message_start`` carries the usage's prompt half and ``message_delta`` the completion half and
+        the stop reason, so the two are read where they arrive. A frame that says nothing a person reads
+        is skipped, and one that is an ``error`` is a stream this build cannot finish.
+        """
+        gathered = _Gathered()
+        async for name, data in frames(chunks):
+            frame = as_dict(document(data, where=f"{self.name} stream"))
+            if name == "error":
+                raise ModelFailed(Failure.PROTOCOL, self.explain(data.encode("utf-8")))
+            for piece in gathered.take(name, frame):
+                yield piece
+            if name == "message_stop":
+                break
+        else:
+            msg = f"{self.name} ended its stream without saying the message was complete"
+            raise ModelFailed(Failure.PROTOCOL, msg)
+        yield gathered.reply()
 
     @override
     def explain(self, payload: bytes) -> str:
@@ -271,6 +326,97 @@ def _spelled(one: Any) -> str:
 def _encoded(one: Any) -> str:
     """Any JSON value as the text it is, which is what a call's arguments are once they arrive."""
     return msgspec.json.encode(one).decode("utf-8")
+
+
+class _Gathered:
+    """One streamed answer of this dialect, as the parts of it that have arrived so far.
+
+    A frame is one event of the response's own vocabulary, and this is where each becomes the thing a
+    turn reads: the words, the thinking, and the blocks a call is assembled from. The class exists so
+    that :meth:`Messages.stream` is a loop over frames and nothing else — a frame's meaning is here, and
+    the reading of the loop stays one screen long.
+    """
+
+    def __init__(self) -> None:
+        self.said: list[str] = []
+        self.thought: list[str] = []
+        self.blocks: dict[int, dict[str, Any]] = {}
+        self.spelled: dict[int, list[str]] = {}
+        self.usage: Usage = Usage()
+        self.cut: Failure | None = None
+
+    def take(self, name: str, frame: dict[str, Any]) -> tuple[Delta, ...]:
+        """One frame, read into what it adds — and the fragment it is, when it is one.
+
+        A ``content_block_delta`` is the only frame that is a fragment of an answer, and which fragment
+        it is, is the delta's own ``type``: text, thinking, or a piece of a call's arguments, which is
+        not a fragment a person reads and so is kept rather than yielded.
+        """
+        if name == "message_start":
+            self.usage = _usage(as_dict(frame.get("message")))
+        elif name == "content_block_start":
+            self._began(frame)
+        elif name == "content_block_delta":
+            return self._delta(frame)
+        elif name == "message_delta":
+            self.usage = replace(self.usage, completion=as_int(as_dict(frame.get("usage")).get("output_tokens")))
+            self.cut = _CUT.get(as_text(as_dict(frame.get("delta")).get("stop_reason")))
+        return ()
+
+    def reply(self) -> Reply:
+        """The answer the frames added up to, read the way a whole body is."""
+        return Reply(
+            text="".join(self.said),
+            calls=_streamed_calls(self.blocks, self.spelled),
+            thoughts=tuple(Thought(text=piece) for piece in self.thought),
+            usage=self.usage,
+            cut=self.cut,
+        )
+
+    def _began(self, frame: dict[str, Any]) -> None:
+        """One block announced: its id and name, and the arguments it starts with when it is a call."""
+        index = as_int(frame.get("index"))
+        block = as_dict(frame.get("content_block"))
+        self.blocks[index] = block
+        if as_text(block.get("type")) == "tool_use":
+            self.spelled[index] = [block["input"]] if isinstance(block.get("input"), str) else []
+
+    def _delta(self, frame: dict[str, Any]) -> tuple[Delta, ...]:
+        """One fragment of a block: what the model says, what it thinks, or the arguments of a call."""
+        delta = as_dict(frame.get("delta"))
+        kind = as_text(delta.get("type"))
+        if kind == "text_delta":
+            text = as_text(delta.get("text"))
+            if text:
+                self.said.append(text)
+                return (Delta(text=text),)
+        elif kind == "thinking_delta":
+            piece = as_text(delta.get("thinking"))
+            if piece:
+                self.thought.append(piece)
+                return (Delta(text=piece, part=Part.THOUGHT),)
+        elif kind == "input_json_delta":
+            self.spelled.setdefault(as_int(frame.get("index")), []).append(as_text(delta.get("partial_json")))
+        return ()
+
+
+def _streamed_calls(blocks: dict[int, dict[str, Any]], spelled: dict[int, list[str]]) -> tuple[Call, ...]:
+    """The calls a streamed answer asked for, in block order, with the arguments its fragments spelled.
+
+    A ``tool_use`` block arrives with its id and name on ``content_block_start`` and its arguments in
+    pieces after it, so the block has the two facts a call is addressed by and the fragments have the one
+    it is built from. A block that spelled nothing keeps the ``input`` it began with, which is what an
+    endpoint that sends a call whole puts there.
+    """
+    return tuple(
+        Call(
+            id=as_text(block.get("id")),
+            tool=as_text(block.get("name")),
+            arguments="".join(spelled.get(index, [])) or _spelled(block.get("input")),
+        )
+        for index in sorted(blocks)
+        if as_text((block := blocks[index]).get("type")) == "tool_use"
+    )
 
 
 def _usage(document: Any) -> Usage:

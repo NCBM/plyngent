@@ -28,9 +28,10 @@ Two things this dialect cannot do, said here so that nobody discovers them later
   and handed back (``reasoning_content``), because a vendor that produces it refuses the next round
   without it.
 
-**The one thing it does that the others do not yet**: it reads a streamed answer (``sse``). Each frame
-carries a fragment of what the model is saying, and the calls it asks for arrive as fragments keyed by an
-index — which is why the calls are assembled at the end, out of the fragments, with no document to read.
+**How a streamed answer reads**: each frame carries a fragment of what the model is saying, and the
+calls it asks for arrive as fragments keyed by an index — which is why the calls are assembled at the
+end, out of the fragments, with no document to read. Every dialect here reads a stream, and each reads
+its own vocabulary: this one's is ``choices[0].delta``.
 """
 
 from __future__ import annotations
