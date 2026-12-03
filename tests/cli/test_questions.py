@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import io
+from typing import override
 
 from plyngent.cli.app import App
 from plyngent.cli.grammar import build
@@ -103,3 +104,38 @@ async def test_a_question_at_the_cursor_is_said_to_have_reached_the_person_befor
     answered = await asyncio.wait_for(asking, 1.0)
 
     assert isinstance(answered, Written) and answered.text == "go on"
+
+
+class _TakingDown(_Editor):
+    """A cursor that records being let go, and settles its question the way a prompt's own exit does."""
+
+    let_go_calls: int
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.let_go_calls = 0
+
+    @override
+    def let_go(self) -> None:
+        self.let_go_calls += 1
+        self.answers.put_nowait(EndOfInput())
+
+
+async def test_a_deadline_takes_the_question_down_instead_of_leaving_it_standing() -> None:
+    """The row a prompt drew is finished by the library that drew it, so nothing is left under the answer.
+
+    A wait cancelled from outside leaves that row standing, and whatever is written next lands inside it —
+    which is why the deadline asks the editor to take its own question down before the wait ends.
+    """
+    channel = InProcChannel()
+    link = Link(channel, manifest=KernelManifest())
+    editor = _TakingDown()
+    app = _app(link, editor)
+
+    asking = asyncio.create_task(app._answered(FreeText(id=3, prompt="what next?", timeout=0.05)))
+    await _until_asked(editor)
+
+    answered = await asyncio.wait_for(asking, 1.0)
+
+    assert answered.by is By.TIMEOUT, "the deadline passed, so the silence is the clock's"
+    assert editor.let_go_calls == 1, "and the prompt was taken down through its own exit, not cancelled away"

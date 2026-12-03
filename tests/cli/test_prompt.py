@@ -103,6 +103,27 @@ async def test_taking_back_a_prompt_that_is_not_there_is_not_an_error() -> None:
         editor.let_go()
 
 
+async def test_a_menu_answered_elsewhere_comes_down_the_way_a_prompt_does() -> None:
+    """A choice is a second application, and ``let_go`` has to take down the one that is up.
+
+    The prompt's own exit does nothing to a menu, so a deadline or a press from elsewhere would leave
+    the choice standing and the question never settled at all — the wait would never come back.
+    """
+    screen = io.StringIO()
+    with create_pipe_input() as keys:
+        editor = _editor(keys, screen)
+        asking = asyncio.create_task(editor.ask(Selection(id=7, prompt="which one?", options=("a", "b"))))
+        await _until(lambda: "which one?" in screen.getvalue())
+
+        editor.let_go()
+
+        answer = await asyncio.wait_for(asking, timeout=PATIENCE)
+
+    assert answer == Picked(id=7, by=By.NOBODY, value=None, values=()), (
+        "a choice taken back is nobody's pick, and it is still an answer to this question"
+    )
+
+
 async def test_a_question_shuts_the_line_until_it_is_answered() -> None:
     """The next read waits on the question — a wait, because a read that asked again would never yield."""
     with create_pipe_input() as keys:

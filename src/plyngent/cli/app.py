@@ -544,9 +544,9 @@ class App:
 
         A question may carry its own deadline, and it is always the number the kernel is counting down
         to as well — the connection resolved the two before the question was sent. When it passes, the
-        cursor is let go and the answer is :func:`~plyngent.wire.ask.unanswered`: the kernel is told
-        nobody answered, with no wait on a prompt that nobody is typing into, and the prompt comes down,
-        leaving nothing standing there until the person happens to press Enter.
+        question is taken down through the editor's own exit and the answer is
+        :func:`~plyngent.wire.ask.unanswered`: the kernel is told nobody answered, and nothing is left
+        standing on the screen for the next line to be written into.
         """
         answered = self.policy.answers(question)
         if answered is not None:
@@ -555,10 +555,29 @@ class App:
         _ = self.client.ready(question.id)
         if question.timeout is None:
             return await self._waiting(question)
+        return await self._until_due(question, question.timeout)
+
+    async def _until_due(self, question: AnyAsk, patience: float) -> AnyAnswer:
+        """The answer, or the one nobody gave when the deadline arrives before it.
+
+        The wait is not cancelled out from under the prompt: a cancelled read leaves the row it drew
+        standing, and the next thing written lands inside it. So the deadline is a race of its own, and
+        when it wins the editor is asked to take its question down the way prompt_toolkit takes one down —
+        its own exit, so the library that drew the row is the one that finishes it.
+        """
+        waiting = asyncio.create_task(self._waiting(question))
+        due = asyncio.create_task(asyncio.sleep(patience))
         try:
-            return await asyncio.wait_for(self._waiting(question), question.timeout)
-        except TimeoutError:
+            done, _ = await asyncio.wait({waiting, due}, return_when=asyncio.FIRST_COMPLETED)
+            if waiting in done:
+                return waiting.result()
+            self.editor.let_go()
+            _ = await waiting
             return unanswered(question)
+        finally:
+            for task in (waiting, due):
+                _ = task.cancel()
+            _ = await asyncio.gather(waiting, due, return_exceptions=True)
 
     async def _waiting(self, question: AnyAsk) -> AnyAnswer:
         """One question, put in every place this client has, and the first answer to it is the answer.

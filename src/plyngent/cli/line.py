@@ -68,6 +68,7 @@ if TYPE_CHECKING:
     from collections.abc import Generator, Iterable
     from typing import TextIO
 
+    from prompt_toolkit.application import Application
     from prompt_toolkit.input import Input
     from prompt_toolkit.key_binding import KeyPressEvent
     from prompt_toolkit.output import Output
@@ -358,6 +359,7 @@ class PromptEditor:
     _gone: asyncio.Event | None
     _taken: bool
     _asking: bool
+    _menu_open: Application[str | tuple[str, ...] | None] | None
     _buffer: str
     _restore: str
 
@@ -381,6 +383,7 @@ class PromptEditor:
         self._gone = None
         self._taken = False
         self._asking = False
+        self._menu_open = None
         self._buffer = ""
         self._restore = ""
         self._prompt = PromptSession[str](
@@ -462,10 +465,19 @@ class PromptEditor:
         is the answer a question gets when nobody was there to read it, and a caller that asked somewhere
         else throws that answer away.
 
+        A menu is a second application, and the one that is up is the one to take down: a choice being put
+        is not a prompt, so the prompt's own exit would leave it standing and never come back at all.
+
         Only a question is ever taken back. A line being typed is not one — a person typing is a person
         who is here — and the check is the flag below.
         """
-        if self._asking and self._prompt.app.is_running:
+        if not self._asking:
+            return
+        menu = self._menu_open
+        if menu is not None and menu.is_running:
+            menu.exit(exception=EOFError())
+            return
+        if self._prompt.app.is_running:
             self._prompt.app.exit(exception=EOFError())
 
     # -- taking the cursor ---------------------------------------------------------
@@ -527,16 +539,23 @@ class PromptEditor:
         it. A menu left without a pick is a cancelled question, which is what closing any other prompt is.
         """
         self._asking = True
+        menu = Menu(
+            question=question_line(question, focus=self._focus),
+            options=question.options,
+            multiple=question.multiple,
+            default=question.default,
+            keys=self._prompt.input,
+            output=self._prompt.app.output,
+        )
+        self._menu_open = menu.application
         try:
-            picked = await Menu(
-                question=question_line(question, focus=self._focus),
-                options=question.options,
-                multiple=question.multiple,
-                default=question.default,
-                keys=self._prompt.input,
-                output=self._prompt.app.output,
-            ).run()
+            picked = await menu.run()
+        except EOFError:
+            # Taken down from outside, the way a prompt is: the library's own exit lands here as the end
+            # of input, and a caller that put the question somewhere else throws this answer away.
+            return EndOfInput()
         finally:
+            self._menu_open = None
             self._asking = False
         if picked is None:
             return Cancelled()

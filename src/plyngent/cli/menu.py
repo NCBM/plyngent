@@ -79,6 +79,15 @@ class Menu:
             full_screen=False,
         )
 
+    @property
+    def application(self) -> Application[str | tuple[str, ...] | None]:
+        """The application this menu draws with, so a caller can take it down from outside.
+
+        An editor that asked somewhere else settles the menu the way prompt_toolkit settles any prompt:
+        through its own exit, so the rows it drew are finished by the library that drew them.
+        """
+        return self._application
+
     async def run(self) -> str | tuple[str, ...] | None:
         """Put the menu up and come back with what was picked, or ``None`` when nothing was.
 
