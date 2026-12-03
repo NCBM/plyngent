@@ -404,18 +404,31 @@ class Fold:
             return self._gathered(event, "assistant", focus, width)
         if isinstance(event, AssistantThought):
             return self._thinking(event, focus, width)
-        if isinstance(event, AssistantText) and self._said_in_pieces(event):
-            # The message the fragments added up to, said again: what it was still holding is finished
-            # and the message itself is dropped.
-            self._spoke = None
-            return self._closed(focus, width)
-        if isinstance(event, AssistantText) and self._markdown:
-            # A route that does not stream says its answer in one event, and that answer is markdown like
-            # any other. Laid out here, it is the same screen a streamed one makes — and saying it any
-            # other way would make the rendering depend on a transport fact nobody chose.
-            return Painted(self._whole(event, focus, width))
+        if isinstance(event, AssistantText):
+            return self._answered(event, focus, width)
         closed = self._closed(focus, width)
         return Painted(closed.lines + render(event, focus=focus))
+
+    def _answered(self, event: AssistantText, focus: str, width: int) -> Painted:
+        """The whole message, which is what a person reads when the pieces were not read instead.
+
+        The kernel says an answer twice: once in the fragments it arrived in, and once as the message they
+        add up to, because the history has to have the second. A person has read the first, so the second is
+        not laid out again — what is still being written is finished, and that is the whole of it. Whether
+        an answer came in pieces is what :attr:`_spoke` remembers, and it is read and cleared here: the next
+        round of the same turn is a message of its own, and may arrive whole.
+
+        A lane with no cursor already wrote these pieces as they arrived and cannot take one back, so there
+        the whole message is dropped too. On a screen the message is laid out as the blocks it is, which is
+        what a route that does not stream has and no other lane needs.
+        """
+        if self._said_in_pieces(event):
+            self._spoke = None
+            return self._closed(focus, width)
+        if not self._markdown:
+            closed = self._closed(focus, width)
+            return Painted((*closed.lines, *render(event, focus=focus)))
+        return Painted(self._whole(event, focus, width))
 
     def close(self, *, focus: str = DEFAULT_FOCUS, width: int = DEFAULT_WIDTH) -> Painted:
         """Finish whatever is being held, so the next line begins where it should.
@@ -464,6 +477,8 @@ class Fold:
         else:
             started = ()
         self._who, self._turn, self._part = event.session, event.turn, part
+        # Only a fragment of the *answer* makes the message that follows it one already said: a thought is
+        # never said again as a whole, so it must not make the words that come after it disappear.
         if part == "assistant":
             self._spoke = (self._who, self._turn)
         self._text += event.text
@@ -520,6 +535,10 @@ class Fold:
         window = (*self._tail, *self._rows(self._text, "thought", focus, width))
         self._window = window
         return Painted(lines, window)
+
+    def standing(self) -> bool:
+        """Whether a block is on the screen as a region, still being drawn."""
+        return bool(self._window)
 
     def _whole(self, event: AssistantText, focus: str, width: int) -> tuple[Shown, ...]:
         """A message that arrived all at once, as the blocks a streamed one would have made.
@@ -669,6 +688,15 @@ class Stage:
     _mode: str
     _routes: dict[str, str]
     _models: dict[str, str]
+    _held: tuple[Shown, ...]
+    """Rows that arrived while the answer was still standing as a window, and wait for it to land.
+
+    The window is the answer *being said*, and the screen redraws it on every frame. A row written while
+    it stands would be drawn inside it and then taken back with it on the next frame — and forcing the
+    window to land first is worse, because the last of the answer is still in there and would be written
+    as final rows that the whole message then lays out again. So such a row waits here, and the frame
+    that ends the window carries them out after it.
+    """
     _turn: int
     _steps: int
     _calls: int
@@ -705,6 +733,7 @@ class Stage:
         # The denominator a route announced, or zero when it never said: a share is only said when both
         # halves of it are known, and a window nobody stated is not a small one.
         self._window = 0
+        self._held = ()
 
     def answering(self, mode: str) -> None:
         """Say which way this run answers questions now, for the next status line to read.
@@ -725,7 +754,7 @@ class Stage:
             return frame
         if isinstance(event, AssistantText | AssistantDelta | AssistantThought):
             # A fragment is the fold's in every respect, including the message it adds up to.
-            return Frame(said=self._fold.push(event, focus=self._session, width=width))
+            return Frame(said=self._said(event, width))
         if isinstance(event, Routed):
             return self._routed(event, width)
         if isinstance(event, ModelSet):
@@ -760,9 +789,23 @@ class Stage:
             # Only a fragment needs the fold's own rules: what it is holding, and the message it adds up
             # to. Everything else is one event with its rows in it, and this is what ``Fold``
             # would have done with it — with the one answer a stage has and a fold does not.
-            return self._fold.push(event, focus=self._session, width=width)
+            said = self._fold.push(event, focus=self._session, width=width)
+            if not isinstance(event, AssistantText) or self._fold.standing():
+                return said
+            # The message that ended the answer: the rows that were waiting for it go out after it, which
+            # is where they belong — the answer is whole, and what it cost is written under it.
+            held, self._held = self._held, ()
+            return Painted((*said.lines, *held), said.window)
+        if self._fold.standing():
+            # The answer is on the screen as a window, and a row written now would be drawn inside it and
+            # taken back with it on the next frame. Landing the window first is worse: the last of the
+            # answer is still in there, and it would be written as final rows that the whole message then
+            # lays out again. So the row waits, and the frame that ends the window carries it out after.
+            self._held = (*self._held, *render(event, focus=self._session, diff=self._diff))
+            return Painted()
         closed = self._fold.close(focus=self._session, width=width)
-        rows = (*closed.lines, *render(event, focus=self._session, diff=self._diff))
+        rows = (*closed.lines, *self._held, *render(event, focus=self._session, diff=self._diff))
+        self._held = ()
         if isinstance(event, ToolReturned):
             rows = (*rows, _named(event.session, self._session, Shown(self._cost(event.elapsed_ms), "usage")))
         return Painted(rows)

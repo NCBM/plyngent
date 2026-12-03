@@ -255,3 +255,56 @@ def test_a_bar_is_only_drawn_where_a_lane_can_carry_one() -> None:
     assert BAR not in _texts(plain)[0] and CORNER not in _texts(plain)[0], (
         "and a stream that is not one gets only the words"
     )
+
+
+def _window(frame: Frame) -> tuple[str, ...]:
+    """What a frame is still saying, as the text of each row it draws over itself."""
+    return tuple(shown.text for shown in frame.said.window)
+
+
+def test_a_block_a_prompt_interrupted_is_not_said_a_second_time() -> None:
+    """The prompt drew a row where the block stood, so only the words that came after it are drawn again."""
+    stage = Stage(session=SESSION, markdown=True)
+
+    first = stage.push(AssistantDelta(session=SESSION, turn=1, text="half a sent"), width=80)
+    assert _window(first) == ("half a sent",), "a block being said is drawn over itself"
+
+    stage.disown()
+    second = stage.push(AssistantDelta(session=SESSION, turn=1, text="ence, finished."), width=80)
+
+    assert _window(second) == ("ence, finished.",), "and what was read above the prompt's row is not written again"
+    assert _lines(stage.push(AssistantText(session=SESSION, turn=1, text="half a sentence, finished."))) == (
+        "ence, finished.",
+    ), "the tail becomes final, and the whole message it adds up to is not written a second time"
+
+
+def test_a_cost_row_arriving_mid_answer_waits_until_the_answer_is_whole() -> None:
+    """The kernel reports a round's charge before it says what the round answered.
+
+    Written where it arrives, it would land inside the block being drawn and be taken back with it on the
+    next frame. Landing the block first is worse: the last of the answer is still in there, and it becomes
+    final rows that the whole message then lays out again — which is one answer readable twice, with the
+    tally standing between the copies.
+    """
+    stage = Stage(session=SESSION, markdown=True)
+    _ = stage.push(AssistantDelta(session=SESSION, turn=1, text="the answer"), width=80)
+
+    mid = stage.push(Usage(session=SESSION, turn=1, prompt=10, completion=5, cached=None), width=80)
+    assert _lines(mid) == (), "a row for the round does not land inside the answer it is about"
+
+    done = stage.push(AssistantText(session=SESSION, turn=1, text="the answer"), width=80)
+    assert _lines(done) == ("the answer", "turn 1 tokens 10+5"), (
+        "the answer is said once, and the cost of the round follows it"
+    )
+
+
+def test_a_prompt_on_a_stream_that_cannot_move_its_cursor_drops_nothing() -> None:
+    """A plain lane has written none of what it holds, so the tail is still owed to the file or the pipe."""
+    stage = Stage(session=SESSION)
+    _ = stage.push(AssistantDelta(session=SESSION, turn=1, text="half a sent"))
+
+    stage.disown()
+
+    assert _lines(stage.push(AssistantDelta(session=SESSION, turn=1, text="ence\n"))) == ("half a sentence",), (
+        "the line is written when it is finished, whatever a prompt did in between"
+    )

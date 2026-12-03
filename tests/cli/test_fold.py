@@ -119,6 +119,26 @@ def test_the_message_the_fragments_add_up_to_is_not_said_twice_on_a_screen_eithe
     assert drawn.window == (), "and the answer is on the screen once, not once per event"
 
 
+def test_the_whole_message_is_the_corrected_rendering_of_the_pieces() -> None:
+    """The pieces are each laid out on a text that is still growing; the message is laid out once.
+
+    So the message replaces what the window was drawn from rather than being added to it. A block whose
+    markdown only makes sense whole — a list, a fence, a table — is therefore right on the screen a person
+    is left with, and is on it once.
+    """
+    fold = Fold(markdown=True)
+
+    _ = fold.push(_delta("- one\n- two\n- three\n"))
+    drawn = fold.push(AssistantText(session="main", turn=1, text="- one\n- two\n- three\n"))
+
+    assert drawn.lines == (
+        Shown(" • one", "assistant"),
+        Shown(" • two", "assistant"),
+        Shown(" • three", "assistant"),
+    ), "the message is the answer, laid out whole"
+    assert drawn.window == (), "and nothing of it is left standing as a window"
+
+
 def test_two_blocks_are_set_apart_the_way_the_blank_line_between_them_was() -> None:
     fold = Fold(markdown=True)
 
