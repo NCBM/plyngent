@@ -32,7 +32,7 @@ if TYPE_CHECKING:
 
 async def _told(story: Story) -> str:
     """Wait for the turn to end, then read what the model was given about the last call."""
-    await story.until("turn 1 finished")
+    await story.until("Turn 1 finished")
     return told(story.requests()[-1])
 
 
@@ -681,7 +681,7 @@ async def test_a_body_too_long_to_send_is_kept_and_the_result_carries_the_handle
         f"read big.log (lines 1-{lines} of {lines})",
         f"[d1] big.log, lines 1-{lines} of {lines} ({len(content)} chars)",
     ], "what the model gets is a handle and the line that stands in for what it cannot hold"
-    assert f"document d1 kept ({len(content)} chars)" in story.screen(), (
+    assert f"Document d1 kept ({len(content)} chars)" in story.screen(), (
         "the person watching is told that what they are not seeing still exists"
     )
 
@@ -794,7 +794,7 @@ async def test_a_handle_outlives_the_process_that_made_it(tmp_path, transport: s
     try:
         _ = (root / "big.log").write_text(content, encoding="utf-8")
         await first.type("read the log")
-        await first.until("document d1 kept")
+        await first.until("Document d1 kept")
         assert await first.stop() == 0
     finally:
         await first.close()
@@ -974,7 +974,7 @@ async def test_a_picture_is_kept_and_never_read_as_text(story_with: Scripted) ->
         f"[d1] image/png, {len(picture)} bytes ({len(picture)} chars)"
     ), "no mojibake, no guessed text: the bytes are kept and the answer says what they are"
     assert "\ufffd" not in told
-    assert any("document d1 kept" in line for line in story.screen()), story.screen()
+    assert any("Document d1 kept" in line for line in story.screen()), story.screen()
 
 
 async def test_a_picture_read_back_says_what_it_is_and_that_it_cannot_be_shown(story_with: Scripted) -> None:

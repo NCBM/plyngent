@@ -67,7 +67,7 @@ async def test_a_program_on_a_terminal_is_written_to_and_read_back(story_with: S
     # a live process is agreed to once.
     for _ in range(3):
         await story.answer("y")
-    await story.until("turn 1 finished", "it said hello back")
+    await story.until("Turn 1 finished", "it said hello back")
 
     (_, first, second, written, read, closed) = story.requests()
     opened, used = _session_id(first), _session_id(second)

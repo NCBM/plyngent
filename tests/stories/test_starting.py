@@ -27,14 +27,14 @@ async def test_starting_says_nothing_and_costs_nothing(story: Story) -> None:
 
 async def test_the_listing_is_the_kernels_own_table(story: Story) -> None:
     await story.type("/help")
-    await story.wrote("anything else you type is a message")
+    await story.wrote("Anything else you type is a message")
 
     listing = story.notices()
-    assert listing[0] == "commands you can type:"
-    assert listing[-1] == "anything else you type is a message"
+    assert listing[0] == "Commands you can type:"
+    assert listing[-1] == "Anything else you type is a message"
     for word in ("/open", "/close", "/cancel", "/list-sessions", "/submit"):
         assert any(line.strip().startswith(word) for line in listing), word
-    assert "the same commands, shorter: /new = /open, /sessions = /list-sessions" in listing
+    assert "The same commands, shorter: /new = /open, /sessions = /list-sessions" in listing
     assert any(line.strip().startswith("/model [list [--persist|--endpoint] | use <id>]") for line in listing), (
         "and the word that chooses a model is not an alias of anything"
     )
@@ -66,9 +66,9 @@ async def test_ctrl_d_leaves_with_zero(story: Story) -> None:
 
 async def test_the_kernel_leaving_ends_the_program_and_says_why(story: Story) -> None:
     story.connection.stop("going down")
-    await story.until("the kernel is leaving: going down")
+    await story.until("The kernel is leaving: going down")
 
-    assert story.screen() == ("the kernel is leaving: going down",)
+    assert story.screen() == ("The kernel is leaving: going down",)
     assert await story.stop() == 0
 
 
@@ -78,7 +78,7 @@ async def test_one_message_is_a_whole_run(story_with: Scripted) -> None:
 
     assert story.questions() == (), "a message is not a question, and nothing had to be agreed to"
     assert await story.stop() == 0
-    assert story.screen() == ("turn 1 started (chat)", "an answer", "turn 1 finished")
+    assert story.screen() == ("Turn 1 started (chat)", "an answer", "Turn 1 finished")
 
 
 async def test_a_run_whose_turn_failed_leaves_with_one(story_with: Scripted) -> None:
@@ -86,7 +86,7 @@ async def test_a_run_whose_turn_failed_leaves_with_one(story_with: Scripted) -> 
     story = await story_with(Failing(Failure.TIMEOUT, "nobody answered"))
 
     await story.type("a thought")
-    await story.until("turn 1 failed")
+    await story.until("Turn 1 failed")
 
     assert await story.stop() == 1
 
@@ -116,7 +116,7 @@ async def test_the_one_message_of_a_script_is_asked_of_the_endpoint_the_run_chos
     """A conversation that never chose is pointed somewhere before its first message is sent.
 
     The kernel takes a route at a turn's next request, and a script's one message has no earlier line to
-    wait behind: it goes out in the same breath as the opening, and comes back "no route answers this
+    wait behind: it goes out in the same breath as the opening, and comes back "No route answers this
     session" with the line lost. What says it arrived is the body the endpoint was handed, and this run
     asks the routes' own model — a scripted one would answer from nowhere in particular.
     """

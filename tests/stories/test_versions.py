@@ -65,7 +65,7 @@ async def test_a_read_is_not_a_version(story_with: Scripted) -> None:
     _ = (story.workspace / "notes.txt").write_text("one\n", encoding="utf-8")
 
     await story.type("read the note")
-    await story.until("turn 1 finished")
+    await story.until("Turn 1 finished")
     assert "changed" not in "\n".join(story.screen()), "a call that changed nothing is not spoken of"
 
 
@@ -86,7 +86,7 @@ async def test_a_rollback_puts_back_what_the_last_call_left(story_with: Scripted
 
     await story.type("/rollback")
 
-    await story.until("rolled back to")
+    await story.until("Rolled back to")
     assert (story.workspace / "notes.txt").read_text(encoding="utf-8") == "one\n", "the version before it"
 
 
@@ -101,5 +101,5 @@ async def test_a_rollback_leaves_a_file_somebody_wrote_over_alone(story_with: Sc
 
     await story.type("/rollback")
 
-    await story.until("rollback refused")
+    await story.until("Rollback refused")
     assert (story.workspace / "notes.txt").read_text(encoding="utf-8") == "typed by a person\n"

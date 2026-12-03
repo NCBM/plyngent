@@ -221,6 +221,6 @@ async def test_ctrl_c_stops_a_wait(story_with: Scripted) -> None:
     await story.type("wait for the build")
     await story.asked()
     await story.press("ctrl-c")
-    await story.until("turn 1 finished: user")
+    await story.until("Turn 1 finished: user")
 
-    assert "calling wait: wait for the build" in story.screen(), "the call had started, and the sleep was its own"
+    assert "Calling wait: wait for the build" in story.screen(), "the call had started, and the sleep was its own"

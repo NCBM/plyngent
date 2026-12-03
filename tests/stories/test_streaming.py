@@ -33,11 +33,11 @@ async def test_an_answer_in_pieces_is_read_as_the_lines_it_makes(story_with: Scr
     await story.finished()
 
     assert story.screen() == (
-        "turn 1 started (chat)",
+        "Turn 1 started (chat)",
         "one two",
         "three",
         "four",
-        "turn 1 finished",
+        "Turn 1 finished",
     ), "the breaks are the model's, not the network's — and the answer was not printed twice"
 
 
@@ -54,7 +54,7 @@ async def test_a_whole_line_is_read_while_the_answer_is_still_coming(story_with:
     ready.set()
     await story.finished()
 
-    assert story.screen()[1:] == ("first line", "half a second", "turn 1 finished"), (
+    assert story.screen()[1:] == ("first line", "half a second", "Turn 1 finished"), (
         "the tail nobody finished is closed by the turn ending, and it is a line of its own"
     )
 

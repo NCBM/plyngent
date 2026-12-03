@@ -40,9 +40,9 @@ async def test_a_pipe_is_given_the_answer_and_not_the_thinking(story_with: Scrip
     await story.finished()
 
     assert story.screen() == (
-        "turn 1 started (chat)",
+        "Turn 1 started (chat)",
         "the answer",
-        "turn 1 finished",
+        "Turn 1 finished",
     ), "a lane with one color has no way to say which half of the answer a line came from"
 
 

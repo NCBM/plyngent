@@ -102,7 +102,7 @@ async def test_a_tool_in_a_group_nobody_was_shown_is_answered_with_its_group(sto
 
     assert _told_of(story.requests()[-1]) == (
         "'listdir' is not available yet: it is in the 'fs' group\nhint: tool_require(group=fs) — show that group first"
-    ), "calling an unshown tool is answered with the one call that shows it, and nothing ran"
+    ), "Calling an unshown tool is answered with the one call that shows it, and nothing ran"
     assert not any(line.startswith("file\t") for line in story.screen())
 
 

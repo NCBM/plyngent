@@ -25,7 +25,7 @@ if TYPE_CHECKING:
 
     type Scripted = Callable[..., Awaitable[Story]]
 
-WRITTEN = re.compile(r"summary e\d+ written \((\d+) chars\)")
+WRITTEN = re.compile(r"Summary e\d+ written \((\d+) chars\)")
 """The line a written summary earns on the screen: the entry it went to, and how much text stands in
 for what it replaced. The id is the journal's to allocate, so it is matched.
 """
@@ -37,9 +37,9 @@ async def test_compacting_writes_one_entry_and_no_turn(story_with: Scripted) -> 
     await story.type("a first thought")
     await story.finished()
     await story.type("/compact --text settled")
-    await story.until("summary e")
+    await story.until("Summary e")
 
-    assert story.screen()[:3] == ("turn 1 started (chat)", "the first answer", "turn 1 finished")
+    assert story.screen()[:3] == ("Turn 1 started (chat)", "the first answer", "Turn 1 finished")
     assert len(story.screen()) == 4, "a compaction writes one line and starts no turn"
     written = WRITTEN.fullmatch(story.screen()[3])
     assert written is not None and written[1] == "7", f"the summary says how much it stands for: {story.screen()[3]!r}"
@@ -54,11 +54,11 @@ async def test_a_refused_compaction_says_why_and_writes_nothing(story_with: Scri
 
     await story.type("/compact --begin-after e999 --text later")
     await story.type("/compact --session nowhere --text later")
-    await story.until("[nowhere] compact refused")
+    await story.until("[nowhere] Compact refused")
 
     assert story.screen()[before:] == (
-        "compact refused: no entry 'e999' in session main: an entry can only continue one that exists",
-        "[nowhere] compact refused: no such session here: open one first",
+        "Compact refused: no entry 'e999' in session main: an entry can only continue one that exists",
+        "[nowhere] Compact refused: no such session here: open one first",
     ), "each refusal says what was wrong, and the journal's own sentence is the one passed on"
     assert len(story.requests()) == 1, "and nothing was written, so there was nothing new to ask about"
 
@@ -73,13 +73,13 @@ async def test_a_summary_that_stands_for_a_stretch_names_one_this_conversation_h
     before = len(story.screen())
 
     await story.type("/compact --replaces e999 --replaces e998 --text later")
-    await story.until("compact refused: no entry 'e999'")
+    await story.until("Compact refused: no entry 'e999'")
 
-    assert story.screen()[before:] == ("compact refused: no entry 'e999' in session main",), (
+    assert story.screen()[before:] == ("Compact refused: no entry 'e999' in session main",), (
         "a span nothing could ever be read back from is refused, not written"
     )
     await story.type(f"/compact --replaces {first} --replaces {last} --text settled")
-    await story.until("summary e")
+    await story.until("Summary e")
 
     written = story.screen()[-1]
     assert WRITTEN.fullmatch(written) is not None, written
@@ -93,9 +93,9 @@ async def test_a_compaction_does_not_wait_for_a_running_turn(story_with: Scripte
     story = await story_with(held)
 
     await story.type("a first thought")
-    await story.until("turn 1 started")
+    await story.until("Turn 1 started")
     await story.type("/compact --text settled")
-    await story.until("summary e")
+    await story.until("Summary e")
 
     assert WRITTEN.fullmatch(story.screen()[-1]) is not None, (
         f"a summary is one row, so it does not need the session's turn slot: {story.screen()!r}"
@@ -104,7 +104,7 @@ async def test_a_compaction_does_not_wait_for_a_running_turn(story_with: Scripte
     held.ready.set()
     await story.finished(1)
 
-    assert story.screen()[-2:] == ("about time", "turn 1 finished"), "and the turn it did not wait for ran on"
+    assert story.screen()[-2:] == ("about time", "Turn 1 finished"), "and the turn it did not wait for ran on"
 
 
 async def test_a_restarted_client_continues_at_the_summary(tmp_path: Path, transport: str) -> None:
@@ -118,7 +118,7 @@ async def test_a_restarted_client_continues_at_the_summary(tmp_path: Path, trans
         await first.type("a first thought")
         await first.finished()
         await first.type("/compact --text settled")
-        await first.until("summary e")
+        await first.until("Summary e")
 
         assert await first.stop() == 0
     finally:
@@ -145,7 +145,7 @@ async def test_the_model_is_given_the_summary_and_not_what_it_replaced(story_wit
     await story.type("a first thought")
     await story.finished()
     await story.type("/compact --text settled")
-    await story.until("summary e")
+    await story.until("Summary e")
     await story.type("and another")
     await story.finished(2)
 
@@ -162,12 +162,12 @@ async def test_a_summary_named_at_the_tip_keeps_the_whole_prefix(story_with: Scr
     await story.type("a first thought")
     await story.finished()
     await story.type("/sessions")
-    await story.until("sessions: main")
-    listed = re.fullmatch(r"sessions: main \((e\d+)\)", story.screen()[-1])
+    await story.until("Sessions: main")
+    listed = re.fullmatch(r"Sessions: main \((e\d+)\)", story.screen()[-1])
     assert listed is not None, f"the listing is where a client learns an id to name: {story.screen()[-1]!r}"
 
     await story.type(f"/compact --begin-after {listed[1]} --text kept")
-    await story.until("summary e")
+    await story.until("Summary e")
     await story.type("and another")
     await story.finished(2)
 
@@ -188,9 +188,9 @@ async def test_the_plan_epoch_moves_once_per_compaction(story_with: Scripted) ->
 
     assert story.plan_epoch == 0, "nothing has been compressed yet"
     await story.type("/compact --text first")
-    await story.fresh("summary e")
+    await story.fresh("Summary e")
     await story.type("/compact --text second")
-    await story.fresh("summary e")
+    await story.fresh("Summary e")
 
     assert story.plan_epoch == 2, "a compaction moves the plan once, and two compactions are two"
     assert story.toolset_epoch == tools, "a compaction says nothing about the tools, which is why they are two numbers"
@@ -209,12 +209,12 @@ async def test_a_summary_nobody_typed_is_asked_for(story_with: Scripted) -> None
     await story.type("a first thought")
     await story.finished()
     await story.type("/compact")
-    await story.until("turn 2 started (compact)")
+    await story.until("Turn 2 started (compact)")
     await story.finished(2)
 
-    assert story.screen()[:2] == ("turn 1 started (chat)", "the first answer"), story.screen()[:2]
-    assert story.screen()[2] == "turn 1 finished", story.screen()[2]
-    assert story.screen()[3] == "turn 2 started (compact)", "a compaction the model writes is a turn"
+    assert story.screen()[:2] == ("Turn 1 started (chat)", "the first answer"), story.screen()[:2]
+    assert story.screen()[2] == "Turn 1 finished", story.screen()[2]
+    assert story.screen()[3] == "Turn 2 started (compact)", "a compaction the model writes is a turn"
     assert any(WRITTEN.fullmatch(line) for line in story.screen()), story.screen()
 
     first, second = story.requests()
@@ -240,9 +240,9 @@ async def test_a_summary_that_comes_back_empty_is_a_turn_that_failed(story_with:
     await story.type("a thought")
     await story.finished()
     await story.type("/compact")
-    await story.until("turn 2 failed")
+    await story.until("Turn 2 failed")
 
-    assert story.screen()[-1].startswith("turn 2 failed"), story.screen()[-1:]
+    assert story.screen()[-1].startswith("Turn 2 failed"), story.screen()[-1:]
     assert not [row for row in await story.host.trail.entries(story.session) if isinstance(row.payload, Summary)], (
         "and nothing was written, so the conversation is still there"
     )

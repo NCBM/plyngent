@@ -38,9 +38,9 @@ async def test_a_typed_line_becomes_a_turn_and_the_answer_is_read(story_with: Sc
     await story.finished()
 
     assert story.screen() == (
-        "turn 1 started (chat)",
+        "Turn 1 started (chat)",
         "the first line is the title",
-        "turn 1 finished",
+        "Turn 1 finished",
     )
     (asked,) = story.requests()
     assert asked.messages == (User(text="look at the README"),), "the model saw the person's line"
@@ -75,10 +75,10 @@ async def test_an_answer_that_says_nothing_is_a_turn_that_failed(story_with: Scr
     story = await story_with(Reply(), text("the second one"))
 
     await story.type("the first question")
-    await story.until("turn 1 failed")
+    await story.until("Turn 1 failed")
 
     assert story.screen()[-1] == (
-        "turn 1 failed (protocol): the model answered with nothing: no words, and no call to run"
+        "Turn 1 failed (protocol): the model answered with nothing: no words, and no call to run"
     )
     rows = [row.payload for row in await story.host.trail.entries(story.session)]
     assert not [row for row in rows if isinstance(row, Assistant)], "the silence is not a row in the history"
@@ -122,15 +122,15 @@ async def test_a_call_runs_and_the_model_reads_what_it_said(story_with: Scripted
 
     screen = story.screen()
     assert screen[:4] == (
-        "turn 1 started (chat)",
-        "calling write_file",
+        "Turn 1 started (chat)",
+        "Calling write_file",
         "write_file ok: wrote 2 chars to notes.txt",
-        "took 0 ms",
+        "Took 0 ms",
     ), "what the person sees first: the turn, the call, what came of it, and what it cost"
     assert re.fullmatch(r"write_file changed 1 path \([0-9a-f]{8}\)", screen[4]), (
         "then what the call left different — the version's own id, so a person can ask for it again"
     )
-    assert screen[-2:] == ("written", "turn 1 finished"), "and the difference does not displace the answer"
+    assert screen[-2:] == ("written", "Turn 1 finished"), "and the difference does not displace the answer"
     assert (story.workspace / "notes.txt").read_text(encoding="utf-8") == "hi", "the call did what it said"
 
     first, second = story.requests()
@@ -150,19 +150,19 @@ async def test_a_second_message_is_refused_while_a_turn_is_running(story_with: S
     story = await story_with(held)
 
     await story.type("a first thought")
-    await story.until("turn 1 started")
+    await story.until("Turn 1 started")
     await story.type("and another")
-    await story.until("turn refused: a turn is already running")
+    await story.until("Turn refused: a turn is already running")
 
     assert story.screen() == (
-        "turn 1 started (chat)",
-        "turn refused: a turn is already running in this session (turn 1 is in the way)",
+        "Turn 1 started (chat)",
+        "Turn refused: a turn is already running in this session (turn 1 is in the way)",
     ), "the refusal names the turn in the way, and no second turn started"
 
     held.ready.set()
     await story.finished(1)
 
-    assert story.screen()[-2:] == ("about time", "turn 1 finished")
+    assert story.screen()[-2:] == ("about time", "Turn 1 finished")
 
 
 async def test_a_person_can_ask_which_turn_is_working(story_with: Scripted) -> None:
@@ -176,20 +176,20 @@ async def test_a_person_can_ask_which_turn_is_working(story_with: Scripted) -> N
     story = await story_with(held)
 
     await story.type("a first thought")
-    await story.until("turn 1 started")
+    await story.until("Turn 1 started")
     read_from = len(story.notices())
     await story.type("/running")
-    await story.wrote("turn 1 chat is running")
+    await story.wrote("Turn 1 chat is running")
 
-    assert story.notices()[read_from:] == ("turn 1 chat is running",), "the turn is named while it runs"
+    assert story.notices()[read_from:] == ("Turn 1 chat is running",), "the turn is named while it runs"
 
     held.ready.set()
     await story.finished()
     read_from = len(story.notices())
     await story.type("/running")
-    await story.wrote("nothing is running in this conversation")
+    await story.wrote("Nothing is running in this conversation")
 
-    assert story.notices()[read_from:] == ("nothing is running in this conversation",), (
+    assert story.notices()[read_from:] == ("Nothing is running in this conversation",), (
         "and a conversation with nothing in flight says so, where silence would say nothing"
     )
 
@@ -204,7 +204,7 @@ async def test_an_aside_answers_beside_the_conversation_and_stays_out_of_it(stor
 
     await story.type("/btw what about Tuesday")
     await story.answer("n")
-    await story.until("turn 1 finished")
+    await story.until("Turn 1 finished")
     await story.type("carry on")
     await story.finished(turn=2)
 
@@ -222,7 +222,7 @@ async def test_a_kept_aside_joins_the_conversation_from_then_on(story_with: Scri
 
     await story.type("/btw what about Tuesday")
     await story.answer("y")
-    await story.until("turn 1 finished")
+    await story.until("Turn 1 finished")
     await story.type("carry on")
     await story.finished(turn=2)
 
@@ -258,11 +258,11 @@ async def test_a_signal_is_the_stop_a_key_is(story_with: Scripted) -> None:
         await story.type("something slow")
         await story.asked()
         _ = os.kill(os.getpid(), signal.SIGINT)
-        await story.until("turn 1 finished: user")
+        await story.until("Turn 1 finished: user")
         await story.type("try again")
         await story.finished(2)
 
-        assert story.screen()[-2:] == ("the next one", "turn 2 finished"), (
+        assert story.screen()[-2:] == ("the next one", "Turn 2 finished"), (
             "the request was stopped by the signal, and the program is still here"
         )
     finally:
@@ -275,16 +275,16 @@ async def test_ctrl_c_stops_the_request_and_the_session_is_usable_again(story_wi
     await story.type("something slow")
     await story.asked()
     await story.press("ctrl-c")
-    await story.until("turn 1 finished: user")
+    await story.until("Turn 1 finished: user")
     await story.type("try again")
     await story.finished(2)
 
     assert story.screen() == (
-        "turn 1 started (chat)",
-        "turn 1 finished: user",
-        "turn 2 started (chat)",
+        "Turn 1 started (chat)",
+        "Turn 1 finished: user",
+        "Turn 2 started (chat)",
         "the next one",
-        "turn 2 finished",
+        "Turn 2 finished",
     ), "the request was stopped, the turn said why, and the session took the next message"
 
 
@@ -303,7 +303,7 @@ async def test_a_denylisted_program_is_put_to_the_person_before_it_runs(story_wi
     assert "'rm'" in question.prompt, "the question names the program it is about"
     assert question.scope.startswith("1/r0/tool-1"), "and it belongs to the call that asked it"
     assert story.screen()[1:3] == (
-        "calling execute: clear the note",
+        "Calling execute: clear the note",
         "execute refused: the human did not allow running 'rm'",
     ), "the model's own reason is shown, and the refusal is what came of the call"
     (_, second) = story.requests()
@@ -322,12 +322,12 @@ async def test_a_retry_asks_again_and_repeats_no_call(story_with: Scripted) -> N
 
     await story.type("write it")
     await story.answer("y")
-    await story.until("turn 1 failed")
+    await story.until("Turn 1 failed")
 
     await story.type("/retry")
     await story.until("asked again")
 
-    assert "turn 2 started (retry)" in story.screen(), "the turn kind is said, and it is nobody's chat"
+    assert "Turn 2 started (retry)" in story.screen(), "the turn kind is said, and it is nobody's chat"
     asked = story.requests()[-1]
     assert [type(message) for message in asked.messages] == [User, Assistant, Result], (
         "the retry adds no line of its own: it asks with the chain the failed turn left"
@@ -343,11 +343,11 @@ async def test_a_turn_past_what_the_kernel_can_run_is_refused_and_not_queued(sto
     story = await story_with(held, text("the second answer"), turn=Turn(running=1))
 
     await story.type("one")
-    await story.until("turn 1 started")
+    await story.until("Turn 1 started")
     assert story.client.submit(Open(session="other")), "the connection was already gone"
     await story.opened()
     assert story.client.submit(Submit(session="other", text="two")), "and so was the turn it asked for"
-    await story.until("turn refused")
+    await story.until("Turn refused")
 
     assert "already running 1 turns" in "\n".join(story.screen()), (
         "the second conversation is told the ceiling, not left waiting behind it"
@@ -378,9 +378,9 @@ async def test_a_turn_stops_at_the_round_wall_and_says_both_numbers(story_with: 
     )
 
     await story.type("keep looking")
-    await story.until("turn 1 failed")
+    await story.until("Turn 1 failed")
 
-    failed = [line for line in story.screen() if line.startswith("turn 1 failed")]
+    failed = [line for line in story.screen() if line.startswith("Turn 1 failed")]
     assert failed and "limit" in failed[0], f"the turn says where it stopped: {story.screen()!r}"
     assert "ran 2 rounds" in failed[0] and "2 rounds this program runs" in failed[0], (
         f"and both numbers are in that one sentence: {failed[0]!r}"
@@ -436,7 +436,7 @@ async def test_a_soft_wall_is_answered_by_the_policy_when_nobody_is_there(story_
     await story.finished()
 
     assert story.questions() == (), "the question never reached a person, because it had an answer in front of it"
-    assert "afk: allowed" in story.notices(), f"and the screen says which policy answered: {story.notices()!r}"
+    assert "Afk: allowed" in story.notices(), f"and the screen says which policy answered: {story.notices()!r}"
     assert len(story.requests()) == 3, "the window opened, and the turn finished inside it"
 
 
@@ -450,9 +450,9 @@ async def test_a_soft_wall_that_is_told_to_stop_ends_the_turn_there(story_with: 
 
     await story.type("keep looking")
     await story.answer("stop here")
-    await story.until("turn 1 failed")
+    await story.until("Turn 1 failed")
 
-    failed = [line for line in story.screen() if line.startswith("turn 1 failed")]
+    failed = [line for line in story.screen() if line.startswith("Turn 1 failed")]
     assert failed and "stopped after 2 rounds" in failed[0], f"a person's stop, said as one: {failed[0]!r}"
     assert len(story.requests()) == 2, "and nothing was asked after it"
 

@@ -66,7 +66,7 @@ async def test_a_push_past_the_stack_ceiling_is_refused(story_with: Scripted) ->
         turn=Turn(depth=2),
     )
 
-    await story.type("plan it")
+    await story.type("Plan it")
 
     refused = await _told(story)
     assert refused.startswith("the stack already has 2 groups, which is as deep as this program goes"), refused
@@ -94,7 +94,7 @@ async def test_a_pause_is_recorded_at_the_next_turn_the_kernel_starts(story_with
     )
 
     await story.type("/goal on")
-    await story.type("plan it")
+    await story.type("Plan it")
     await story.finished(turn=3)
 
     refused = _answers(story.requests()[3])[-1]
@@ -130,7 +130,7 @@ async def test_a_pause_with_no_turn_left_to_spend_is_recorded_at_once(story_with
     )
 
     await story.type("/goal on")
-    await story.type("plan it")
+    await story.type("Plan it")
     await story.finished(turn=2)
 
     told = _answers(story.requests()[3])[-1]
@@ -146,7 +146,7 @@ async def test_a_pause_with_the_switch_off_is_recorded_at_once(story_with: Scrip
         text("waiting for you"),
     )
 
-    await story.type("plan it")
+    await story.type("Plan it")
     await story.finished()
 
     told = _answers(story.requests()[2])[-1]
@@ -174,12 +174,12 @@ async def test_a_pause_of_the_last_open_task_still_gets_its_turn(story_with: Scr
     )
 
     await story.type("/goal on")
-    await story.type("plan them")
+    await story.type("Plan them")
     await story.finished(turn=2)
-    await story.until("goal off: the plan waits")
+    await story.until("Goal off: the plan waits")
 
     screen = "\n".join(story.screen())
-    assert "turn 2 started (goal)" in screen, "the recorded-nowhere request is what drove it"
+    assert "Turn 2 started (goal)" in screen, "the recorded-nowhere request is what drove it"
 
     refused = _answers(story.requests()[2])[-2]
     assert refused.startswith("held for the next turn: group 0 item 1"), refused
@@ -187,8 +187,8 @@ async def test_a_pause_of_the_last_open_task_still_gets_its_turn(story_with: Scr
     listed = _answers(story.requests()[4])[-1]
     assert "[!] 1. read the spec" in listed, "the turn the kernel started is where it is written"
     assert "0 open, 1 paused" in listed, "and nothing in the plan is work any more"
-    assert "turn 3 started" not in screen, "so the plan rests: a set-aside task is not work to drive"
-    assert "goal off: the plan waits" in screen, "and the switch says so"
+    assert "Turn 3 started" not in screen, "so the plan rests: a set-aside task is not work to drive"
+    assert "Goal off: the plan waits" in screen, "and the switch says so"
 
 
 async def test_a_layer_holding_a_set_aside_task_cannot_be_popped(story_with: Scripted) -> None:
@@ -207,7 +207,7 @@ async def test_a_layer_holding_a_set_aside_task_cannot_be_popped(story_with: Scr
         text("that level is gone"),
     )
 
-    await story.type("plan it")
+    await story.type("Plan it")
     await story.finished()
 
     refused = _answers(story.requests()[3])[-1]
@@ -232,7 +232,7 @@ async def test_a_stack_holding_a_set_aside_task_cannot_be_cleared(story_with: Sc
     )
     await story.require("session")
 
-    await story.type("plan it")
+    await story.type("Plan it")
     await story.finished()
 
     refused = _answers(story.requests()[-1])[-1]
@@ -381,7 +381,7 @@ async def test_a_list_written_as_a_string_is_shown_back_as_the_list_it_was(story
         text("that is the plan"),
     )
 
-    await story.type("plan it")
+    await story.type("Plan it")
 
     refused = (await _told(story, 1)).splitlines()
     assert refused[-1] == (
@@ -576,7 +576,7 @@ async def test_a_plan_that_was_cleared_says_the_reminder_no_longer_holds(story_w
     )
     await story.require("session")
 
-    await story.type("plan it, then drop it")
+    await story.type("Plan it, then drop it")
     await story.finished()
 
     told = [message for message in story.requests()[-1].messages if isinstance(message, Note)]

@@ -546,7 +546,7 @@ class Story:
     async def asked(self, count: int = 1) -> None:
         """Wait until the model has been asked ``count`` times — the turn is mid-flight.
 
-        A turn's start row is written by the journal on a thread, so a screen that already says "turn N
+        A turn's start row is written by the journal on a thread, so a screen that already says "Turn N
         started" does not say the model has been asked yet. What a story usually needs to know before it
         interrupts or answers is the second thing, and this is the wait for it: the request is the one
         fact a story can see that means the turn is where the story means it to be.
@@ -580,7 +580,7 @@ class Story:
     def connection(self) -> Connection:
         """The kernel's half of its one connection: what a story about the kernel's own words reaches.
 
-        A story that says "the kernel is leaving" is staging something no command does, so it says it on
+        A story that says "The kernel is leaving" is staging something no command does, so it says it on
         the object that owns it — and only a kernel in this process has one.
         """
         assert isinstance(self.kernel, Installed), "only a kernel in this process has one connection to stop"
@@ -709,7 +709,7 @@ class Story:
         at = self._offered_at
 
         def holds() -> bool:
-            return self.toolset_epoch > at or any("offer refused" in row for row in self.screen())
+            return self.toolset_epoch > at or any("Offer refused" in row for row in self.screen())
 
         await self._wait_until("the offer was neither attached nor refused", holds)
 
@@ -874,7 +874,7 @@ class Story:
         of it allowed: the same number names every conversation's turn, so ``turn 1 finished`` in `main`
         is another turn from ``[beside] turn 1 finished``.
         """
-        line = f"turn {turn} finished"
+        line = f"Turn {turn} finished"
 
         def holds() -> bool:
             return any(row == line or row.endswith(f"] {line}") for row in self.screen())

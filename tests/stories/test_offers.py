@@ -103,7 +103,7 @@ async def test_a_name_this_kernel_has_is_refused_and_the_table_does_not_move(sto
     await story.finished()
 
     assert (
-        "offer refused: read — a tool of this name already exists, and a name is how the model asks for one"
+        "Offer refused: read — a tool of this name already exists, and a name is how the model asks for one"
         in story.screen()
     ), "the refusal names the rule it broke"
     assert story.toolset_epoch == before, "a refused offer is no change at all"
@@ -119,7 +119,7 @@ async def test_a_schema_that_is_not_an_object_is_refused(story_with: Scripted) -
     await story.finished()
 
     assert (
-        "offer refused: lookup — the arguments of a client's tool are a JSON object, and this schema is not one"
+        "Offer refused: lookup — the arguments of a client's tool are a JSON object, and this schema is not one"
         in story.screen()
     )
     assert "lookup" not in _names(story.requests()[0]), "nothing was attached, so nothing is offered"
@@ -214,7 +214,7 @@ async def test_a_question_from_the_model_is_one_question(story_with: Scripted) -
         "one question, and not an approval in front of it"
     )
     assert story.questions()[0].prompt == "what should I call it?"
-    assert "calling ask_user: the name is theirs" in story.screen(), "the reason travels with the call"
+    assert "Calling ask_user: the name is theirs" in story.screen(), "the reason travels with the call"
     assert told(story.requests()[-1]).splitlines() == ["the client ran ask_user", "Biscuit"], (
         "and the person's line is what the model reads back, under the one line that says where it came from"
     )

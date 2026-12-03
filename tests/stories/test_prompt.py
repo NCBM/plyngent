@@ -136,7 +136,7 @@ async def test_the_prompt_is_still_complete_after_a_compaction(tmp_path: Path, t
         await story.finished()
         before = story.plan_epoch
         await story.type("/compact --text settled")
-        await story.until("summary e")
+        await story.until("Summary e")
         await story.type("and another")
         await story.finished(2)
 

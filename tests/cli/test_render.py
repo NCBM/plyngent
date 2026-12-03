@@ -53,20 +53,20 @@ def test_a_turn_that_ended_is_bookkeeping_and_one_that_failed_is_a_refusal() -> 
     ended = render(TurnFinished(turn=1, reason=""))
     failed = render(TurnFinished(turn=2, reason="the route refused", failure="net"))
 
-    assert ended == (Shown("turn 1 finished", "notice"),)
-    assert failed == (Shown("turn 2 failed (net): the route refused", "refusal"),), (
+    assert ended == (Shown("Turn 1 finished", "notice"),)
+    assert failed == (Shown("Turn 2 failed (net): the route refused", "refusal"),), (
         "the same event, told apart by what came"
     )
 
 
 def test_a_refusal_and_an_asking_cost_are_not_bookkeeping() -> None:
     assert render(TurnRefused(reason=Refusal.NO_MODEL)) == (
-        Shown("turn refused: this conversation has no model to ask: none is installed, or none was chosen", "refusal"),
+        Shown("Turn refused: this conversation has no model to ask: none is installed, or none was chosen", "refusal"),
     )
     assert render(CompactRefused(reason=Refusal.NOTHING_TO_KEEP)) == (
-        Shown("compact refused: a summary with no text compresses nothing", "refusal"),
+        Shown("Compact refused: a summary with no text compresses nothing", "refusal"),
     )
-    assert render(Usage(turn=1, prompt=10, completion=2)) == (Shown("turn 1 tokens 10+2", "usage"),)
+    assert render(Usage(turn=1, prompt=10, completion=2)) == (Shown("Turn 1 tokens 10+2", "usage"),)
 
 
 def test_a_notice_is_announced_in_the_words_its_writer_chose() -> None:
@@ -76,7 +76,7 @@ def test_a_notice_is_announced_in_the_words_its_writer_chose() -> None:
     from, and it is what `/history` will list — and then the summary as it stands.
     """
     assert render(Noticed(entry="e7", summary="2 things are still on your list")) == (
-        Shown("notice e7 written: 2 things are still on your list", "notice"),
+        Shown("Notice e7 written: 2 things are still on your list", "notice"),
     )
 
 
@@ -84,10 +84,10 @@ def test_a_prune_is_bookkeeping_and_a_refused_one_is_a_refusal() -> None:
     pruned = render(Pruned(entry="e9", targets=("e1", "e2")))
     refused = render(PruneRefused(reason=Refusal.NOTHING_TO_PRUNE))
 
-    assert pruned == (Shown("prune e9 written (2 withheld)", "notice"),), (
+    assert pruned == (Shown("Prune e9 written (2 withheld)", "notice"),), (
         "how much it hid is the one number a prune has"
     )
-    assert refused == (Shown("prune refused: a prune with no entries hides nothing", "refusal"),)
+    assert refused == (Shown("Prune refused: a prune with no entries hides nothing", "refusal"),)
 
 
 def test_a_turn_the_journal_has_no_end_for_is_said_out_unless_it_is_still_running() -> None:
@@ -102,9 +102,9 @@ def test_a_turn_the_journal_has_no_end_for_is_said_out_unless_it_is_still_runnin
     )
 
     assert unfinished(forest, (LiveTurn(turn=1, kind="chat"),)) == (
-        "turn 2 has rows and no end: nothing settled it",
+        "Turn 2 has rows and no end: nothing settled it",
     ), "the one that is not running here is the one nothing settled"
-    assert unfinished(Forest(unfinished=(3,)), ()) == ("turn 3 has rows and no end: nothing settled it",)
+    assert unfinished(Forest(unfinished=(3,)), ()) == ("Turn 3 has rows and no end: nothing settled it",)
 
 
 def test_every_refusal_has_a_sentence_and_every_sentence_a_refusal() -> None:

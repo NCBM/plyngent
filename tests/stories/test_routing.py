@@ -62,16 +62,16 @@ async def test_a_turn_that_could_not_ask_says_which_kind_of_trouble_it_met(story
     )
 
     await story.type("a first thought")
-    await story.until("turn 1 failed (busy)")
+    await story.until("Turn 1 failed (busy)")
     await story.type("a second thought")
     await story.finished(2)
 
     assert story.screen()[:3] == (
-        "turn 1 started (chat)",
-        "turn 1 failed (busy): local answered 429: slow down",
-        "turn 2 started (chat)",
+        "Turn 1 started (chat)",
+        "Turn 1 failed (busy): local answered 429: slow down",
+        "Turn 2 started (chat)",
     ), "the failure is reported and the session is not held by it"
-    assert story.screen()[-1] == "turn 2 finished"
+    assert story.screen()[-1] == "Turn 2 finished"
     assert len(story.requests()) == 2, "the second turn really asked again"
 
 
@@ -91,9 +91,9 @@ async def test_what_one_asking_cost_is_on_the_screen(story_with: Scripted) -> No
     await story.type("second")
     await story.finished(2)
 
-    assert "turn 1 tokens 1200+30 (900 cached)" in story.screen()
-    assert "turn 2 tokens 1300+20" in story.screen()
-    assert "turn 2 tokens 1300+20 (" not in "".join(story.screen()), "a silent provider says nothing"
+    assert "Turn 1 tokens 1200+30 (900 cached)" in story.screen()
+    assert "Turn 2 tokens 1300+20" in story.screen()
+    assert "Turn 2 tokens 1300+20 (" not in "".join(story.screen()), "a silent provider says nothing"
 
 
 async def test_an_answer_cut_at_the_limit_says_so(story_with: Scripted) -> None:
@@ -108,8 +108,8 @@ async def test_an_answer_cut_at_the_limit_says_so(story_with: Scripted) -> None:
     await story.finished()
 
     assert story.screen()[:3] == (
-        "turn 1 started (chat)",
-        "turn 1 answer was cut short (limit)",
+        "Turn 1 started (chat)",
+        "Turn 1 answer was cut short (limit)",
         "half a sen",
     ), "the cut is said before the text, because that is when it is worth knowing"
 
@@ -168,11 +168,11 @@ async def test_an_answer_cut_before_it_said_anything_names_the_room_it_used(stor
     story = await story_with(Reply(cut=Failure.LIMIT, usage=Usage(prompt=20, completion=64)), routes=[_route("one")])
 
     await story.type("say something long")
-    await story.until("turn 1 failed")
+    await story.until("Turn 1 failed")
 
-    failed = [line for line in story.screen() if line.startswith("turn 1 failed")]
+    failed = [line for line in story.screen() if line.startswith("Turn 1 failed")]
     assert failed == [
-        "turn 1 failed (limit): the model answered with nothing: no words, and no call to run; "
+        "Turn 1 failed (limit): the model answered with nothing: no words, and no call to run; "
         "it used all 64 tokens the answer was given"
     ], f"the cut names itself and the room it spent: {story.screen()!r}"
 
@@ -189,13 +189,13 @@ async def test_a_session_is_asked_by_the_route_it_names(story_with: Scripted) ->
     await story.type("a thought")
     await story.finished(1)
     await story.type("/route two")
-    await story.until("route: two (epoch 2)")
+    await story.until("Route: two (epoch 2)")
     await story.type("another thought")
     await story.finished(2)
 
     assert story.requests()[0].route == "one", "a session that never chose asks the host's default"
     assert story.requests()[1].route == "two"
-    assert "route: two (epoch 2)" in story.screen(), "the change is said out loud, with its epoch"
+    assert "Route: two (epoch 2)" in story.screen(), "the change is said out loud, with its epoch"
 
 
 async def test_a_route_that_does_not_exist_is_refused_and_nothing_moves(story_with: Scripted) -> None:
@@ -209,11 +209,11 @@ async def test_a_route_that_does_not_exist_is_refused_and_nothing_moves(story_wi
     await story.type("a thought")
     await story.finished(1)
     await story.type("/route nowhere")
-    await story.until("route refused: no route named 'nowhere' here")
+    await story.until("Route refused: no route named 'nowhere' here")
     await story.type("another thought")
     await story.finished(2)
 
-    assert "route refused: no route named 'nowhere' here" in story.screen()
+    assert "Route refused: no route named 'nowhere' here" in story.screen()
     assert [asked.route for asked in story.requests()] == ["one", "one"]
 
 
@@ -228,7 +228,7 @@ async def test_the_prefix_key_names_the_session_and_moves_with_its_prompt(story_
     await story.type("a thought")
     await story.finished(1)
     await story.type("/compact --text settled")
-    await story.until("summary e")
+    await story.until("Summary e")
     await story.require("fs")
     await story.type("another thought")
     await story.finished(2)
@@ -254,7 +254,7 @@ async def test_the_route_a_session_chose_outlives_a_restart(tmp_path: Path) -> N
         await first.type("a thought")
         await first.finished()
         await first.type("/route two")
-        await first.until("route: two")
+        await first.until("Route: two")
     finally:
         await first.close()
 
@@ -303,9 +303,9 @@ async def test_a_failed_attempt_is_a_row_a_restart_can_read(tmp_path: Path) -> N
     )
     try:
         await first.type("a thought")
-        await first.until("turn 1 failed")
+        await first.until("Turn 1 failed")
         await first.type("/route two")
-        await first.until("route: two")
+        await first.until("Route: two")
     finally:
         await first.close()
 
@@ -339,7 +339,7 @@ async def test_an_attempt_beside_the_chain_does_not_move_where_the_conversation_
     story = await story_with(Failing(Failure.TIMEOUT, "local had not answered"), text("after"))
 
     await story.type("a thought")
-    await story.until("turn 1 failed")
+    await story.until("Turn 1 failed")
     await story.type("another thought")
     await story.finished(2)
 
@@ -416,7 +416,7 @@ async def test_the_model_word_says_what_answers_and_what_could(story_with: Scrip
     ), "every id the route offers, and which of them is this conversation's"
 
     await story.type("/model use big")
-    await story.until("model: big")
+    await story.until("Model: big")
     await story.type("a thought")
     await story.finished()
 
@@ -443,9 +443,9 @@ async def test_the_route_word_says_which_endpoint_answers_and_which_there_are(st
     story = await story_with(text("hello"), routes=routes, route="two")
 
     await story.type("/route")
-    await story.wrote("this conversation asks two")
+    await story.wrote("This conversation asks two")
     assert story.notices()[-3:] == (
-        "this conversation asks two",
+        "This conversation asks two",
         "  one  chat-completions",
         "  two  messages, gateway  (this conversation)",
     ), "every endpoint there is, and which one this conversation asks"

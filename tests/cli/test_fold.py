@@ -68,7 +68,7 @@ def test_a_tail_nobody_finished_is_committed_by_the_next_line_on_the_screen() ->
 
     assert fold.push(TurnFinished(turn=1, reason="")).lines == (
         Shown("half a sentence", "assistant"),
-        Shown("turn 1 finished", "notice"),
+        Shown("Turn 1 finished", "notice"),
     ), "the unclosed tail is a line of its own, and nothing is left unsaid behind the turn"
 
 

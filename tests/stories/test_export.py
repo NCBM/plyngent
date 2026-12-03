@@ -19,10 +19,10 @@ if TYPE_CHECKING:
 
     type Scripted = Callable[..., Awaitable[Story]]
 
-KEPT = re.compile(r"document (d\d+) kept \((\d+) chars\)")
+KEPT = re.compile(r"Document (d\d+) kept \((\d+) chars\)")
 """The line an export earns on the screen: the handle it was kept under, and how much text it was."""
 
-LISTED = re.compile(r"sessions: main \((e\d+)\)")
+LISTED = re.compile(r"Sessions: main \((e\d+)\)")
 """What a listing says about a session that has a head: the name, and where it ends."""
 
 
@@ -34,7 +34,7 @@ async def test_an_export_keeps_the_conversation_as_the_text_a_model_would_read(s
     await story.finished(2)
 
     await story.type("/export")
-    await story.until("document d")
+    await story.until("Document d")
 
     held = await _exported(story)
     assert held == (
@@ -48,9 +48,9 @@ async def test_an_export_keeps_the_conversation_as_the_text_a_model_would_read(s
 async def test_an_export_of_nothing_writes_nothing(story_with: Scripted) -> None:
     story = await story_with(text("unused"))
     await story.type("/export")
-    await story.until("export refused")
+    await story.until("Export refused")
 
-    assert story.screen() == ("export refused: there is nothing to export: this conversation has no messages yet",), (
+    assert story.screen() == ("Export refused: there is nothing to export: this conversation has no messages yet",), (
         "an empty conversation has nothing to write down, and saying so is not an error"
     )
     assert not story.requests(), "and nothing was asked of the model"
@@ -61,14 +61,14 @@ async def test_an_export_of_a_branch_stops_where_it_was_told(story_with: Scripte
     await story.type("a first thought")
     await story.finished(1)
     await story.type("/sessions")
-    await story.until("sessions: main")
+    await story.until("Sessions: main")
     found = LISTED.fullmatch(story.screen()[-1])
     assert found is not None, f"the listing did not name a head: {story.screen()[-1:]!r}"
     await story.type("a second thought")
     await story.finished(2)
 
     await story.type(f"/export --begin-after {found[1]}")
-    await story.until("document d")
+    await story.until("Document d")
 
     held = await _exported(story)
     assert "a first thought" in held

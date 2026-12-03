@@ -55,7 +55,7 @@ async def test_a_turn_that_was_stopped_says_so_where_the_log_is_read(story_with:
     story = await story_with(Held(text("too late")))
     await story.type("something slow")
     await story.press("ctrl-c")
-    await story.until("turn 1 finished: user")
+    await story.until("Turn 1 finished: user")
     read_from = len(story.notices())
 
     await story.type("/history")
@@ -75,9 +75,9 @@ async def test_a_conversation_nothing_was_said_in_yet_reads_as_nothing(story_wit
     read_from = len(story.notices())
 
     await story.type("/history --session work")
-    await story.wrote("this conversation has nothing in it yet")
+    await story.wrote("This conversation has nothing in it yet")
 
-    assert story.notices()[read_from:] == ("this conversation has nothing in it yet",)
+    assert story.notices()[read_from:] == ("This conversation has nothing in it yet",)
 
 
 async def test_the_whole_forest_can_be_read_with_its_parents(story_with: Scripted) -> None:
@@ -140,8 +140,8 @@ async def test_travelling_moves_where_the_next_message_continues(story_with: Scr
     read_from = len(story.notices())
 
     await story.type("/travel --entry e2")
-    await story.wrote("continuing from e2")
-    assert story.notices()[read_from:] == ("continuing from e2",), "the cursor moved, and says where to"
+    await story.wrote("Continuing from e2")
+    assert story.notices()[read_from:] == ("Continuing from e2",), "the cursor moved, and says where to"
 
     await story.type("two")
     await story.finished(turn=2)
@@ -159,8 +159,8 @@ async def test_travelling_to_an_entry_that_is_not_there_says_so_and_stays(story_
     read_from = len(story.notices())
 
     await story.type("/travel --entry e99")
-    await story.wrote("no entry e99")
-    assert story.notices()[read_from:] == ("no entry e99 in this conversation; /history lists the ones there are",)
+    await story.wrote("No entry e99")
+    assert story.notices()[read_from:] == ("No entry e99 in this conversation; /history lists the ones there are",)
 
     await story.type("two")
     await story.finished(turn=2)

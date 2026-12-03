@@ -25,7 +25,7 @@ SESSION = "main"
 """The one conversation these cases are about, and the workspace it is in."""
 WORKSPACE = "~/builds/notes"
 
-TALLY = "turn 1  2 steps  3 calls  1200+30 tokens"
+TALLY = "Turn 1  2 steps  3 calls  1200+30 tokens"
 """The fields every row of a turn's end reports, as a turn that asked twice and called three times."""
 
 
@@ -58,7 +58,7 @@ def test_a_turn_starts_with_one_row_saying_where_this_conversation_is() -> None:
     assert _texts(frame) == (f"{SESSION}  {WORKSPACE}  route -  model -",), (
         "the session, its workspace, and the route answering it — every field known before the turn"
     )
-    assert _lines(frame) == ("turn 1 started (chat)",), "and the kernel's own line is untouched on the other stream"
+    assert _lines(frame) == ("Turn 1 started (chat)",), "and the kernel's own line is untouched on the other stream"
 
 
 def test_the_mode_this_run_answers_questions_in_is_on_the_row() -> None:
@@ -86,7 +86,7 @@ def test_a_route_that_changes_gets_a_row_and_keeps_the_kernels_own() -> None:
 
     frame = stage.push(Routed(session=SESSION, route="local", epoch=1))
 
-    assert "route: local (epoch 1)" in _lines(frame), "the kernel's own words, epoch included"
+    assert "Route: local (epoch 1)" in _lines(frame), "the kernel's own words, epoch included"
     assert _texts(frame)[0].startswith(f"{SESSION}  {WORKSPACE}  route local"), "and where the conversation is now"
 
 
@@ -102,7 +102,7 @@ def test_a_model_that_changes_gets_a_row_and_moves_the_status_bar() -> None:
     frame = stage.push(ModelSet(session=SESSION, model="big", epoch=1, context_window=4096))
 
     assert opening == Frame(), "attaching is not something that happened"
-    assert "model: big (epoch 1)" in _lines(frame), "the kernel's own words, epoch included"
+    assert "Model: big (epoch 1)" in _lines(frame), "the kernel's own words, epoch included"
     assert _texts(frame)[0].startswith(f"{SESSION}  {WORKSPACE}  route -  model big"), "and where it is now"
 
 
@@ -116,9 +116,9 @@ def test_a_call_costs_one_row_under_what_came_of_it() -> None:
         )
     )
 
-    assert _lines(called)[-1] == "calling write_file", "the call itself, and no row for a cost nobody knows yet"
+    assert _lines(called)[-1] == "Calling write_file", "the call itself, and no row for a cost nobody knows yet"
     assert _lines(returned)[-2] == "write_file ok: wrote 2 chars", "the result stays exactly what the tool said"
-    assert _lines(returned)[-1] == "took 12 ms", "and the number under it is the kernel's own measurement"
+    assert _lines(returned)[-1] == "Took 12 ms", "and the number under it is the kernel's own measurement"
 
 
 def test_a_turn_ends_with_a_row_and_a_tally() -> None:
@@ -143,7 +143,7 @@ def test_a_turn_nobody_asked_about_says_nothing_about_tokens() -> None:
 
     frame = stage.push(TurnFinished(session=SESSION, turn=1, reason="user"))
 
-    assert _texts(frame)[1] == "turn 1  0 steps  0 calls", "a turn that asked nothing has no cost to report"
+    assert _texts(frame)[1] == "Turn 1  0 steps  0 calls", "a turn that asked nothing has no cost to report"
 
 
 def test_another_conversations_rows_are_not_this_ones_tally() -> None:
@@ -153,7 +153,7 @@ def test_another_conversations_rows_are_not_this_ones_tally() -> None:
     _ = stage.push(Usage(session="other", turn=9, prompt=4000, completion=90))
     frame = stage.push(TurnFinished(session=SESSION, turn=1))
 
-    assert _texts(frame)[1] == "turn 1  0 steps  0 calls", "a count is per conversation, not per connection"
+    assert _texts(frame)[1] == "Turn 1  0 steps  0 calls", "a count is per conversation, not per connection"
 
 
 def test_a_decorated_lane_draws_both_kinds_of_row() -> None:
@@ -173,7 +173,7 @@ def test_a_plain_lane_says_the_same_thing_in_words() -> None:
 
     frame = stage.push(ToolReturned(session=SESSION, turn=1, call="c", tool="read", elapsed_ms=7))
 
-    assert _lines(frame)[-1] == "took 7 ms", "no bar and no corner: a stream that cannot draw reads words"
+    assert _lines(frame)[-1] == "Took 7 ms", "no bar and no corner: a stream that cannot draw reads words"
 
 
 def test_a_batch_is_worth_the_same_screen() -> None:
@@ -293,7 +293,7 @@ def test_a_cost_row_arriving_mid_answer_waits_until_the_answer_is_whole() -> Non
     assert _lines(mid) == (), "a row for the round does not land inside the answer it is about"
 
     done = stage.push(AssistantText(session=SESSION, turn=1, text="the answer"), width=80)
-    assert _lines(done) == ("the answer", "turn 1 tokens 10+5"), (
+    assert _lines(done) == ("the answer", "Turn 1 tokens 10+5"), (
         "the answer is said once, and the cost of the round follows it"
     )
 

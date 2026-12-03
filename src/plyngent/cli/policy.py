@@ -189,8 +189,8 @@ class Policy:
         Once, at the start, because a person who typed ``--afk-danger`` needs to know it took effect
         — and it is the one line that says what every later ``afk: allowed`` on a heavy question means.
         """
-        return "afk: the heaviest questions are answered with a yes too"
+        return "Afk: the heaviest questions are answered with a yes too"
 
     def said(self, answered: Answered) -> str:
         """The line one answered question leaves: which policy, and which way it went."""
-        return f"{answered.policy}: {'allowed' if answered.accepted else 'refused'}"
+        return f"{answered.policy.capitalize()}: {'allowed' if answered.accepted else 'refused'}"

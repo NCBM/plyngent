@@ -84,7 +84,7 @@ async def test_a_command_is_heard_while_a_write_back_waits_on_its_endpoint(
         await _arrived(site)
         await story.press("ctrl-c")
         await story.type("/goal")
-        await story.until("goal off")
+        await story.until("Goal off")
 
         assert "written back to" not in " ".join(story.screen()), (
             "the command after the interruption was answered while the endpoint was still holding the write-back"

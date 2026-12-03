@@ -415,15 +415,15 @@ def help_text(catalog: Catalog) -> str:
     spelled.append((f"{SLASH}{ROUTED} [<name>]", ROUTED_NOTE))
     spelled.append((f"{SLASH}{ASIDE} {ASIDE_USAGE}", ASIDE_NOTE))
     width = max((len(usage) for usage, _ in spelled), default=0) + 2
-    lines = ["commands you can type:", *(f" {usage:<{width}}{summary}" for usage, summary in spelled)]
+    lines = ["Commands you can type:", *(f" {usage:<{width}}{summary}" for usage, summary in spelled)]
     lines.append(
-        "the same commands, shorter: "
+        "The same commands, shorter: "
         + ", ".join(f"{SLASH}{word} = {SLASH}{tag}" for word, tag in catalog.aliases.items())
     )
     if catalog.withheld:
         refused = ", ".join(f"{SLASH}{tag} ({why})" for tag, why in catalog.withheld.items())
-        lines.append(f"not from here: {refused}")
-    lines.append("anything else you type is a message")
+        lines.append(f"Not from here: {refused}")
+    lines.append("Anything else you type is a message")
     return "\n".join(lines)
 
 

@@ -52,9 +52,9 @@ async def test_a_plan_that_is_not_finished_keeps_the_conversation_going(story_wi
     await story.type("write the parser")
     await story.finished(turn=3)
 
-    assert "turn 1 started (chat)" in story.screen()
-    assert "turn 2 started (goal)" in story.screen(), "the second turn is the kernel's, and it says so"
-    assert "turn 3 started (goal)" in story.screen()
+    assert "Turn 1 started (chat)" in story.screen()
+    assert "Turn 2 started (goal)" in story.screen(), "the second turn is the kernel's, and it says so"
+    assert "Turn 3 started (goal)" in story.screen()
 
     asked = story.requests()
     assert "Carrying on:" not in asked[0].system, "a turn somebody typed at is not a turn carrying on"
@@ -73,9 +73,9 @@ async def test_a_goal_turn_that_did_nothing_does_not_drive_another(story_with: S
     await story.type("/goal on")
     await story.type("write the parser")
     await story.finished(turn=2)
-    await story.until("turn 2 finished")
+    await story.until("Turn 2 finished")
 
-    assert "turn 3 started" not in "\n".join(story.screen()), "the chain ends with the turn that acted on nothing"
+    assert "Turn 3 started" not in "\n".join(story.screen()), "the chain ends with the turn that acted on nothing"
     assert len(story.requests()) == 3, "one asking for the plan, one to end that turn, and the goal turn's own"
 
 
@@ -88,7 +88,7 @@ async def test_the_switch_is_off_until_a_person_turns_it_on(story_with: Scripted
     await story.finished(1)
 
     assert len(story.requests()) == 2, "a turn that left work in the plan ends the turn all the same"
-    assert "turn 2" not in "\n".join(story.screen())
+    assert "Turn 2" not in "\n".join(story.screen())
 
 
 async def test_the_switch_says_where_it_stands(story_with: Scripted) -> None:
@@ -101,16 +101,16 @@ async def test_the_switch_says_where_it_stands(story_with: Scripted) -> None:
     story = await story_with()
 
     await story.type("/goal")
-    await story.until("goal off: the plan waits (from group 0 up; the plan is empty)")
+    await story.until("Goal off: the plan waits (from group 0 up; the plan is empty)")
 
     await story.type("/goal on")
-    await story.until("goal on: an unfinished plan keeps this conversation going (from group 0 up; the plan is empty)")
+    await story.until("Goal on: an unfinished plan keeps this conversation going (from group 0 up; the plan is empty)")
 
     await story.type("/goal")
-    await story.fresh("goal on: an unfinished plan keeps this conversation going")
+    await story.fresh("Goal on: an unfinished plan keeps this conversation going")
     assert story.screen()[-2:] == (
-        "goal on: an unfinished plan keeps this conversation going (from group 0 up; the plan is empty)",
-        "goal on: an unfinished plan keeps this conversation going (from group 0 up; the plan is empty)",
+        "Goal on: an unfinished plan keeps this conversation going (from group 0 up; the plan is empty)",
+        "Goal on: an unfinished plan keeps this conversation going (from group 0 up; the plan is empty)",
     ), "asking twice says the same thing, and moves nothing"
 
 
@@ -119,7 +119,7 @@ async def test_a_client_cannot_start_a_goal_turn(story_with: Scripted) -> None:
     story = await story_with()
 
     assert story.client.submit(Submit(session=story.session, kind=TurnKind.GOAL, text="carry on"))
-    await story.until("turn refused: a turn is started by a person or by an unfinished plan")
+    await story.until("Turn refused: a turn is started by a person or by an unfinished plan")
 
     assert story.requests() == (), "and nothing was asked of the model"
 
@@ -139,9 +139,9 @@ async def test_the_switch_and_its_floor_are_still_there_after_a_restart(tmp_path
     first = await Story.start(root, transport=transport, model=ScriptedModel([]), journal=journal)
     try:
         await first.type("/goal on")
-        await first.until("goal on")
+        await first.until("Goal on")
         await first.type("/goal --depth 2")
-        await first.until("goal on: an unfinished plan keeps this conversation going (from group 2 up")
+        await first.until("Goal on: an unfinished plan keeps this conversation going (from group 2 up")
         assert await first.stop() == 0
     finally:
         await first.close()
@@ -150,7 +150,7 @@ async def test_the_switch_and_its_floor_are_still_there_after_a_restart(tmp_path
     try:
         await second.type("/goal")
         await second.until(
-            "goal on: an unfinished plan keeps this conversation going (from group 2 up; the plan is empty)"
+            "Goal on: an unfinished plan keeps this conversation going (from group 2 up; the plan is empty)"
         )
     finally:
         await second.close()
@@ -202,12 +202,12 @@ async def test_a_plan_drives_as_many_turns_as_the_program_allows_and_then_stops(
     await story.type("/goal on")
     await story.type("write the parser")
     await story.finished(turn=3)
-    await story.until("goal off: the plan waits")
+    await story.until("Goal off: the plan waits")
 
     screen = "\n".join(story.screen())
-    assert "turn 4 started" not in screen, "the chain stopped at the number this program allows"
+    assert "Turn 4 started" not in screen, "the chain stopped at the number this program allows"
     assert len(story.requests()) == 6, "three turns of two rounds, and no fourth"
-    assert "goal off: the plan waits (from group 0 up; the top group is 0)" in screen, (
+    assert "Goal off: the plan waits (from group 0 up; the top group is 0)" in screen, (
         "and the switch says so, where a switch left on would be a promise nothing is keeping"
     )
 
@@ -229,12 +229,12 @@ async def test_a_plan_broken_down_less_deeply_than_the_floor_does_not_drive(stor
     await story.type("/goal --depth 1")
     await story.type("write the parser")
     await story.finished(turn=1)
-    await story.until("goal off: the plan waits")
+    await story.until("Goal off: the plan waits")
 
     screen = "\n".join(story.screen())
-    assert "turn 2 started" not in screen, "the floor is above where this plan stands"
+    assert "Turn 2 started" not in screen, "the floor is above where this plan stands"
     assert len(story.requests()) == 2, "so the two rounds of the one turn are every request there is"
-    assert "goal off: the plan waits (from group 1 up; the top group is 0)" in screen
+    assert "Goal off: the plan waits (from group 1 up; the top group is 0)" in screen
 
 
 async def test_a_plan_broken_down_to_the_floor_drives(story_with: Scripted) -> None:
@@ -249,7 +249,7 @@ async def test_a_plan_broken_down_to_the_floor_drives(story_with: Scripted) -> N
 
     await story.type("/goal on")
     await story.type("/goal --depth 1")
-    await story.type("plan it")
+    await story.type("Plan it")
     await story.finished(turn=2)
 
-    assert "turn 2 started (goal)" in story.screen(), "the TOP group is group 1, which is the floor"
+    assert "Turn 2 started (goal)" in story.screen(), "the TOP group is group 1, which is the floor"

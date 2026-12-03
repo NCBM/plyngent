@@ -30,10 +30,10 @@ if TYPE_CHECKING:
 
     type Scripted = Callable[..., Awaitable[Story]]
 
-WRITTEN = re.compile(r"prune e\d+ written \((\d+) withheld\)")
+WRITTEN = re.compile(r"Prune e\d+ written \((\d+) withheld\)")
 """The checkpoint on the screen: the row, and how many entries it put aside."""
 
-NOTICED = re.compile(r"notice e\d+ written: \d+ earlier entries put aside to fit the window")
+NOTICED = re.compile(r"Notice e\d+ written: \d+ earlier entries put aside to fit the window")
 """And the line the model is owed about it, said at the boundary where it can be read."""
 
 HIDDEN = (
@@ -78,7 +78,7 @@ async def test_a_conversation_that_outgrows_its_window_puts_the_oldest_rounds_as
     await story.finished(1)
     await story.type("a second question")
     await story.finished(2)
-    await story.until("prune e")
+    await story.until("Prune e")
 
     assert story.requests()[0].messages == (User(text="a first question"),), (
         "the first request carried the whole conversation, because it fitted"
@@ -122,7 +122,7 @@ async def test_a_route_that_counts_three_times_as_much_is_measured_at_what_it_ch
     await story.finished(1)
     await story.type("a second question")
     await story.finished(2)
-    await story.until("prune e")
+    await story.until("Prune e")
 
     assert story.requests()[0].messages == (User(text="a first question"),), (
         "nothing had been measured yet, so the first request carried the whole conversation"
@@ -148,7 +148,7 @@ async def test_a_summary_of_a_conversation_that_does_not_fit_leaves_the_beginnin
     await story.type("a first question")
     await story.finished()
     await story.type("/compact")
-    await story.until("summary e")
+    await story.until("Summary e")
 
     asked = story.requests()[-1]
     assert asked.system.startswith("You are a professional coding agent"), "a compaction keeps who is writing"
@@ -170,9 +170,9 @@ async def test_a_conversation_that_cannot_fit_at_all_ends_at_the_wall(story_with
     story = await story_with(text("hello"), routes=(_route("narrow", window=1_000),), route="narrow")
 
     await story.type("hi")
-    await story.until("turn 1 failed")
+    await story.until("Turn 1 failed")
 
-    failed = [line for line in story.screen() if line.startswith("turn 1 failed")]
+    failed = [line for line in story.screen() if line.startswith("Turn 1 failed")]
     assert failed and "limit" in failed[0], f"the turn says where it stopped: {story.screen()!r}"
     assert "needs" in failed[0] and "holds" in failed[0], "and how big it was against how big the room is"
     assert story.requests() == (), "nothing was sent: a request that cannot be read back is not worth making"

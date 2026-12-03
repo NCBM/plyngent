@@ -43,7 +43,7 @@ async def _told(story: Story) -> str:
     The turn is waited for first: a tool hands its work to a thread — a directory walked, a program
     started, a file taken to the trash — and the request that carries the result comes after that.
     """
-    await story.until("turn 1 finished")
+    await story.until("Turn 1 finished")
     (_, second) = story.requests()
     said = second.messages[-1]
     assert isinstance(said, Result), "the answer after a call carries what came of it"

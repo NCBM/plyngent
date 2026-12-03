@@ -67,7 +67,7 @@ async def test_a_turn_says_what_it_cost(story_with: Scripted) -> None:
     await story.type("hi")
     await story.finished()
 
-    tally = [line for line in story.notices() if line.startswith("turn 1 ")]
+    tally = [line for line in story.notices() if line.startswith("Turn 1 ")]
     assert tally, story.notices()
     assert "1 step" in tally[0], "one request to the model, and 'one step', not '1 steps'"
     assert "1200+30 tokens" in tally[0], "what was sent and what came back"
@@ -124,9 +124,9 @@ async def test_a_call_says_how_long_it_took(story_with: Scripted) -> None:
     await story.answer("y")
     await story.finished()
 
-    cost = [line for line in story.screen() if line.startswith("took ")]
+    cost = [line for line in story.screen() if line.startswith("Took ")]
     assert len(cost) == 1, "one row under one call, on the stream the call itself is on"
-    assert re.fullmatch(r"took \d+ ms", cost[0]), "the kernel's own measurement, and it is a number"
+    assert re.fullmatch(r"Took \d+ ms", cost[0]), "the kernel's own measurement, and it is a number"
 
 
 async def test_a_plain_lane_draws_nothing(story_with: Scripted) -> None:

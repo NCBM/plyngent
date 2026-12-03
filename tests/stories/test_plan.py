@@ -42,7 +42,7 @@ async def test_a_write_waits_for_a_person_at_the_heaviest_level(story_with: Scri
     )
 
     await story.type("/plan on")
-    await story.until("plan on: a write waits for a person's yes")
+    await story.until("Plan on: a write waits for a person's yes")
     await story.type("write the notes")
     await story.asked_a_question()
 
@@ -62,7 +62,7 @@ async def test_a_read_runs_unasked_and_the_mode_is_in_no_prompt(story_with: Scri
     _ = (story.workspace / "notes.txt").write_text("one\n", encoding="utf-8")
 
     await story.type("/plan on")
-    await story.until("plan on: a write waits for a person's yes")
+    await story.until("Plan on: a write waits for a person's yes")
     await story.type("read the notes")
     await story.finished()
 
@@ -82,7 +82,7 @@ async def test_a_refusal_names_the_mode_and_says_what_to_do(story_with: Scripted
     )
 
     await story.type("/plan on")
-    await story.until("plan on: a write waits for a person's yes")
+    await story.until("Plan on: a write waits for a person's yes")
     await story.type("write the notes")
     await story.answer("n")
     await story.finished()
@@ -106,7 +106,7 @@ async def test_a_command_nobody_can_prove_read_only_still_asks(story_with: Scrip
     )
 
     await story.type("/plan on")
-    await story.until("plan on: a write waits for a person's yes")
+    await story.until("Plan on: a write waits for a person's yes")
     await story.type("say one")
     await story.asked_a_question()
 
@@ -129,7 +129,7 @@ async def test_a_question_nobody_answers_in_time_is_a_no(story_with: Scripted) -
     )
 
     await story.type("/plan on")
-    await story.until("plan on: a write waits for a person's yes")
+    await story.until("Plan on: a write waits for a person's yes")
     await story.type("write the notes")
     await story.finished()
 

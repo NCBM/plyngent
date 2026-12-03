@@ -1089,10 +1089,10 @@ class App:
         except Unanswered:
             return GONE
         if not any(row.id == entry for row in rows):
-            await self._terminal.tell(notice(f"no entry {entry} in this conversation; /history lists the ones there are"))
+            await self._terminal.tell(notice(f"No entry {entry} in this conversation; /history lists the ones there are"))
             return None
         self._cursor = entry
-        await self._terminal.tell(notice(f"continuing from {entry}"))
+        await self._terminal.tell(notice(f"Continuing from {entry}"))
         return None
 
     async def _answering(self, mode: AfkMode | None) -> int | None:
@@ -1109,7 +1109,7 @@ class App:
         if mode is not None:
             self.policy = self.policy.with_afk(mode)
             self._stage.answering(self.policy.mode)
-        await self._terminal.tell(notice(f"afk: {self.policy.afk_mode}"))
+        await self._terminal.tell(notice(f"Afk: {self.policy.afk_mode}"))
         if mode is AfkMode.DANGER:
             await self._terminal.tell(notice(self.policy.opening()))
         return None
@@ -1124,7 +1124,7 @@ class App:
         if mode is not None:
             self.policy = self.policy.with_yolo(mode)
             self._stage.answering(self.policy.mode)
-        await self._screen.tell(notice(f"yolo: {self.policy.yolo_mode}"))
+        await self._screen.tell(notice(f"Yolo: {self.policy.yolo_mode}"))
         return None
 
     async def _next_line(self) -> Line | None:

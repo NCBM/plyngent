@@ -97,7 +97,7 @@ async def test_a_path_that_is_not_a_directory_is_refused_by_name(story: Story, t
     missing = tmp_path / "not-a-tree"
 
     story.client.submit(Open(session=SESSION, workspace=str(missing)))
-    await story.until("workspace refused")
+    await story.until("Workspace refused")
 
     assert any(str(missing) in line and "not a directory" in line for line in story.screen()), story.screen()
 
@@ -108,7 +108,7 @@ async def test_a_tree_inside_one_already_open_is_refused(story: Story) -> None:
     inside.mkdir()
 
     story.client.submit(Open(session=SESSION, workspace=str(inside)))
-    await story.until("workspace refused")
+    await story.until("Workspace refused")
 
     assert any("overlaps a tree that is already open" in line for line in story.screen()), story.screen()
 
@@ -125,7 +125,7 @@ async def test_a_command_naming_a_tree_nothing_opened_is_refused_rather_than_obe
     second.mkdir()
 
     story.client.submit(Submit(session=SESSION, workspace=str(second), text="hello"))
-    await story.until("workspace refused")
+    await story.until("Workspace refused")
 
     assert any("no tree is open here by that name" in line for line in story.screen()), story.screen()
 
@@ -189,7 +189,7 @@ async def test_a_kernel_at_its_ceiling_refuses_one_more_tree(
     other.submit(Open(session="s1", workspace=str(second)))
     story.client.submit(Open(session=SESSION, workspace=str(second)))
 
-    await story.until("workspace refused")
+    await story.until("Workspace refused")
 
     assert any("as many trees open as it opens at once" in line for line in story.screen()), story.screen()
 
@@ -214,7 +214,7 @@ async def test_a_closed_tree_takes_its_conversations_and_every_connection_hears_
 
     assert told[0].workspace == str(second), "the tree that is gone"
     assert told[0].sessions == ("s1",), "and the conversations that went with it"
-    await story.until(f"closed {second}")
+    await story.until(f"Closed {second}")
 
     assert any("it held s1" in line for line in story.screen()), story.screen()
 
@@ -225,7 +225,7 @@ async def test_a_tree_nothing_opened_is_not_closed(story: Story, tmp_path: Path)
     never.mkdir()
 
     story.client.submit(CloseWorkspace(workspace=str(never)))
-    await story.until("workspace refused")
+    await story.until("Workspace refused")
 
     assert any("no tree is open here by that name" in line for line in story.screen()), story.screen()
 

@@ -93,8 +93,8 @@ async def test_a_person_can_ask_the_program_what_skills_it_has(story_with: Scrip
     rows = [line for line in told_ if "[mine-user]" in line or "[theirs-user]" in line]
     assert [row.split("  ")[0].strip() for row in rows] == ["alpha", "beta"], "one row per name, in name order"
     assert rows[0].endswith(" — the first"), "the description is what a person reads the row for"
-    assert "shadowed: beta — mine-user wins (also theirs-user)" in told_, "the copy that lost is not hidden"
-    assert any(line.startswith("roots without a directory: ") for line in told_), (
+    assert "Shadowed: beta — mine-user wins (also theirs-user)" in told_, "the copy that lost is not hidden"
+    assert any(line.startswith("Roots without a directory: ") for line in told_), (
         "a root with nothing in it is said, not left out"
     )
 
@@ -104,9 +104,9 @@ async def test_a_program_with_no_skill_store_says_so(story_with: Scripted) -> No
     story = await story_with(text("one"))
 
     await story.type("/skills")
-    await story.wrote("no skills were found")
+    await story.wrote("No skills were found")
 
-    assert "no skills were found" in story.notices()
+    assert "No skills were found" in story.notices()
 
 
 async def test_a_listing_says_what_there_is_and_where_it_came_from(story_with: Scripted, tmp_path: Path) -> None:

@@ -854,14 +854,14 @@ class Stage:
 
     def _tally(self, turn: int) -> Shown:
         """One row saying what the turn cost, in the three numbers a person can act on."""
-        fields = [f"turn {turn}", _counted(self._steps, "step"), _counted(self._calls, "call")]
+        fields = [f"Turn {turn}", _counted(self._steps, "step"), _counted(self._calls, "call")]
         if self._steps:
             fields.append(f"{self._prompt}+{self._completion} tokens")
         return self._end("  ".join(fields))
 
     def _cost(self, elapsed_ms: int) -> str:
         """How long one call took, said the way this lane says a thing."""
-        return f"{CORNER} {elapsed_ms} ms" if self._decorated else f"took {elapsed_ms} ms"
+        return f"{CORNER} {elapsed_ms} ms" if self._decorated else f"Took {elapsed_ms} ms"
 
     def _bar(self, text: str) -> Shown:
         """A row this client draws down the side of the screen, or the same row without a side."""
@@ -892,7 +892,7 @@ def _said(event: _Said) -> tuple[_Row, ...]:
             # decides that, and this is the same line for a reader that asked for it directly.
             return tuple((session, Shown(line, "thought")) for line in (text.splitlines() or [""]))
         case ToolCalled(session=session, tool=tool, intention=intention):
-            text = f"calling {tool}" + (f": {intention}" if intention else "")
+            text = f"Calling {tool}" + (f": {intention}" if intention else "")
             return ((session, Shown(text, "tool")),)
         case ToolReturned(session=session, tool=tool, status=status, summary=summary):
             return ((session, Shown(f"{tool} {status}: {summary}", "tool")),)
@@ -908,16 +908,16 @@ def _turned(event: _Turned) -> tuple[_Row, ...]:
     """
     match event:
         case TurnStarted(session=session, turn=turn, kind=kind):
-            return ((session, Shown(f"turn {turn} started ({kind})", "notice")),)
+            return ((session, Shown(f"Turn {turn} started ({kind})", "notice")),)
         case TurnFinished(session=session, turn=turn, reason=reason, failure=failure):
-            said = f"turn {turn} failed ({failure}): {reason}" if failure else _finished(turn, reason)
+            said = f"Turn {turn} failed ({failure}): {reason}" if failure else _finished(turn, reason)
             return ((session, Shown(said, "refusal" if failure else "notice")),)
         case TurnRefused(session=session, reason=reason, holder=holder, entry=entry, limit=limit):
             holder_note = f" (turn {holder} is in the way)" if holder else ""
             said = _why(reason).format(entry=entry, session=session, limit=limit)
-            return ((session, Shown(f"turn refused: {said}{holder_note}", "refusal")),)
+            return ((session, Shown(f"Turn refused: {said}{holder_note}", "refusal")),)
         case OfferRefused(name=name, reason=reason):
-            said = f"offer refused: {name} — {_why(reason)}" if name else f"offer refused: {_why(reason)}"
+            said = f"Offer refused: {name} — {_why(reason)}" if name else f"Offer refused: {_why(reason)}"
             return (("", Shown(said, "refusal")),)
         case _ as never:
             assert_never(never)
@@ -942,7 +942,7 @@ def held(answer: AnyReply, *, brief: bool = False) -> tuple[str, ...]:  # noqa: 
     match answer:
         case GrantTable(reached=reached):
             if not reached:
-                return ("nothing outside this workspace is allowed",)
+                return ("Nothing outside this workspace is allowed",)
             return tuple(f"{one.path}: {one.mode}" for one in reached)
         case ModelTable(route=route, current=current, models=models):
             return _model_table(route, current, models, brief=brief)
@@ -952,7 +952,7 @@ def held(answer: AnyReply, *, brief: bool = False) -> tuple[str, ...]:  # noqa: 
             return _listing(route, ids, problem)
         case Forest(entries=entries):
             if not entries:
-                return ("this conversation has nothing in it yet",)
+                return ("This conversation has nothing in it yet",)
             return tuple(
                 f"{entry.id} {entry.kind}" + (f": {entry.preview}" if entry.preview else "") for entry in entries
             )
@@ -974,12 +974,12 @@ def _model_table(route: str, current: str, models: tuple[ModelRow, ...], *, brie
     has chosen nothing, which is a state a person can be in — the kernel never fills it in.
     """
     if not route:
-        return ("no route answers this conversation",)
+        return ("No route answers this conversation",)
     said = f"{route}: {current or 'no model chosen'}"
     if brief:
         return (said,)
     if not models:
-        return (said, "and it describes none: any id its endpoint knows may be named")
+        return (said, "And it describes none: any id its endpoint knows may be named")
     return (said, *(f"  {one.name}{_room(one)}{_mine(one.name, current)}" for one in models))
 
 
@@ -990,9 +990,9 @@ def _route_table(current: str, routes: tuple[RouteRow, ...]) -> tuple[str, ...]:
     rows are the table that answer was chosen from. ``dialect`` is shown because two names pointing at the
     same gateway are told apart by nothing else, and ``provider`` only when the file named one.
     """
-    said = f"this conversation asks {current}" if current else "this conversation asks no route"
+    said = f"This conversation asks {current}" if current else "This conversation asks no route"
     if not routes:
-        return (said, "and this program has none: nothing can be asked")
+        return (said, "And this program has none: nothing can be asked")
     return (said, *(f"  {one.name}  {one.dialect}{_provider(one)}{_mine(one.name, current)}" for one in routes))
 
 
@@ -1009,7 +1009,7 @@ def _listing(route: str, ids: tuple[str, ...], problem: PersistProblem | None) -
     that never existed.
     """
     if not route:
-        return ("no route answers this conversation",)
+        return ("No route answers this conversation",)
     if problem is not None:
         return (f"{route} did not say which ids it has ({problem})",)
     if not ids:
@@ -1046,7 +1046,7 @@ def unfinished(forest: Forest, live: tuple[LiveTurn, ...]) -> tuple[str, ...]:
     """
     running = {turn.turn for turn in live}
     return tuple(
-        f"turn {number} has rows and no end: nothing settled it"
+        f"Turn {number} has rows and no end: nothing settled it"
         for number in forest.unfinished
         if number not in running
     )
@@ -1060,9 +1060,9 @@ def _live(turns: tuple[LiveTurn, ...]) -> tuple[str, ...]:
     a turn continues is said only when the turn has one: a root has nothing to be after.
     """
     if not turns:
-        return ("nothing is running in this conversation",)
+        return ("Nothing is running in this conversation",)
     return tuple(
-        f"turn {one.turn} {one.kind} is running" + (f", continuing {one.begin_after}" if one.begin_after else "")
+        f"Turn {one.turn} {one.kind} is running" + (f", continuing {one.begin_after}" if one.begin_after else "")
         for one in turns
     )
 
@@ -1080,11 +1080,11 @@ def _skill_table(
         f"{row.name.ljust(width)}  [{row.root}]  {row.path} — {row.description or '(no description)'}" for row in skills
     ]
     if not skills:
-        rows = ["no skills were found"]
-    rows.extend(f"shadowed: {one.name} — {one.winner} wins (also {', '.join(one.copied)})" for one in shadowed)
+        rows = ["No skills were found"]
+    rows.extend(f"Shadowed: {one.name} — {one.winner} wins (also {', '.join(one.copied)})" for one in shadowed)
     rows.extend(f"{row.name}: {issue}" for row in skills for issue in row.issues)
     if absent:
-        rows.append("roots without a directory: " + ", ".join(f"{root.path} ({root.label})" for root in absent))
+        rows.append("Roots without a directory: " + ", ".join(f"{root.path} ({root.label})" for root in absent))
     return tuple(rows)
 
 
@@ -1099,7 +1099,7 @@ def _plugin_table(plugins: tuple[PluginRow, ...]) -> tuple[str, ...]:
     state of one whose tools are only made when a conversation wants them.
     """
     if not plugins:
-        return ("no plugins: this program was started with none",)
+        return ("No plugins: this program was started with none",)
     return tuple(
         f"{row.name} [{row.state}] {row.origin or 'declared here'} — groups: "
         + (", ".join(row.groups) if row.groups else "none")
@@ -1161,13 +1161,13 @@ def _connection(event: KernelLeaving | SessionsListed | WorkspaceClosed | SpaceS
     """
     match event:
         case KernelLeaving(reason=reason):
-            return (("", Shown(f"the kernel is leaving{': ' + reason if reason else ''}", "notice")),)
+            return (("", Shown(f"The kernel is leaving{': ' + reason if reason else ''}", "notice")),)
         case SessionsListed(sessions=sessions):
-            said = f"sessions: {', '.join(_listed(item) for item in sessions) if sessions else 'none'}"
+            said = f"Sessions: {', '.join(_listed(item) for item in sessions) if sessions else 'none'}"
             return (("", Shown(said, "notice")),)
         case WorkspaceClosed(workspace=workspace, sessions=sessions):
             held = f"; it held {', '.join(sessions)}" if sessions else ""
-            return (("", Shown(f"closed {workspace}{held}", "notice")),)
+            return (("", Shown(f"Closed {workspace}{held}", "notice")),)
         case SpaceSet(verb=verb, changed=changed, members=members):
             return (("", Shown(_space(verb, changed, members), "notice")),)
         case _ as never:
@@ -1183,8 +1183,8 @@ def _space(verb: SpaceVerb, changed: str, members: tuple[TreeRow, ...]) -> str:
     """
     listed = ", ".join(f"{one.label} ({one.path})" for one in members) if members else "no other tree"
     if verb is SpaceVerb.LIST:
-        return f"this space reaches: {listed}"
-    act = "gathered" if verb is SpaceVerb.ADD else "let go"
+        return f"This space reaches: {listed}"
+    act = "Gathered" if verb is SpaceVerb.ADD else "Let go"
     return f"{act} {changed}; this space reaches: {listed}"
 
 
@@ -1197,42 +1197,42 @@ def _setting(event: _Settled) -> tuple[_Row, ...]:  # noqa: PLR0911, C901 — on
     """
     match event:
         case Seeded(session=session, source=source, count=count):
-            return ((session, Shown(f"seeded {count} messages from {source}", "notice")),)
+            return ((session, Shown(f"Seeded {count} messages from {source}", "notice")),)
         case Compacted(session=session, entry=entry, chars=chars):
-            return ((session, Shown(f"summary {entry} written ({chars} chars)", "notice")),)
+            return ((session, Shown(f"Summary {entry} written ({chars} chars)", "notice")),)
         case Pruned(session=session, entry=entry, targets=targets):
-            return ((session, Shown(f"prune {entry} written ({len(targets)} withheld)", "notice")),)
+            return ((session, Shown(f"Prune {entry} written ({len(targets)} withheld)", "notice")),)
         case DocumentStored(session=session, document=document, chars=chars):
-            return ((session, Shown(f"document {document} kept ({chars} chars)", "notice")),)
+            return ((session, Shown(f"Document {document} kept ({chars} chars)", "notice")),)
         case Routed(session=session, route=route, epoch=epoch):
-            return ((session, Shown(f"route: {route or 'none'} (epoch {epoch})", "notice")),)
+            return ((session, Shown(f"Route: {route or 'none'} (epoch {epoch})", "notice")),)
         case ModelSet(session=session, model=model, epoch=epoch):
-            return ((session, Shown(f"model: {model or 'none'} (epoch {epoch})", "notice")),)
+            return ((session, Shown(f"Model: {model or 'none'} (epoch {epoch})", "notice")),)
         case Persisted(session=session, route=route, path=path):
             return ((session, Shown(f"{route} written back to {path}", "notice")),)
         case PersistRefused(session=session, problem=problem):
-            return ((session, Shown(f"nothing was written: {_PERSIST_SENTENCES[problem]}", "refusal")),)
+            return ((session, Shown(f"Nothing was written: {_PERSIST_SENTENCES[problem]}", "refusal")),)
         case GoalSet(session=session, mode=mode, depth=depth, top=top):
             said = "an unfinished plan keeps this conversation going" if mode is GoalMode.ON else "the plan waits"
             here = "the plan is empty" if top < 0 else f"the top group is {top}"
-            return ((session, Shown(f"goal {mode}: {said} (from group {depth} up; {here})", "notice")),)
+            return ((session, Shown(f"Goal {mode}: {said} (from group {depth} up; {here})", "notice")),)
         case PlanSet(session=session, mode=mode):
             said = "a write waits for a person's yes" if mode is PlanMode.ON else "a write runs as it did"
-            return ((session, Shown(f"plan {mode}: {said}", "notice")),)
+            return ((session, Shown(f"Plan {mode}: {said}", "notice")),)
         case RolledBack(session=session, revision=revision, target=target, restored=restored):
             counted = "1 path" if len(restored) == 1 else f"{len(restored)} paths"
-            said = f"rolled back to {target[:8]}: {counted} put back ({revision[:8]})"
+            said = f"Rolled back to {target[:8]}: {counted} put back ({revision[:8]})"
             return ((session, Shown(said, "notice")),)
         case GrantRevoked(session=session, path=path, revoked=revoked):
             said = f"{path} is no longer allowed" if revoked else f"{path} was not allowed"
             return ((session, Shown(said, "notice")),)
         case Noticed(session=session, entry=entry, summary=summary):
-            return ((session, Shown(f"notice {entry} written: {summary}", "notice")),)
+            return ((session, Shown(f"Notice {entry} written: {summary}", "notice")),)
         case Renamed(session=session, name=name):
-            said = f"named {name}" if name else "name cleared"
+            said = f"Named {name}" if name else "Name cleared"
             return ((session, Shown(said, "notice")),)
         case Deleted(session=session):
-            return ((session, Shown("removed from the list, and its rows kept", "notice")),)
+            return ((session, Shown("Removed from the list, and its rows kept", "notice")),)
         case _ as never:
             assert_never(never)
 
@@ -1260,7 +1260,7 @@ def _diffed(event: _Diffed, *, diff: bool = True) -> tuple[_Row, ...]:
                         (session, Shown(f"… {len(shown) - DIFF_ROWS} more rows in {revision[:8]}", "notice")),
                     )
             if truncated:
-                rows.append((session, Shown(f"the rest is kept under {revision}", "notice")))
+                rows.append((session, Shown(f"The rest is kept under {revision}", "notice")))
             return tuple(rows)
         case _ as never:
             assert_never(never)
@@ -1291,36 +1291,36 @@ def _declined(event: _Declined) -> tuple[_Row, ...]:  # noqa: PLR0911, C901 — 
     match event:
         case CompactRefused(session=session, reason=reason, entry=entry):
             said = _why(reason).format(entry=entry, session=session)
-            return ((session, Shown(f"compact refused: {said}", "refusal")),)
+            return ((session, Shown(f"Compact refused: {said}", "refusal")),)
         case PruneRefused(session=session, reason=reason, entry=entry):
             said = _why(reason).format(entry=entry, session=session)
-            return ((session, Shown(f"prune refused: {said}", "refusal")),)
+            return ((session, Shown(f"Prune refused: {said}", "refusal")),)
         case ExportRefused(session=session, reason=reason, entry=entry, chars=chars, limit=limit):
             said = _why(reason).format(entry=entry, session=session, chars=chars, limit=limit)
-            return ((session, Shown(f"export refused: {said}", "refusal")),)
+            return ((session, Shown(f"Export refused: {said}", "refusal")),)
         case ResumeRefused(session=session, reason=reason, store=store):
             said = _why(reason).format(store=store, session=session)
-            return ((session, Shown(f"resume refused: {said}", "refusal")),)
+            return ((session, Shown(f"Resume refused: {said}", "refusal")),)
         case SeedRefused(session=session, reason=reason, source=source, entry=entry):
             said = _why(reason).format(entry=entry, source=source, session=session)
-            return ((session, Shown(f"seed refused: {said}", "refusal")),)
+            return ((session, Shown(f"Seed refused: {said}", "refusal")),)
         case RouteRefused(session=session, reason=reason, route=route):
             said = _why(reason).format(route=route, session=session)
-            return ((session, Shown(f"route refused: {said}", "refusal")),)
+            return ((session, Shown(f"Route refused: {said}", "refusal")),)
         case GoalRefused(session=session, reason=reason):
             said = _why(reason).format(session=session)
-            return ((session, Shown(f"goal refused: {said}", "refusal")),)
+            return ((session, Shown(f"Goal refused: {said}", "refusal")),)
         case SessionRefused(session=session, reason=reason):
             said = _why(reason).format(session=session)
-            return ((session, Shown(f"session refused: {said}", "refusal")),)
+            return ((session, Shown(f"Session refused: {said}", "refusal")),)
         case RollbackRefused(session=session, reason=reason, path=path, version=version, detail=detail):
             said = _why(reason).format(
                 path=path, version=version[:8], detail=f": {detail}" if detail else "", session=session
             )
-            return ((session, Shown(f"rollback refused: {said}", "refusal")),)
+            return ((session, Shown(f"Rollback refused: {said}", "refusal")),)
         case WorkspaceRefused(session=session, workspace=workspace, reason=reason):
             said = _why(reason).format(workspace=workspace, session=session)
-            return ((session, Shown(f"workspace refused: {said}", "refusal")),)
+            return ((session, Shown(f"Workspace refused: {said}", "refusal")),)
         case _ as never:
             assert_never(never)
 
@@ -1410,16 +1410,16 @@ def _asking(event: _Asked) -> tuple[_Row, ...]:
     """
     match event:
         case Usage(session=session, turn=turn, prompt=prompt, completion=completion, cached=cached):
-            return ((session, Shown(f"turn {turn} tokens {prompt}+{completion}{_cache(cached)}", "usage")),)
+            return ((session, Shown(f"Turn {turn} tokens {prompt}+{completion}{_cache(cached)}", "usage")),)
         case AnswerCut(session=session, turn=turn, reason=reason):
-            return ((session, Shown(f"turn {turn} answer was cut short ({reason})", "usage")),)
+            return ((session, Shown(f"Turn {turn} answer was cut short ({reason})", "usage")),)
         case _ as never:
             assert_never(never)
 
 
 def _finished(turn: int, reason: str) -> str:
     """A turn that ran, with the reason it stopped when it was stopped, and nothing when it ended by itself."""
-    return f"turn {turn} finished" + (f": {reason}" if reason else "")
+    return f"Turn {turn} finished" + (f": {reason}" if reason else "")
 
 
 def _cache(cached: int | None) -> str:

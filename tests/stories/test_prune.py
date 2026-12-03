@@ -25,13 +25,13 @@ if TYPE_CHECKING:
 
     type Scripted = Callable[..., Awaitable[Story]]
 
-WRITTEN = re.compile(r"prune e\d+ written \((\d+) withheld\)")
+WRITTEN = re.compile(r"Prune e\d+ written \((\d+) withheld\)")
 """The line a prune earns on the screen, with a count of what it hid."""
 
-NOTICED = re.compile(r"notice e\d+ written: the person hid 1 earlier entry")
+NOTICED = re.compile(r"Notice e\d+ written: the person hid 1 earlier entry")
 """The line the elision itself earns, at the boundary where it is said to the model."""
 
-LISTED = re.compile(r"sessions: main \((e\d+)\)")
+LISTED = re.compile(r"Sessions: main \((e\d+)\)")
 """What a listing says about a session that has a head: the name, and where the conversation ends."""
 
 ELISION = (
@@ -50,7 +50,7 @@ async def test_a_prune_hides_what_it_names_from_the_next_turn(story_with: Script
     (entry,) = await _ending(story)
 
     await story.type(f'/prune --targets {entry} --reason "said too much"')
-    await story.until("prune e")
+    await story.until("Prune e")
     await story.type("a second thought")
     await story.finished(2)
 
@@ -72,13 +72,13 @@ async def test_a_prune_that_names_nothing_writes_nothing(story_with: Scripted) -
     asked = len(story.requests())
 
     await story.type("/prune")
-    await story.until("prune refused: a prune with no entries hides nothing")
+    await story.until("Prune refused: a prune with no entries hides nothing")
     await story.type("/prune --targets e999")
-    await story.until("prune refused: no entry 'e999'")
+    await story.until("Prune refused: no entry 'e999'")
 
     assert story.screen()[-2:] == (
-        "prune refused: a prune with no entries hides nothing",
-        "prune refused: no entry 'e999' in session main: a prune can only hide an entry that exists",
+        "Prune refused: a prune with no entries hides nothing",
+        "Prune refused: no entry 'e999' in session main: a prune can only hide an entry that exists",
     ), "a prune that half happened would be a history nobody can account for, so a bad list writes nothing"
     assert len(story.requests()) == asked, "and nothing was written, so nothing was asked differently"
 
@@ -86,7 +86,7 @@ async def test_a_prune_that_names_nothing_writes_nothing(story_with: Scripted) -
 async def _ending(story: Story) -> tuple[str, ...]:
     """Where this session's conversation ends, read off the listing the way a person would."""
     await story.type("/sessions")
-    await story.until("sessions: main")
+    await story.until("Sessions: main")
     listed = [line for line in story.screen() if LISTED.fullmatch(line)]
     assert listed, f"the listing did not name a head: {story.screen()!r}"
     found = LISTED.fullmatch(listed[-1])

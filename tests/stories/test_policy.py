@@ -48,9 +48,9 @@ async def test_a_policy_that_says_yes_stops_at_the_question_nothing_undoes(story
         "the light and the ordinary question were answered; the one nothing here can undo was not"
     )
     assert (story.workspace / "notes.txt").read_text(encoding="utf-8") == "hello"
-    assert [line for line in story.notices() if line.startswith("yolo:")] == [
-        "yolo: allowed",
-        "yolo: allowed",
+    assert [line for line in story.notices() if line.startswith("Yolo:")] == [
+        "Yolo: allowed",
+        "Yolo: allowed",
     ], "every question a policy answered leaves a line saying which policy and which way"
     assert [(row.tool, row.by, row.policy, row.accepted) for row in await _answered(story)] == [
         ("write_file", "policy", "yolo", True),
@@ -73,7 +73,7 @@ async def test_afk_answers_each_question_as_its_own_silence_would_have(story_wit
 
     assert story.questions() == (), "nothing was put to somebody who said they were not there"
     assert (story.workspace / "notes.txt").read_text(encoding="utf-8") == "hi", "and the ordinary one's no held"
-    assert [line for line in story.notices() if line.startswith("afk:")] == ["afk: allowed", "afk: refused"]
+    assert [line for line in story.notices() if line.startswith("Afk:")] == ["Afk: allowed", "Afk: refused"]
 
 
 async def test_answering_the_heaviest_with_a_yes_is_a_switch_of_its_own(story_with: Scripted) -> None:
@@ -91,10 +91,10 @@ async def test_answering_the_heaviest_with_a_yes_is_a_switch_of_its_own(story_wi
 
     assert story.questions() == (), "the heaviest question was answered too — that is what the switch means"
     assert not (story.workspace / "gone.txt").exists()
-    assert story.notices().count("afk: the heaviest questions are answered with a yes too") == 1, (
+    assert story.notices().count("Afk: the heaviest questions are answered with a yes too") == 1, (
         "said once, so that everything after it is readable"
     )
-    assert "afk: allowed" in story.notices()
+    assert "Afk: allowed" in story.notices()
 
 
 async def test_afk_without_the_second_switch_refuses_the_heaviest(story_with: Scripted) -> None:
@@ -111,7 +111,7 @@ async def test_afk_without_the_second_switch_refuses_the_heaviest(story_with: Sc
     await story.finished()
 
     assert (story.workspace / "gone.txt").exists()
-    assert "afk: refused" in story.notices()
+    assert "Afk: refused" in story.notices()
     assert "nobody answered in time" not in story.screen()[-1], "the policy answered; no deadline ran out"
 
 
@@ -123,13 +123,13 @@ async def test_the_policy_word_turns_the_switch_on_while_a_run_is_going(story_wi
     )
 
     await story.type("/afk on")
-    await story.wrote("afk: on")
+    await story.wrote("Afk: on")
     await story.type("write it")
     await story.finished()
 
     assert story.questions() == (), "the switch was on before the question came, so nobody was asked"
     assert (story.workspace / "notes.txt").read_text(encoding="utf-8") == "hi"
-    assert "afk: allowed" in story.notices()
+    assert "Afk: allowed" in story.notices()
 
 
 async def test_the_switch_can_be_turned_off_and_the_next_question_waits_for_a_person(story_with: Scripted) -> None:
@@ -141,7 +141,7 @@ async def test_the_switch_can_be_turned_off_and_the_next_question_waits_for_a_pe
     )
 
     await story.type("/afk off")
-    await story.wrote("afk: off")
+    await story.wrote("Afk: off")
     await story.type("write it")
     await story.answer("y")
     await story.finished()
@@ -150,4 +150,4 @@ async def test_the_switch_can_be_turned_off_and_the_next_question_waits_for_a_pe
         "the switch was off before the question came, so the person was asked it"
     )
     assert (story.workspace / "notes.txt").read_text(encoding="utf-8") == "hi"
-    assert "afk: allowed" not in story.notices(), "nothing was answered here, so nothing says it was"
+    assert "Afk: allowed" not in story.notices(), "nothing was answered here, so nothing says it was"

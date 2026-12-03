@@ -35,7 +35,7 @@ async def test_a_member_is_as_reachable_as_the_root_and_no_question_is_asked(sto
     await story.type(f"/space add --path {member}")
     await story.until("this space reaches:")
 
-    assert any("gathered" in line and str(member) in line for line in story.screen()), story.screen()
+    assert any("Gathered" in line and str(member) in line for line in story.screen()), story.screen()
 
     await story.type("what is in the member")
     await story.finished()
@@ -55,9 +55,9 @@ async def test_a_member_is_not_a_tree_a_client_may_address(story_with, tmp_path:
     await story.until("this space reaches:")
 
     story.client.submit(Open(session=SESSION, workspace=str(member)))
-    await story.until("workspace refused")
+    await story.until("Workspace refused")
 
-    assert any(str(member) in line for line in story.screen() if "workspace refused" in line), story.screen()
+    assert any(str(member) in line for line in story.screen() if "Workspace refused" in line), story.screen()
 
 
 async def test_letting_a_tree_go_puts_the_path_back_outside(story_with, tmp_path: Path) -> None:
@@ -74,9 +74,9 @@ async def test_letting_a_tree_go_puts_the_path_back_outside(story_with, tmp_path
     await story.type(f"/space add --path {member}")
     await story.until("this space reaches:")
     await story.type(f"/space drop --path {member}")
-    await story.until("let go")
+    await story.until("Let go")
 
-    assert any("let go" in line and str(member) in line for line in story.screen()), story.screen()
+    assert any("Let go" in line and str(member) in line for line in story.screen()), story.screen()
     assert any("no other tree" in line for line in story.screen()), "the table says nothing is reached any more"
 
 
@@ -87,7 +87,7 @@ async def test_a_tree_inside_one_the_space_reaches_is_refused_by_name(story_with
     inside.mkdir()
 
     story.client.submit(Space(verb=SpaceVerb.ADD, path=str(inside)))
-    await story.until("workspace refused")
+    await story.until("Workspace refused")
 
     assert any("overlaps a tree this space already reaches" in line for line in story.screen()), story.screen()
 
@@ -97,7 +97,7 @@ async def test_a_space_answers_with_the_table_and_not_with_a_receipt(story_with)
     story = await story_with(text("done"))
 
     await story.type("/space")
-    await story.until("this space reaches: no other tree")
+    await story.until("This space reaches: no other tree")
 
 
 async def test_a_tree_nothing_gathered_is_nothing_to_let_go_of(story_with, tmp_path: Path) -> None:
@@ -107,6 +107,6 @@ async def test_a_tree_nothing_gathered_is_nothing_to_let_go_of(story_with, tmp_p
     story = await story_with(text("done"))
 
     story.client.submit(Space(verb=SpaceVerb.DROP, path=str(loose)))
-    await story.until("workspace refused")
+    await story.until("Workspace refused")
 
     assert any("nothing to let go of" in line for line in story.screen()), story.screen()

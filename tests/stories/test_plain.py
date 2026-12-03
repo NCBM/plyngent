@@ -50,11 +50,11 @@ async def test_a_pipe_is_a_session_from_a_command_to_the_end_of_its_input(tmp_pa
 
             _ = feed.write("/help\n")
             _ = feed.flush()
-            await _until(err, "anything else you type is a message")
+            await _until(err, "Anything else you type is a message")
 
             _ = feed.write("look at the README\n")
             _ = feed.flush()
-            await _until(out, "turn refused: this conversation has no model to ask")
+            await _until(out, "Turn refused: this conversation has no model to ask")
 
             feed.close()
             code = await running
@@ -62,8 +62,8 @@ async def test_a_pipe_is_a_session_from_a_command_to_the_end_of_its_input(tmp_pa
             await kernel.close()
 
     assert code == 0, "the end of the input is a goodbye, not a failure"
-    assert "commands you can type:" in err.getvalue()
-    assert out.getvalue().startswith("turn refused:"), "and the message it sent reached the kernel"
+    assert "Commands you can type:" in err.getvalue()
+    assert out.getvalue().startswith("Turn refused:"), "and the message it sent reached the kernel"
 
 
 async def test_a_pipe_written_in_one_go_still_reads_what_it_asked_for(tmp_path: Path) -> None:
@@ -94,7 +94,7 @@ async def test_a_pipe_written_in_one_go_still_reads_what_it_asked_for(tmp_path: 
 
     assert code == 0
     asked = out.getvalue()
-    assert asked.count("sessions:") == 1, "the answer was drawn once, and the goodbye's was not"
+    assert asked.count("Sessions:") == 1, "the answer was drawn once, and the goodbye's was not"
     assert "main" in asked, "and it is the listing the person asked for"
 
 
@@ -125,7 +125,7 @@ async def test_a_pipe_waits_for_the_turn_a_message_started(tmp_path: Path) -> No
             _ = feed.write("a thought\n")
             _ = feed.flush()
             feed.close()
-            await _until(out, "turn 1 started (chat)")
+            await _until(out, "Turn 1 started (chat)")
             await asyncio.sleep(WAIT_PAUSE)
             assert not running.done(), "the end of the input is not the end of the turn it started"
 

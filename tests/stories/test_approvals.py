@@ -326,5 +326,5 @@ async def _says(story: Story, session: str, said: str) -> None:
     What the story answers next is that question, so this is what makes ``answer`` a no-race call.
     """
     assert story.client.submit(Submit(session=session, text=said)), "the connection was already gone"
-    await story.until(f"[{session}] turn 1 started")
+    await story.until(f"[{session}] Turn 1 started")
     await story.asked(2)

@@ -36,7 +36,7 @@ async def test_a_conversation_is_kept_beside_the_workspace_and_leaves_it_alone(t
         await story.type("a first thought")
         await story.finished()
 
-        assert story.screen() == ("turn 1 started (chat)", "noted", "turn 1 finished")
+        assert story.screen() == ("Turn 1 started (chat)", "noted", "Turn 1 finished")
         assert set(story.workspace.iterdir()) == before, "the conversation was kept out of the workspace"
         assert journal.exists(), "and it was kept where the story said, not in the person's data directory"
     finally:
@@ -54,7 +54,7 @@ async def test_a_restarted_client_continues_the_conversation_it_left(tmp_path: P
         await first.type("a first thought")
         await first.finished()
 
-        assert first.screen() == ("turn 1 started (chat)", "the first answer", "turn 1 finished")
+        assert first.screen() == ("Turn 1 started (chat)", "the first answer", "Turn 1 finished")
         assert await first.stop() == 0
     finally:
         await first.close()
@@ -66,7 +66,7 @@ async def test_a_restarted_client_continues_the_conversation_it_left(tmp_path: P
         await second.type("and another")
         await second.finished(2)
 
-        assert second.screen() == ("turn 2 started (chat)", "the second answer", "turn 2 finished"), (
+        assert second.screen() == ("Turn 2 started (chat)", "the second answer", "Turn 2 finished"), (
             "the turn ids resume too: the log allocates them, so a restart continues the count"
         )
         (asked,) = second.requests()
@@ -116,10 +116,10 @@ async def test_a_listing_says_where_each_conversation_ends(story_with: Scripted)
     await story.finished()
     await story.type("/new --session work")
     await story.type("/sessions")
-    await story.until("sessions: main")
+    await story.until("Sessions: main")
 
     listed = story.screen()[-1]
-    assert re.fullmatch(r"sessions: main \(.+?\), work", listed), (
+    assert re.fullmatch(r"Sessions: main \(.+?\), work", listed), (
         f"the conversation with history says where it ends, and the empty one says nothing: {listed!r}"
     )
 
@@ -134,13 +134,13 @@ async def test_a_conversation_that_was_closed_is_still_listed(story_with: Script
     await story.type("a thought")
     await story.finished()
     await story.type("/new --session work --seed-from main --seed-from e3")
-    await story.until("seeded")
+    await story.until("Seeded")
     await story.type("/close --session work")
     await story.type("/sessions")
-    await story.until("sessions: main")
+    await story.until("Sessions: main")
 
     listed = story.screen()[-1]
-    assert re.fullmatch(r"sessions: main \(.+?\), work \(.+?\)", listed), (
+    assert re.fullmatch(r"Sessions: main \(.+?\), work \(.+?\)", listed), (
         f"both are in the file, and both say where they end: {listed!r}"
     )
 
@@ -153,7 +153,7 @@ async def test_a_conversation_nobody_meant_to_keep_leaves_nothing(tmp_path: Path
         await story.type("a passing thought")
         await story.finished()
 
-        assert story.screen()[-1] == "turn 1 finished"
+        assert story.screen()[-1] == "Turn 1 finished"
         assert set(story.workspace.iterdir()) == set(), "and a journal that lasts one process makes no file"
         assert not journal_path(story.workspace).exists(), "not even where this workspace's history would go"
     finally:
