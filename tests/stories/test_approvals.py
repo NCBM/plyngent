@@ -8,10 +8,12 @@ that — which question appears, how often, and what a no does.
 
 from __future__ import annotations
 
+import time
 from typing import TYPE_CHECKING
 
-from plyngent.kernel.model import Result
+from plyngent.kernel.model import Call, Reply, Result
 from plyngent.kernel.trail import Consent
+from plyngent.wire.ask import Grades
 from plyngent.wire.command import Inherit, Open, Submit
 from plyngent_creative.model import calling, text
 
@@ -94,6 +96,67 @@ async def test_replacing_a_file_is_asked_about_every_time(story_with: Scripted) 
     )
     await story.until("wrote 5 chars to notes.txt")
     assert (story.workspace / "notes.txt").read_text(encoding="utf-8") == "three"
+
+
+_FOUR = ("a.txt", "b.txt", "c.txt", "d.txt")
+
+
+def _changing_all_four() -> Reply:
+    """One answer that asks for four replacements at once, one file each."""
+    return Reply(
+        calls=tuple(
+            Call(
+                id=f"c{number}",
+                tool="edit_replace",
+                arguments=f'{{"path": "{name}", "old_string": "one", "new_string": "two"}}',
+            )
+            for number, name in enumerate(_FOUR, start=1)
+        )
+    )
+
+
+async def test_four_calls_asked_at_once_reach_the_person_one_at_a_time(story_with: Scripted) -> None:
+    """One cursor, four questions: each clock starts when the prompt takes the question, so a person
+    answers all four instead of the ones behind the first expiring unseen.
+    """
+    story = await story_with(_changing_all_four(), text("done"))
+    for name in _FOUR:
+        _ = (story.workspace / name).write_text("one", encoding="utf-8")
+
+    await story.type("change all four")
+    for _ in _FOUR:
+        await story.answer("y")
+    await story.finished()
+
+    assert sorted(question.prompt for question in story.questions()) == sorted(
+        f"allow edit_replace on {name}?" for name in _FOUR
+    ), "one question per call"
+    rows = await _asked(story)
+    assert [(row.payload.by, row.payload.accepted) for row in rows] == [("human", True)] * 4, (
+        "every one of them was a person's yes, and none ran out while waiting its turn"
+    )
+    assert [one.read_text(encoding="utf-8") for one in (story.workspace / name for name in _FOUR)] == ["two"] * 4
+
+
+async def test_when_nobody_answers_four_questions_each_waits_its_own_turn(story_with: Scripted) -> None:
+    """Nobody at the keyboard: each question waits its own grade, one after another, and every one of
+    them is a deadline rather than a question put to nobody.
+    """
+    story = await story_with(_changing_all_four(), text("done"), grades=Grades(confirm=0.05))
+    for name in _FOUR:
+        _ = (story.workspace / name).write_text("one", encoding="utf-8")
+
+    began = time.monotonic()
+    await story.type("change all four")
+    await story.finished()
+    took = time.monotonic() - began
+
+    rows = await _asked(story)
+    assert [(row.payload.by, row.payload.accepted) for row in rows] == [("timeout", False)] * 4, (
+        "four deadlines, and no question that nobody was ever shown"
+    )
+    assert all((story.workspace / name).read_text(encoding="utf-8") == "one" for name in _FOUR)
+    assert took >= 3 * 0.05, "the four waited in turn, because a person can only be asked one at a time"
 
 
 async def test_every_question_put_to_a_person_is_one_row_of_the_journal(story_with: Scripted) -> None:

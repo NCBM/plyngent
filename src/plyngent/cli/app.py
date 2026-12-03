@@ -536,7 +536,9 @@ class App:
         A policy this client was started with is consulted first: an answered question never reaches
         the cursor, and it leaves a line on the screen saying which policy answered and which way. Everything else is
         the person's — in front of the machine, or absent, in which
-        case the deadline is theirs too.
+        case the deadline is theirs too. A policy answering does not say the question reached somebody,
+        because it did not: the kernel's clock for a question starts with :meth:`~plyngent.wire.link.KernelLink.ready`,
+        and that is sent only for the questions the cursor is about to take.
 
         A question may carry its own deadline, and it is always the number the kernel is counting down
         to as well — the connection resolved the two before the question was sent. When it passes, the
@@ -548,6 +550,7 @@ class App:
         if answered is not None:
             await self._terminal.tell(notice(self.policy.said(answered)))
             return answered.reply(question)
+        _ = self.client.ready(question.id)
         if question.timeout is None:
             return await self._waiting(question)
         try:
