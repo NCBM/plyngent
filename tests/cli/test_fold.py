@@ -10,17 +10,27 @@ waits for a newline, and a tail is committed by whatever goes on the screen next
 window the screen redraws in place. What is asserted here is only what a story cannot see: the
 moments between two lines, which of the two messages the kernel sends for one answer is the one a person
 reads, and where a window becomes a line.
+
+The second half of a streamed answer is what the model *thought*, and it is the third question this machine
+is asked: whether it draws one, in a viewport that scrolls, or keeps it as a block. The two settings that
+keep nothing are asserted for the screen they leave behind, because a frame is what "no line of it is on the
+screen" is a claim about.
 """
 
 from __future__ import annotations
 
 from plyngent.cli.render import Fold, Shown
-from plyngent.wire.event import AssistantDelta, AssistantText, Batch, TurnFinished
+from plyngent.wire.event import AssistantDelta, AssistantText, AssistantThought, Batch, TurnFinished
 
 
 def _delta(text: str, *, turn: int = 1, session: str = "main") -> AssistantDelta:
     """One fragment of a turn's answer, as the kernel says it."""
     return AssistantDelta(session=session, turn=turn, text=text)
+
+
+def _thought(text: str, *, turn: int = 1, session: str = "main") -> AssistantThought:
+    """One fragment of what a turn's model thought, as the kernel says it."""
+    return AssistantThought(session=session, turn=turn, text=text)
 
 
 def test_a_line_goes_out_when_it_is_whole_and_not_before() -> None:
@@ -142,3 +152,75 @@ def test_the_width_a_block_is_laid_out_for_is_the_width_it_is_given() -> None:
     wide = Fold(markdown=True).push(_delta("one two three four five"), width=80).window
 
     assert len(narrow) > len(wide), "the screen's own width decides the wrapping: this layer never measures"
+
+
+# -- the other half of a streamed answer: what the model thought ---------------------
+
+
+def test_a_thought_is_read_in_a_viewport_that_the_answer_takes_down() -> None:
+    fold = Fold(markdown=True)
+
+    drawn = fold.push(_thought("one\n\ntwo\n\nthree\n"))
+    assert drawn.lines == (), "nothing a viewport draws is a line: it is taken back on the next frame"
+    assert drawn.window == (Shown("one", "thought"), Shown("two", "thought"), Shown("three", "thought"))
+
+    taken = fold.push(_delta("the answer"))
+    assert taken.lines == (), "no row of the viewport was ever committed"
+    assert taken.window == (Shown("the answer", "assistant"),), "and the answer is written where it stood"
+
+
+def test_a_thought_is_handed_over_whole_and_the_terminal_decides_how_much_shows() -> None:
+    """Nothing here bounds a thought: the region is the thinking as it stands, and the screen caps it."""
+    fold = Fold(markdown=True)
+
+    drawn = fold.push(_thought("one\n\ntwo\n\nthree\n\nfour\n\nfive\n\nsix\n"))
+
+    assert drawn.lines == (), "no row of the region was ever committed, however long the thinking got"
+    assert [row.text for row in drawn.window] == ["one", "two", "three", "four", "five", "six"], (
+        "every block of it is the region, in the order it was thought"
+    )
+    assert all(one.role == "thought" for one in drawn.window), "each row is the half of the answer it is"
+
+
+def test_a_viewport_leaves_the_screen_what_hiding_the_thought_would() -> None:
+    """The acceptance: ``last5`` is a way to watch a thought, and never a way to keep one."""
+    watched = Fold(markdown=True)
+    hidden = Fold(markdown=True, thoughts="hide")
+    for fold in (watched, hidden):
+        _ = fold.push(_thought("looking first\n\nand second\n"))
+
+    left_watched = watched.push(_delta("the answer"))
+    left_hidden = hidden.push(_delta("the answer"))
+
+    assert (left_watched.lines, left_watched.window) == (left_hidden.lines, left_hidden.window)
+
+
+def test_a_hidden_thought_draws_nothing_and_finishes_the_words_before_it() -> None:
+    fold = Fold(markdown=True, thoughts="hide")
+
+    _ = fold.push(_delta("half a sentence"))
+    drawn = fold.push(_thought("looking first\n"))
+
+    assert drawn.window == (), "a thought this run hid is drawn nowhere at all"
+    assert drawn.lines == (Shown("half a sentence", "assistant"),), (
+        "and the answer of the round before it is finished, because a round that thinks has begun"
+    )
+
+
+def test_full_keeps_a_thought_the_way_it_keeps_an_answer() -> None:
+    fold = Fold(markdown=True, thoughts="full")
+
+    _ = fold.push(_thought("looking\n"))
+    drawn = fold.push(AssistantText(session="main", turn=1, text="the answer"))
+
+    assert drawn.lines == (Shown("looking", "thought"), Shown("the answer", "assistant")), (
+        "a run that asked to read the thinking is given it, above the words it led to"
+    )
+
+
+def test_a_pipe_is_told_the_thinking_only_when_this_run_asked_for_it() -> None:
+    assert Fold(thoughts="full").push(_thought("looking\n")).lines == (Shown("looking", "thought"),), (
+        "``full`` is the one setting that puts a thought in a lane that cannot say which half it is"
+    )
+    assert Fold().push(_thought("looking\n")).lines == (), "and the default is not to write it there"
+    assert Fold(thoughts="hide").push(_thought("looking\n")).lines == ()

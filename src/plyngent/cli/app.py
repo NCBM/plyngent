@@ -1086,9 +1086,9 @@ class App:
         if mode is not None:
             self.policy = self.policy.with_afk(mode)
             self._stage.answering(self.policy.mode)
-        await self._screen.tell(notice(f"afk: {self.policy.afk_mode}"))
+        await self._terminal.tell(notice(f"afk: {self.policy.afk_mode}"))
         if mode is AfkMode.DANGER:
-            await self._screen.tell(notice(self.policy.opening()))
+            await self._terminal.tell(notice(self.policy.opening()))
         return None
 
     async def _next_line(self) -> Line | None:

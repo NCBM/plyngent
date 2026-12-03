@@ -121,13 +121,21 @@ DEFAULT_WIDTH = 80
 screen to ask reads. A terminal passes its own every frame (:meth:`plyngent.cli.terminal.Terminal.width`).
 """
 
-#: What kind of line this is — the closed set the frontend chooses a style from.
-#: ``assistant`` is the conversation itself, ``tool`` is what a tool did, ``notice`` is the kernel's
-#: account of its own bookkeeping, ``refusal`` is something that did not happen and why, ``usage``
-#: is what an asking cost, ``thought`` is what the model thought before it said the answer, and
-#: ``added``/``removed`` are the two sides of a diff. The eight are kept apart because they are eight
-#: different things to read, and a ninth has to be a decision, never a color that happens to fall
-#: through.
+type Thoughts = Literal["hide", "last5", "full"]
+"""How much of what a model thought this run draws while it is thinking.
+
+``hide`` draws none of it: a person who wants the conversation is not shown what led to it. ``last5``
+draws it in the region that scrolls as the thinking goes on, and takes the region down when the answer
+begins — so the screen it leaves behind is the one ``hide`` leaves, and the reason to choose it is
+watching a slow model work. ``full`` draws every row of it and keeps it, the way an answer is kept.
+
+The words are declared here because they are three branches of :class:`Fold`; the file that sets one
+names this type and never spells it again (:class:`plyngent.config.DisplayFile`).
+"""
+
+DEFAULT_THOUGHTS: Thoughts = "last5"
+"""What a run that was told nothing does: a thought is worth watching and worth dropping afterwards."""
+
 type Role = Literal["assistant", "tool", "notice", "refusal", "usage", "thought", "added", "removed"]
 """What kind of line this is — the closed set the frontend chooses a style from.
 ``assistant`` is the conversation itself, ``tool`` is what a tool did, ``notice`` is the kernel's
@@ -319,16 +327,25 @@ class Fold:
     therefore this object's own bookkeeping — a frontend's picture is not part of the transcript, so the
     kernel is never asked.
 
+    The other half of a streamed answer is what the model *thought*, and it is the second thing this class
+    is told at birth (:data:`Thoughts`): it is not the conversation, so a screen may be told to keep none
+    of it, to watch it in a region that scrolls, or to read it as the block of markdown it is. ``full``
+    is the only one of the three that borrows the rules above; the other two draw no line at all, and
+    differ in what stands on the screen while the thinking goes on.
+
     It is the loop's, one per client (:func:`render` stays a function of one event). A tail nobody
     finished is committed by the next event that has to go on the screen, so nothing stays unsaid behind
     a turn.
     """
 
     _markdown: bool
+    _thoughts: Thoughts
     _text: str
     """The block being written, in the model's own words."""
     _window: tuple[Shown, ...]
     """The rows that block was drawn as on the last fragment — the region, and never a line of history."""
+    _tail: tuple[Shown, ...]
+    """The end of a thought the scrolling region has drawn, and never a line of the transcript."""
     _wrote: bool
     """Whether anything has been written, so that a block knows whether a blank line comes before it."""
     _who: str
@@ -347,10 +364,12 @@ class Fold:
     _part: Role
     """Which half of the answer the text being held belongs to, so it is closed as what it was."""
 
-    def __init__(self, *, markdown: bool = False) -> None:
+    def __init__(self, *, markdown: bool = False, thoughts: Thoughts = DEFAULT_THOUGHTS) -> None:
         self._markdown = markdown
+        self._thoughts = thoughts
         self._text = ""
         self._window = ()
+        self._tail = ()
         self._wrote = False
         self._who = ""
         self._turn = 0
@@ -375,7 +394,7 @@ class Fold:
         if isinstance(event, AssistantDelta):
             return self._gathered(event, "assistant", focus, width)
         if isinstance(event, AssistantThought):
-            return self._gathered(event, "thought", focus, width)
+            return self._thinking(event, focus, width)
         if isinstance(event, AssistantText) and self._said_in_pieces(event):
             # The message the fragments added up to, said again: what it was still holding is finished
             # and the message itself is dropped.
@@ -396,6 +415,23 @@ class Fold:
     def _said_in_pieces(self, event: AssistantText) -> bool:
         """Whether this message is the whole of one already arriving in pieces, from this very turn."""
         return self._spoke == (event.session, event.turn)
+
+    def disown(self) -> None:
+        """Drop what is being held without saying it again: somebody else has drawn a row under it.
+
+        A prompt draws the whole terminal itself and the region comes down with it, so the words that were
+        standing there have been read and are not history. Writing them again below the prompt would say the
+        same sentence twice, so the text goes. What the prompt did *not* do is take back the blocks a blank
+        line closed — those are rows of the transcript, and they stay. The end of a thought a region was
+        showing goes with it, for the same reason. What stays is every piece of *bookkeeping*: a turn whose
+        words arrived in pieces is still a turn whose message must not be said again whole.
+
+        A lane with no region has written nothing yet, so there it is nothing at all: the line is still owed
+        to the file or the pipe it is going to.
+        """
+        if not self._markdown:
+            return
+        self._text, self._window, self._tail = "", (), ()
 
     def _gathered(self, event: AssistantDelta | AssistantThought, part: Role, focus: str, width: int) -> Painted:
         """One fragment: whatever it finished becomes final, and the rest is the block still being written.
@@ -426,16 +462,64 @@ class Fold:
         self._window = window
         return Painted(lines, window)
 
+    def _thinking(self, event: AssistantThought, focus: str, width: int) -> Painted:
+        """One fragment of what the model is thinking, drawn the way this run asked for it.
+
+        ``full`` is the machinery above, because a thought a run asked to read is kept the way an answer
+        is. The other two draw no line: ``hide`` finishes it the moment it arrives, and what is still
+        being held is finished first — a round that has begun thinking is a round whose words, if there
+        were any, are over.
+        """
+        if self._thoughts == "full":
+            return self._gathered(event, "thought", focus, width)
+        if self._thoughts == "hide":
+            return self._closed(focus, width)
+        return self._scrolled(event, focus, width)
+
+    def _scrolled(self, event: AssistantThought, focus: str, width: int) -> Painted:
+        """One fragment of a thought, drawn in the region and nowhere else.
+
+        Nothing here becomes a line: the rows are the block still being written, and the screen takes them
+        back on every frame. That is the whole difference from ``full``, and it is why no row of this
+        reaches the transcript — a run that chose ``last5`` is left with the screen ``hide`` leaves.
+
+        Nothing here bounds the block either: how much of it fits is the terminal's own answer, and the end
+        is the part a reader of a thought needs (:attr:`plyngent.cli.terminal.Terminal.cap`).
+
+        The two rules of the answer are here for the answer's reasons: nothing is held across a turn or
+        across the other half of the answer, and a *closed* block is laid out once and kept in the tail, so
+        what one fragment costs is a frame's rendering of the block still being written.
+        """
+        lines: tuple[Shown, ...] = ()
+        if (self._who, self._turn) != (event.session, event.turn) or self._part != "thought":
+            lines = self._closed(focus, width).lines
+        self._who, self._turn, self._part = event.session, event.turn, "thought"
+        if not self._markdown:
+            # No cursor, no region: a stream cannot take a row back, so there is nothing to scroll a
+            # thought in, and ``last5`` shows this lane what ``hide`` shows it — nothing at all. ``full`` is
+            # the setting that says the thinking itself belongs in the lane.
+            return Painted(lines)
+        self._text += event.text
+        blocks, self._text = markdown.chunks(self._text)
+        for block in blocks:
+            self._tail += self._rows(block, "thought", focus, width)
+        window = (*self._tail, *self._rows(self._text, "thought", focus, width))
+        self._window = window
+        return Painted(lines, window)
+
     def _closed(self, focus: str, width: int) -> Painted:
-        """Everything still being held becomes final: a line in one lane, a block in the other."""
+        """Everything still being held becomes final: a line in one lane, a block in the other.
+
+        A thought reaches this with :data:`Thoughts` set to ``full``, and with nothing to finish under the
+        other two: under ``last5`` the rows a region was drawing go with the thinking they were drawing —
+        what a run that chose it is left with on the screen is what ``hide`` leaves there.
+        """
         text, self._text, self._window = self._text, "", ()
         part, self._part = self._part, "assistant"
-        if not text:
+        if part == "thought" and self._thoughts == "last5":
+            self._tail = ()
             return Painted()
-        if not self._markdown and part != "assistant":
-            # A thought is a screen's business. A pipe gets the conversation — the words the model said —
-            # because a script reading a transcript is not reading a model's thinking, and a block of it
-            # with nothing to mark it off would read as something the model said.
+        if not text:
             return Painted()
         if self._markdown:
             return Painted(self._block(text, part, focus, width))
@@ -555,8 +639,9 @@ class Stage:
         decorated: bool = False,
         diff: bool = True,
         markdown: bool = False,
+        thoughts: Thoughts = DEFAULT_THOUGHTS,
     ) -> None:
-        self._fold = Fold(markdown=markdown)
+        self._fold = Fold(markdown=markdown, thoughts=thoughts)
         self._decorated = decorated
         self._diff = diff
         self._session = session
