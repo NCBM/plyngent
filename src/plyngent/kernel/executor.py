@@ -486,12 +486,17 @@ class ToolExecutor:
         ):
             return None
         question = f"allow {spec.name}" + (f" on {subjects}" if subjects else "") + "?"
+        # Plan mode is the one case here that puts a clock on the question, and it says what that clock
+        # means: nobody answering is not permission to write. Every other question is a person's to
+        # answer in their own time, so it says nothing about silence and the level's table stands.
+        clock = plan.wait_edit_seconds if writing else None
         answer = as_agreed(
             await ctx.ask(
                 Confirmation(
                     prompt=question,
                     severity=Severity.DANGER if writing else asking.severity,
-                    timeout=plan.seconds if writing else None,
+                    timeout=clock,
+                    timeout_default=None if clock is None else False,
                 ),
                 tool=spec.name,
                 call=node.segments,

@@ -541,6 +541,9 @@ async def test_closing_a_conversation_takes_its_scratch_with_it(story_with: Scri
     try:
         await story.require("fs")
         await story.type("make me somewhere to work")
+        # A new scratch is a question at the lightest level, and nobody is at the prompt in a story:
+        # silence is a yes only where the question says so, and this one carries no clock at all.
+        await story.answer("y")
         await story.finished()
 
         assert made[0].is_dir(), "the directory the tool handed out"

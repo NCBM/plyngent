@@ -40,7 +40,7 @@ from plyngent.kernel.turn import (
     DEFAULT_DEPTH,
     DEFAULT_GOAL_DEPTH,
     DEFAULT_GOALS,
-    DEFAULT_PLAN_SECONDS,
+    DEFAULT_PLAN_WAIT_EDIT_SECONDS,
     DEFAULT_ROUNDS,
 )
 from plyngent.wire.ask import Severity
@@ -1089,16 +1089,16 @@ def test_how_far_a_chain_may_go_is_three_numbers_and_zero_is_one_of_them(tmp_pat
 
 
 def test_how_long_a_plan_question_waits_is_a_number_a_program_sets(tmp_path: Path) -> None:
-    """`[turn] plan_seconds` is the wall under plan mode's own question, and it has to be a wait at all."""
+    """`[turn] plan_wait_edit_seconds` is how long plan mode's own question waits, and it has to be a wait."""
     plain = config.load(_written(tmp_path, "", "none.toml")).turn
 
-    assert plain.plan_seconds == DEFAULT_PLAN_SECONDS == 10.0, "ten seconds is what an unwatched run waits"
+    assert plain.plan_wait_edit_seconds == DEFAULT_PLAN_WAIT_EDIT_SECONDS == 30.0, "half a minute, unwatched"
 
-    chosen = config.load(_written(tmp_path, "[turn]\nplan_seconds = 2.5\n", "plan.toml"))
+    chosen = config.load(_written(tmp_path, "[turn]\nplan_wait_edit_seconds = 2.5\n", "plan.toml"))
 
-    assert chosen.turn.plan_seconds == 2.5
-    with pytest.raises(config.ConfigError, match="plan_seconds"):
-        _ = config.load(_written(tmp_path, "[turn]\nplan_seconds = 0\n", "zero.toml"))
+    assert chosen.turn.plan_wait_edit_seconds == 2.5
+    with pytest.raises(config.ConfigError, match="plan_wait_edit_seconds"):
+        _ = config.load(_written(tmp_path, "[turn]\nplan_wait_edit_seconds = 0\n", "zero.toml"))
 
 
 def test_the_notify_table_is_three_answers_and_the_key_left_out_is_whatever_this_build_can_do(

@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING
 
 from plyngent.kernel.model import Result
 from plyngent.kernel.toolresult import Status
-from plyngent.kernel.turn import DEFAULT_PLAN_SECONDS, Turn
+from plyngent.kernel.turn import DEFAULT_PLAN_WAIT_EDIT_SECONDS, Turn
 from plyngent.wire.ask import Confirmation, Severity
 from plyngent_creative.model import calling, text
 
@@ -49,7 +49,7 @@ async def test_a_write_waits_for_a_person_at_the_heaviest_level(story_with: Scri
     (question,) = story.questions()
     assert isinstance(question, Confirmation), "the question a write asks is a yes or no"
     assert question.severity is Severity.DANGER, "the one level a policy cannot answer on somebody's behalf"
-    assert question.timeout == DEFAULT_PLAN_SECONDS, "and the deadline this program was started with"
+    assert question.timeout == DEFAULT_PLAN_WAIT_EDIT_SECONDS, "and the deadline this program was started with"
 
     await story.answer("y")
     await story.finished()
@@ -112,7 +112,7 @@ async def test_a_command_nobody_can_prove_read_only_still_asks(story_with: Scrip
 
     (question,) = story.questions()
     assert isinstance(question, Confirmation)
-    assert question.timeout == DEFAULT_PLAN_SECONDS, "the gate's question waits the program's deadline"
+    assert question.timeout == DEFAULT_PLAN_WAIT_EDIT_SECONDS, "the gate's question waits the program's deadline"
     assert "run sh -c 'echo one'" in question.prompt, "and it is the command, not the tool, that is asked about"
 
     await story.answer("n")
@@ -125,7 +125,7 @@ async def test_a_question_nobody_answers_in_time_is_a_no(story_with: Scripted) -
     story = await story_with(
         calling("write_file", {"path": "notes.txt", "content": "fresh\n"}),
         text("understood"),
-        turn=Turn(plan_seconds=0.05),
+        turn=Turn(plan_wait_edit_seconds=0.05),
     )
 
     await story.type("/plan on")

@@ -248,16 +248,22 @@ Four questions, three answers, and a question's kind says which answer it admits
 
 | question | answer | unanswered |
 |---|---|---|
-| `confirmation` | `agreed` (`accepted: bool`) | the level's fallback |
-| `selection` | `picked` (`value` or `values`) | nothing picked |
-| `free-text` | `written` (`text`) | nothing written |
-| `secret` | `written` | nothing written |
+| `confirmation` | `agreed` (`accepted: bool`) | `timeout_default` |
+| `selection` | `picked` (`value` or `values`) | its `default`, or nothing picked |
+| `free-text` | `written` (`text`) | its `default`, or nothing written |
+| `secret` | `written` | nothing written, always |
 
-- **`severity`** (`routine`, `confirm`, `danger`) is how heavy it is. `timeout_default` is what a
-  yes-or-no question answers if the deadline arrives — the light level falls back to *yes*, the two
-  heavier ones never do — and it travels with the question so a client can say what silence will mean.
+- **`severity`** (`routine`, `confirm`, `danger`) is how heavy it is. `timeout_default` is what the
+  question answers if a deadline arrives: the light level's silence is a *yes*, the two heavier ones
+  never are, and a caller whose silence means something else says so — `false` is how the round wall and
+  plan mode's write are written down. It travels with the question so a client can say what silence will
+  mean. A question asked in words answers silence with its own `default` and nothing else, and a secret
+  never answers it at all.
 - **`timeout`** is how long the question gets, already resolved by the connection: the level's grade and
-  the caller's own number, whichever is shorter, with `null` meaning the connection's clock.
+  the caller's own number, whichever is shorter. `null` is **no clock at all**, which is the ordinary
+  case: a question is put to a person, and a person is worth waiting for. A clock is only allowed on a
+  question that has an answer for silence to arrive as — :meth:`Ask.settles_when_silent` — and the one
+  exception is ``wait``, whose own sentence says how long it lasts.
 - **`ready`** (`{id}`) is the client saying that question `id` has reached the person. The kernel counts
   that question's `timeout` from this frame, so a client sends one per question, in the order it puts
   them to somebody. Until it arrives the question is **backlogged**, and the connection's own clock

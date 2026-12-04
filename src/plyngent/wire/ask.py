@@ -22,11 +22,15 @@ written nowhere. Four questions and three answers instead:
 ===============================  ==========================  =================================
 question                         answer                      when nobody answers
 ===============================  ==========================  =================================
-``Confirmation(prompt)``         ``Agreed(accepted)``        the level's fallback (``timeout``)
-``Selection(prompt, options)``   ``Picked(value|values)``    ``Picked(value=None)``
-``FreeText(prompt)``             ``Written(text)``           ``Written(text=None)``
-``Secret(prompt)``               ``Written(text)``           ``Written(text=None)``
+``Confirmation(prompt)``         ``Agreed(accepted)``        ``timeout_default``
+``Selection(prompt, options)``   ``Picked(value|values)``    its ``default``, when silence is an answer
+``FreeText(prompt)``             ``Written(text)``           its ``default``, when silence is an answer
+``Secret(prompt)``               ``Written(text)``           ``Written(text=None)``, always
 ===============================  ==========================  =================================
+
+The last column is one word for a yes-or-no question and a value for the other kinds: a question with
+two answers settles silence as one of them, and a question asked in words settles it as the option or
+the line it already named, or as nothing at all (:func:`unanswered`).
 
 Three more rules the shape is built around:
 
@@ -37,8 +41,9 @@ Three more rules the shape is built around:
   holds several sessions show the question under the right one, and what lets a disconnect refuse
   exactly the questions that client was asked, and nobody else's.
 * **Nobody to ask is not the same as an unanswered question.** A deadline arriving is one thing and a
-  headless run (or a client that went away) is another: the first falls back to the level's answer,
-  the second is never a yes. Every answer says which of them it was (:class:`By`), and
+  headless run (or a client that went away) is another: the first falls back to the answer the
+  question declared, the second is never a yes. Every answer says which of them it was
+  (:class:`By`), and :func:`unanswered` is the one place either is written.
   :func:`unanswered` is the one place either is written.
 """
 
@@ -54,7 +59,12 @@ if TYPE_CHECKING:
     from collections.abc import Mapping
 
 DEFAULT_ASK_TIMEOUT_SECONDS = 30.0
-"""How long a question waits before it counts as refused — the same budget the denylist confirm has."""
+"""How long a connection waits for a client, and nothing about how long a question waits for a person.
+
+It is the clock on what has not reached anybody yet — a question still queued behind another one — and
+the clock on a call a client was asked to run. Neither is a person thinking: that is the question's own
+``timeout``, which no level hands out by default.
+"""
 
 
 class Severity(StrEnum):
@@ -116,20 +126,20 @@ class Grades:
     """How long a question of each level waits, as one installable value.
 
     Same move as ``Limits``: three numbers that only ever travel together, decided where the program
-    is started and nowhere further in. ``None`` means "the connection's own clock", so ``danger`` says
-    the kernel sets no ceiling of its own for the heaviest question — a person being asked whether to
-    run a program is worth waiting for.
+    is started and nowhere further in. ``None`` means "this level has no clock of its own", and that is
+    what all three say until a program says otherwise: a question is put to a person, and a person is
+    worth waiting for. A deadline is something a caller asks for where it cannot wait forever.
 
-    The defaults are the numbers this tree ships with: five seconds is enough to answer "write this
-    file?" and too short to answer anything heavier, so the levels sit an order of magnitude apart.
+    Being a value with three numbers is what keeps the decision in one place for a host or a test that
+    wants to put a clock on a level without touching every call site.
     """
 
-    routine: float | None = 5.0
-    confirm: float | None = 30.0
+    routine: float | None = None
+    confirm: float | None = None
     danger: float | None = None
 
     def patience(self, severity: Severity) -> float | None:
-        """The seconds this level gets, or ``None`` when the connection's own deadline is the answer."""
+        """The seconds this level gets, or ``None`` when it has no clock of its own."""
         match severity:
             case Severity.ROUTINE:
                 return self.routine
@@ -165,17 +175,18 @@ class Ask(Struct, frozen=True, kw_only=True, tag_field="ask"):
     ``prompt`` is what to show the human. It is not the secret itself, ever: the caller passes the
     label, and the value travels back in the answer and straight out to where it was needed.
 
-    ``timeout`` is how long this question is worth waiting for, in seconds, and ``None`` is the
-    connection's own deadline. A caller that cannot wait the whole of it — a tool that promised to
-    wait one minute, no longer — says so here, and the connection resolves the two into the one number
-    it acts on before the question is sent, so the kernel and the client never count down to different
-    moments and no second clock is kept on the side.
+    ``timeout`` is how long this question is worth waiting for, in seconds, and ``None`` is a question
+    nobody has to answer by any moment. A question is put to a person, and a person is worth waiting
+    for; a caller that cannot wait forever — a tool that promised to wait one minute, no longer — says
+    so here, and the connection resolves that number with its level's grade into the one number it acts
+    on before the question is sent, so the kernel and the client never count down to different moments
+    and no second clock is kept on the side.
 
     ``severity`` is how heavy the question is, and ``timeout_default`` is what it answers if that
     moment arrives with nobody having spoken. Both are resolved by the connection before the question
-    is sent — the level comes from whoever asks, the fallback from the level, and the deadline from
-    :class:`Grades` and the caller's own ``timeout`` — so a client can say what silence will mean
-    without a second opinion, and a caller cannot quietly choose it.
+    is sent — the level comes from whoever asks, and the fallback from the caller where it said one and
+    from the level (``SILENCE``) otherwise — so a client can say what silence will mean without a
+    second opinion.
     """
 
     session: str = ""
@@ -188,10 +199,16 @@ class Ask(Struct, frozen=True, kw_only=True, tag_field="ask"):
     prompt: Annotated[str, Meta(min_length=1, max_length=1000)] = ""
     timeout: float | None = None
     severity: Severity = Severity.CONFIRM
-    timeout_default: bool = False
-    """What this question answers when the deadline arrives unanswered, where that can be said as one
-    word: a yes-or-no question falls back to whatever its level says, and the other three answer
-    "nothing" whatever it is (see :func:`unanswered`).
+    timeout_default: bool | None = None
+    """What this question answers when the moment arrives unanswered, where that can be said as one
+    word: a yes-or-no question settles it as whichever way it goes, and the other kinds settle it as
+    their own ``default`` where they named one, and as nothing where they did not (see
+    :func:`unanswered`).
+
+    ``None`` is "the level's answer" (:data:`SILENCE`), which is the only value that reaches the wire:
+    the connection fills this in before the question is sent. A caller says ``False`` for a question
+    whose silence is not a yes, whatever the level — the round wall's, and anything asked before
+    something irreversible.
     """
     label: str = ""
     """What this answer is *called*, when several are gathered at once: the kernel's asking tool is one
@@ -200,14 +217,41 @@ class Ask(Struct, frozen=True, kw_only=True, tag_field="ask"):
     its own has: the person is looking at one question and a prefix would be noise.
     """
 
+    def settles_when_silent(self) -> bool:
+        """Whether silence at a deadline is an answer this question can be given.
+
+        A deadline is only a clock; what arrives when it rings has to be an answer of the question's
+        own kind, and this is the test of whether there is one. A yes-or-no question always has it —
+        the two words are the whole of what a person may say, so nobody saying either is one of them.
+        A choice has it only when it names the option it would take, and a line of prose only when it
+        names the line: "nothing" is not an answer to a question asked in words, and a client that
+        asked one can only wait for the person. A secret never has it, and may not: nothing here may
+        suggest a value, so nothing here may settle one.
+        This is what a caller that wants a clock has to satisfy, and the connection refuses the
+        question where the two meet (:meth:`plyngent.kernel.link.Link._patience`) — a question nobody
+        can answer in words is the one thing a deadline must not be put on.
+        """
+        match self:
+            case Confirmation():
+                return True
+            case Selection(default=default, options=options):
+                return default is not None and default in options
+            case FreeText(default=default):
+                return default is not None
+            case _:
+                # A secret, and anything else that was never one of the four: nothing here may suggest a
+                # value, so nothing here may settle one.
+                return False
+
 
 class Confirmation(Ask, tag="confirmation", frozen=True, kw_only=True):
     """A yes or a no — the only question whose answer is a bool.
 
     ``default`` is what to put in front of the human (a suggested answer, or the line they were
-    typing when this question took the cursor): that is
-    :attr:`Ask.timeout_default`'s business, which follows the level. No
-    default at all means a blank line is not an answer, so the client asks again.
+    typing when this question took the cursor). No default at all means a blank line is not an
+    answer, so the client asks again. What silence answers is a separate fact
+    (:attr:`Ask.timeout_default`), and every question of this kind has one: the two words are the
+    whole of what a person can say.
 
     ``executable_code`` is what the person is being asked to allow, when what is being allowed is code: a
     program a tool is about to run, or the script an interpreter is about to read. Empty is the ordinary
@@ -317,7 +361,8 @@ class ReadyAsk(Struct, frozen=True, kw_only=True):
     A question's deadline is counted from this, not from the moment the kernel handed it over: a client
     with one cursor puts questions to a person one at a time, so the second of four asked at once has
     been put to nobody until the first is answered. Until this arrives the question is *backlogged*, and
-    the connection's own clock covers a backlog as a whole.
+    the connection's own clock covers a backlog as a whole — that clock is about a client keeping up, and
+    says nothing about how long a person may think.
 
     A duplicate is not a second start, and an id this connection is not waiting on changes nothing:
     saying it twice cannot buy a question more time.
@@ -366,21 +411,31 @@ def as_picked(answer: AnyAnswer) -> Picked:
 def unanswered(ask: AnyAsk, *, by: By = By.TIMEOUT) -> AnyAnswer:
     """What a question answers when nobody answered it, and who that silence belongs to.
 
-    Two kinds of nobody, and they are not the same answer. A deadline arriving is an answer of a kind:
-    the question falls back to what it said it would (:attr:`Ask.timeout_default`), which for the
-    lightest level is a yes. Nobody being there at all — a headless run, a client that left, a
+    Two kinds of nobody, and a question is answered differently by each. A deadline arriving is an
+    answer of a kind: the question settles as it said it would (:attr:`Ask.timeout_default`), which for
+    the lightest level is a yes. Nobody being there at all — a headless run, a client that left, a
     connection that closed — is never a yes, whatever the level: a question put to nobody is not a
     question that was allowed.
+
+    ``timeout_default`` is ``False`` on a question whose silence is not a yes, and the same word settles
+    it for the other kinds: silence is the ``default`` where the question named one and said silence is
+    an answer, and nothing at all where it did not. Nothing is a real answer for a choice — no option
+    picked — and for a line — no line written — but it is not the empty string, which somebody typed.
 
     The answer names the question it belongs to, so a caller never has to invent an id. This is the
     one place the "nobody" policy is written, and both ways of nobody read it here.
     """
+    settles = by is By.TIMEOUT and ask.timeout_default is True
     match ask:
         case Confirmation():
-            return Agreed(id=ask.id, accepted=by is By.TIMEOUT and ask.timeout_default, by=by)
-        case Selection():
-            return Picked(id=ask.id, by=by)
-        case FreeText() | Secret():
+            return Agreed(id=ask.id, accepted=settles, by=by)
+        case Selection(default=default, options=options, multiple=multiple):
+            if not settles or default is None or default not in options:
+                return Picked(id=ask.id, by=by)
+            return Picked(id=ask.id, values=(default,), by=by) if multiple else Picked(id=ask.id, value=default, by=by)
+        case FreeText(default=default):
+            return Written(id=ask.id, text=default if settles else None, by=by)
+        case Secret():
             return Written(id=ask.id, by=by)
 
 

@@ -164,14 +164,17 @@ async def _asked(env: Env, prompt: str, *, plan: Plan, text: str = "") -> Agreed
     """Put one question to a person, at the level a program is, and answer what they said.
 
     The level is the heaviest either way: a program is the thing this build is most careful about. Plan
-    mode adds a deadline of its own, because a question that waits forever is a turn nobody is watching
-    waiting forever — and "nobody answered" is a no at this level.
+    mode puts a deadline of its own on the question, because a run nobody is watching must not wait
+    forever, and the question says here what that deadline means: nobody answering is not permission to
+    run a program.
     """
+    clock = plan.wait_edit_seconds if plan.on else None
     question = Confirmation(
         prompt=prompt,
         severity=Severity.DANGER,
         executable_code=text,
-        timeout=plan.seconds if plan.on else None,
+        timeout=clock,
+        timeout_default=None if clock is None else False,
     )
     return as_agreed(await env.ask(question, at="gate"))
 

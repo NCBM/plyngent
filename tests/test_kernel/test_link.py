@@ -17,7 +17,17 @@ import pytest
 from plyngent.kernel.channel import InProcChannel
 from plyngent.kernel.ledger import Ledger
 from plyngent.kernel.link import Link
-from plyngent.wire.ask import Agreed, By, FreeText, Invocation, Returned, Written
+from plyngent.wire.ask import (
+    Agreed,
+    By,
+    Confirmation,
+    FreeText,
+    Invocation,
+    Returned,
+    Selection,
+    Severity,
+    Written,
+)
 from plyngent.wire.command import Cancel, Open
 from plyngent.wire.event import Deleted, TurnStarted
 from plyngent.wire.flow import Ack, Mark
@@ -38,7 +48,7 @@ def _link(
 
 async def _asked(link: Link, *, prompt: str, patience: float) -> tuple[AnyAsk, asyncio.Task[AnyAnswer]]:
     """One question asked, the question a client would read, and the word that it reached a person."""
-    asking = asyncio.create_task(link.ask(FreeText(prompt=prompt, timeout=patience)))
+    asking = asyncio.create_task(link.ask(FreeText(prompt=prompt, default="", timeout=patience)))
     asked = await anext(link.questions())
     assert link.ready(asked.id) is True, "the question has been handed over, so a client could say it landed"
     return asked, asking
@@ -276,7 +286,7 @@ async def test_a_question_nobody_was_told_about_is_given_up_on_by_the_connection
     link = Link(InProcChannel(), timeout=0.02)
     link.start()
     try:
-        asking = asyncio.create_task(link.ask(FreeText(prompt="what next?", timeout=5.0)))
+        asking = asyncio.create_task(link.ask(FreeText(prompt="what next?", default="", timeout=5.0)))
         _ = await anext(link.questions())
 
         refused = await asyncio.wait_for(asking, 1.0)
@@ -297,7 +307,7 @@ async def test_a_question_a_person_was_shown_holds_the_backlogs_clock_still() ->
     link.start()
     try:
         (first, waiting_first) = await _asked(link, prompt="first", patience=0.5)
-        second_asking = asyncio.create_task(link.ask(FreeText(prompt="second", timeout=0.5)))
+        second_asking = asyncio.create_task(link.ask(FreeText(prompt="second", default="", timeout=0.5)))
         second = await anext(link.questions())
 
         await asyncio.sleep(0.1)  # five backlog clocks long, and nobody has been asked the second
@@ -338,7 +348,7 @@ async def test_a_word_about_a_question_this_connection_is_not_waiting_on_changes
     link = Link(InProcChannel(), timeout=0.02)
     link.start()
     try:
-        asking = asyncio.create_task(link.ask(FreeText(prompt="what next?", timeout=5.0)))
+        asking = asyncio.create_task(link.ask(FreeText(prompt="what next?", default="", timeout=5.0)))
         asked = await anext(link.questions())
 
         assert link.ready(asked.id + 100) is True, "the connection took it, so nothing was refused"
@@ -364,5 +374,88 @@ async def test_a_connection_that_ends_refuses_the_backlog_and_stops_its_clock() 
         assert isinstance(refused, Written)
         assert (refused.text, refused.by) == (None, By.NOBODY)
         assert link._expiry is None, "a connection that ended has no task waiting out a deadline"
+    finally:
+        link.close()
+
+
+# -- the clock a level has, and what a question has to have for one to be put on it ----------------
+
+
+async def test_a_level_with_no_grade_leaves_the_question_waiting() -> None:
+    """No grade and no number from the caller is no clock at all: a question put to a person waits."""
+    link = _link()
+    try:
+        asking = asyncio.create_task(link.ask(FreeText(prompt="what next?")))
+        asked = await anext(link.questions())
+
+        assert asked.timeout is None, "the connection's own clock is the connection's, and it is not this"
+        assert link.ready(asked.id) is True
+        await asyncio.sleep(0.05)
+
+        assert not asking.done(), "a question nobody has answered yet is not one to give up on"
+        _ = link.answer(Written(id=asked.id, text="here", by=By.HUMAN))
+        assert (await asyncio.wait_for(asking, 1.0)).text == "here"
+    finally:
+        link.close()
+
+
+async def test_a_question_that_silence_cannot_answer_may_not_carry_a_clock() -> None:
+    """The bug this catches is a deadline put on a question nobody could ever have answered in words."""
+    link = _link()
+    try:
+        with pytest.raises(AssertionError, match="may not carry a clock"):
+            _ = link._patience(FreeText(prompt="what next?", timeout=1.0))
+    finally:
+        link.close()
+
+
+async def test_a_deadline_the_question_writes_down_is_the_one_exception() -> None:
+    """``wait`` is the one question whose clock is its product, and the sentence it asks says so."""
+    link = _link()
+    try:
+        assert link._patience(FreeText(prompt="waiting up to 5s — are you there?", timeout=5.0)) == 5.0
+    finally:
+        link.close()
+
+
+async def test_the_caller_says_what_its_silence_means_and_the_level_only_when_it_did_not() -> None:
+    """``timeout_default`` is the caller's word first, and the level's table only where it said nothing.
+
+    The round wall is the case that made this a field: a ``routine`` question whose silence is *not* a
+    yes, because an unattended run must not keep going past the wall it was given. What the client is
+    handed says that, and it is one word at the call site rather than an entry in a table.
+    """
+    link = _link()
+    try:
+        asking = asyncio.create_task(
+            link.ask(
+                Selection(
+                    prompt="keep going?",
+                    options=("again", "stop"),
+                    default="again",
+                    severity=Severity.ROUTINE,
+                    timeout_default=False,
+                )
+            )
+        )
+        asked = await anext(link.questions())
+
+        assert asked.timeout_default is False, "the caller said so, and the level's table does not overrule it"
+        _ = link.answer(Written(id=asked.id, text="no", by=By.HUMAN))
+        _ = await asyncio.wait_for(asking, 1.0)
+    finally:
+        link.close()
+
+
+async def test_a_level_the_caller_said_nothing_about_still_says_what_silence_means() -> None:
+    """The other half of the same rule: no word from the caller, and the table is filled in for it."""
+    link = _link()
+    try:
+        asking = asyncio.create_task(link.ask(Confirmation(prompt="write it?", severity=Severity.ROUTINE)))
+        asked = await anext(link.questions())
+
+        assert asked.timeout_default is True, "a light question a person was asked is a yes when it runs out"
+        _ = link.answer(Agreed(id=asked.id, accepted=True, by=By.HUMAN))
+        _ = await asyncio.wait_for(asking, 1.0)
     finally:
         link.close()

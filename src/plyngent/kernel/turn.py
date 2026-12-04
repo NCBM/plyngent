@@ -65,7 +65,7 @@ from plyngent.kernel.trail import (
 )
 from plyngent.kernel.trail import Usage as UsageRow
 from plyngent.kernel.words import counted
-from plyngent.wire.ask import Confirmation, Selection, Severity, as_agreed, as_picked
+from plyngent.wire.ask import By, Confirmation, Selection, Severity, as_agreed, as_picked
 from plyngent.wire.event import (
     AnswerCut,
     AssistantDelta,
@@ -124,10 +124,11 @@ otherwise. **Zero is a real value here**: the bottom group is a place to drive
 from, so a plan whose TOP group is the bottom one still keeps the conversation going.
 """
 
-DEFAULT_PLAN_SECONDS = 10.0
-"""How long a plan mode's question waits, unless `[turn] plan_seconds` says otherwise. Ten seconds is
-enough for a person looking at the screen and short enough that a run nobody is watching is not
-waiting on a question that cannot be answered: the worst case is a client that will never say yes.
+DEFAULT_PLAN_WAIT_EDIT_SECONDS = 30.0
+"""How long a plan mode's question waits, unless `[turn] plan_wait_edit_seconds` says otherwise. Thirty
+seconds is long enough for a person who is looking at the screen to decide about a write, and short
+enough that a run nobody is watching is not sitting on a question that cannot be answered: the worst
+case is a client that will never say yes.
 """
 
 NO_MORE_ROUNDS = "no more limit for this turn"
@@ -160,7 +161,7 @@ class Turn:
     """How many groups the todo stack may hold."""
     goal_depth: int = DEFAULT_GOAL_DEPTH
     """The lowest group a plan may drive from, and ``0`` is the bottom one — a real answer here."""
-    plan_seconds: float = DEFAULT_PLAN_SECONDS
+    plan_wait_edit_seconds: float = DEFAULT_PLAN_WAIT_EDIT_SECONDS
     """How long one of plan mode's questions waits before it counts as a no."""
 
     def declared(self) -> dict[str, int | bool | float]:
@@ -176,7 +177,7 @@ class Turn:
             "goals": self.goals,
             "depth": self.depth,
             "goal_depth": self.goal_depth,
-            "plan_seconds": self.plan_seconds,
+            "plan_wait_edit_seconds": self.plan_wait_edit_seconds,
         }
 
 
@@ -512,7 +513,9 @@ class TurnRunner:
         it was given, with the wall still a wall for a client that answers alone.
 
         Nobody answering is the wall: an answer with no option in it is not "again", and a question put
-        to a client that is not there is never permission to go on.
+        to a client that is not there is never permission to go on. The question says so itself
+        (:attr:`~plyngent.wire.ask.Ask.timeout_default` is ``False``), so what silence means here is a
+        word at this call site and not an entry in a level's table.
         """
         again = f"another {counted(limit, 'round')}"
         answer = as_picked(
@@ -525,6 +528,7 @@ class TurnRunner:
                     options=(again, NO_MORE_ROUNDS, STOP_ROUNDS),
                     default=again,
                     severity=Severity.ROUTINE,
+                    timeout_default=False,
                 ),
                 tool="",
                 call=("rounds",),
@@ -538,10 +542,16 @@ class TurnRunner:
             case _ if answer.value == STOP_ROUNDS:
                 msg = f"this turn was stopped after {counted(self._ran, 'round')}, which is where it asked"
                 raise _WalledError(msg)
-            case _:
+            case _ if answer.by is By.TIMEOUT or answer.by is By.NOBODY:
                 msg = (
                     f"this turn ran {counted(self._ran, 'round')}, and nobody said to go past the "
                     f"{counted(limit, 'round')} this program asks about"
+                )
+                raise _WalledError(msg)
+            case _:
+                msg = (
+                    f"this turn ran {counted(self._ran, 'round')}, and the answer about the "
+                    f"{counted(limit, 'round')} this program asks about was not one of the choices"
                 )
                 raise _WalledError(msg)
 

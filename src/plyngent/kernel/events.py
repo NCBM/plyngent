@@ -57,20 +57,22 @@ class Human(ABC):
 
     ``emit`` is synchronous and non-blocking by contract: a renderer that is slow, or gone, must not
     be able to stall a step. The four question verbs are the one place the kernel waits on a person,
-    and each waits with a deadline, because an unanswered question is a stuck turn.
+    and each waits for as long as its question says to — which by default is no deadline at all,
+    because a question put to a person is a question worth waiting for.
 
     ``site`` is where the question belongs, and the caller is the one who knows it: a tool runs under
     a turn and passes that turn's place, so a frontend holding several sessions can show the question
     under the right one. It stays an argument, because the channel is one per host while the place is one
     per call.
 
-    ``timeout`` is how long *this* question is worth waiting for; ``None`` is the connection's own
-    deadline. It is an argument for the same reason ``site`` is: "wait a minute" is the caller's
-    promise, and the channel is one per host, whatever the number of promises.
+    ``timeout`` is how long *this* question is worth waiting for; ``None`` is no deadline, and that is
+    the ordinary answer, because a person is worth waiting for. It is an argument for the same reason
+    ``site`` is: "wait a minute" is the caller's promise, and the channel is one per host, whatever the
+    number of promises.
 
     ``severity`` is only on :meth:`confirm`, because that is the one question whose silence means
-    something: the level says how long it waits and what an unanswered one becomes, and the channel
-    passes it on without deciding either.
+    something: the level says what an unanswered one becomes where the caller said nothing, and the
+    channel passes it on without deciding.
     """
 
     @abstractmethod
@@ -146,7 +148,8 @@ class Human(ABC):
         The value form of the four verbs, because a caller can already be holding a question — a tool
         reaches this through :meth:`~plyngent.kernel.env.Env.ask`. It is concrete here so that every
         channel — the connection's, the headless one, a test double — answers it by implementing the same
-        four verbs.
+        four verbs, and a channel that can carry the value further than these keywords do says so by
+        overriding it (:meth:`HumanChannel.put`, :meth:`~plyngent.kernel.link.LinkHuman.put`).
 
         ``timeout`` is the question's own (:attr:`~plyngent.wire.ask.Ask.timeout`):
         how long a question is worth waiting for is part of the question, and a second parameter could
@@ -354,6 +357,16 @@ class HumanChannel(Component, Human):
     ) -> Written:
         """Ask whoever is attached now, and wait for them within the deadline."""
         return await self._human().secret(prompt=prompt, site=site, timeout=timeout)
+
+    @override
+    async def put(self, question: AnyAsk, *, site: AskSite | None = None) -> AnyAnswer:
+        """Put the value itself where the current human is, so everything it says about itself arrives.
+
+        A question that was built rather than spelled from four keywords carries words that no verb
+        here takes — what its silence means is one — and rebuilding it on this side would drop them.
+        Forwarding the value keeps the one place that decides, wherever the answer comes from.
+        """
+        return await self._human().put(question, site=site)
 
     def _human(self) -> Human:
         """Who answers a question with no turn behind it: the first watcher, or the answer that is always no."""

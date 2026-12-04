@@ -37,7 +37,7 @@ from plyngent.kernel.reads import Reads
 from plyngent.kernel.redact import Redaction
 from plyngent.kernel.todos import Todos
 from plyngent.kernel.trail import Consent, Effect, StateChange
-from plyngent.kernel.turn import DEFAULT_PLAN_SECONDS
+from plyngent.kernel.turn import DEFAULT_PLAN_WAIT_EDIT_SECONDS
 from plyngent.wire.ask import Agreed, AskSite, Confirmation
 from plyngent.wire.event import GoalMode, PlanMode, TurnKind
 from plyngent.wire.scope import CancelReason, CancelScope
@@ -121,12 +121,12 @@ class Plan:
 
     One value because the two are read together at both places that put the question — the executor for
     a call, the gate for a program — and neither may see the switch from one turn and the deadline from
-    another. ``seconds`` is the host's number, not this conversation's: how long a person is given is a
-    fact about the program, like the round's wall.
+    another. ``wait_edit_seconds`` is the host's number, not this conversation's: how long a person is
+    given is a fact about the program, like the round's wall.
     """
 
     on: bool = False
-    seconds: float = DEFAULT_PLAN_SECONDS
+    wait_edit_seconds: float = DEFAULT_PLAN_WAIT_EDIT_SECONDS
 
 
 @dataclass(frozen=True, slots=True)
@@ -593,7 +593,7 @@ class Session(Component):
         writing call and a program the scanner cannot prove is read-only — so what the mode changes is
         one call, not a turn.
         """
-        return Plan(on=self.plan_mode is PlanMode.ON, seconds=self.host.plan_seconds)
+        return Plan(on=self.plan_mode is PlanMode.ON, wait_edit_seconds=self.host.plan_wait_edit_seconds)
 
     async def set_plan(self, mode: PlanMode) -> PlanMode:
         """Turn plan mode on or off, and answer what it is now. A mode it already has writes nothing."""

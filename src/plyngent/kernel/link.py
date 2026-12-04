@@ -220,8 +220,8 @@ class LinkHuman(Human):
     ) -> Agreed:
         """Turn the question into the contract's value, and wait for the one answer by id.
 
-        The deadline is the question's, and ``None`` is the connection's own: whoever owns the clock
-        is still the connection, and this adds nothing of its own to it.
+        The deadline is the question's, and ``None`` is no deadline: whoever asks says how long it is
+        worth waiting for, and this adds nothing of its own to it.
         """
         question = Confirmation(
             prompt=prompt,
@@ -271,11 +271,35 @@ class LinkHuman(Human):
         """Ask for a line that is not echoed, offering no suggestion, and wait for the one answer."""
         return as_written(await self._link.ask(_placed(Secret(prompt=prompt, timeout=timeout), site)))
 
+    @override
+    async def put(self, question: AnyAsk, *, site: AskSite | None = None) -> AnyAnswer:
+        """Put the question itself, so everything it says about itself arrives with it.
+
+        The four verbs above are the shape a caller that has a sentence to ask reaches for, and each of
+        them builds the question again on this side; a caller that already holds one has said more than
+        four keyword arguments can carry — what silence means is the question's own, and it is one of
+        the two things the connection resolves rather than invents. Handing the value through is what
+        keeps that word, and leaves one place that builds a question for the wire.
+        """
+        return await self._link.ask(_placed(question, site))
+
 
 def _placed[Q: Ask](question: Q, site: AskSite | None) -> Q:
     """Put a question at the place the caller named; no place is a value."""
     where = site if site is not None else AskSite()
     return replace(question, session=where.session, turn=where.turn, scope=where.scope)
+
+
+def _says_its_deadline(ask: AnyAsk, patience: float) -> bool:
+    """Whether this question's own words tell the person how long they have.
+
+    The one question that may carry a clock and no answer for it is ``wait``: its product is the
+    difference between somebody writing a line, pressing Enter on an empty one, and saying nothing at
+    all, and a clock is the only way to tell the third from the first. What makes that honest is that
+    the person can read the deadline in the sentence they are looking at, so the test is the words —
+    the number, spelled the way the sentence spells one.
+    """
+    return f"{patience:g}s" in ask.prompt
 
 
 @dataclass(slots=True)
@@ -329,9 +353,10 @@ class Link:
     and does the same thing — it only differs in that the kernel gets told it was silence
     decision.
 
-    ``timeout`` is this connection's own clock for a question or a call that named no budget, and
-    ``grades`` is what each level of question gets instead: the two are read together in
-    :meth:`_patience`, because "how long does this wait" has one answer and it is not a session's. A
+    ``timeout`` is this connection's own clock for one thing only: a question still queued behind
+    another one, which is a client that is not keeping up rather than a person thinking. ``grades`` is
+    what each level of question gets, and every level is ``None`` until a program says otherwise, so a
+    question put to a person waits for them. The two are read together in :meth:`_patience`. A
     question's own clock starts when the client says it reached a person (:meth:`ready`); until then
     it is backlogged, and this connection's clock covers the backlog as a whole (:meth:`_expiring`).
     """
@@ -707,9 +732,9 @@ class Link:
 
         Two things are resolved here and nowhere else: how long this question gets
         (:meth:`_patience`, from its level and from the caller's own number) and what it answers if
-        that moment arrives unanswered (:data:`~plyngent.wire.ask.SILENCE`). Both travel *with* the
-        question, so the client counts down to the same moment the kernel does and can say what
-        silence will mean — and neither is something the caller chooses.
+        that moment arrives unanswered (the caller's word where it gave one, and the level's
+        :data:`~plyngent.wire.ask.SILENCE` where it did not). Both travel *with* the question, so the
+        client counts down to the same moment the kernel does and can say what silence will mean.
 
         That clock starts when the client says the question reached a person (:meth:`ready`), because
         only that end can see one. Until then the question is *backlogged*, and this connection's own
@@ -720,15 +745,15 @@ class Link:
 
         The answer is of the kind the question admits (:func:`~plyngent.wire.ask.answer_kind`); a
         wrong kind is refused at :meth:`answer` and leaves this wait running. Nobody answering is two
-        answers, and :func:`~plyngent.wire.ask.unanswered` names both: a deadline falls back to the
-        level's answer, and a connection that closed is never a yes.
+        answers, and :func:`~plyngent.wire.ask.unanswered` names both: a deadline settles the question
+        as it said it would, and a connection that closed is never a yes.
         """
         if self._closed:
             return unanswered(ask, by=By.NOBODY)
         id_ = ask.id or self._next_id
         self._next_id = max(self._next_id, id_) + 1
         patience = self._patience(ask)
-        falls_back = SILENCE[ask.severity]
+        falls_back = SILENCE[ask.severity] if ask.timeout_default is None else ask.timeout_default
         if ask.id != id_ or ask.timeout != patience or ask.timeout_default != falls_back:
             ask = replace(ask, id=id_, timeout=patience, timeout_default=falls_back)
         waiter: asyncio.Future[AnyAnswer] = asyncio.get_running_loop().create_future()
@@ -744,18 +769,24 @@ class Link:
     def _patience(self, ask: AnyAsk) -> float | None:
         """How long this question waits: its level's grade, and never more than the caller asked.
 
-        ``None`` anywhere means "the connection's own clock" — a level with no grade and a caller with
-        no number both fall back to it, so there is one deadline and it belongs to whoever owns the
-        clock. A caller may ask for less than its level's grade, because a tool that
-        promised to wait a minute means a minute; asking for more is not shortening a question, and it
-        is not honoured.
+        ``None`` anywhere means no clock, and that is the ordinary answer: a level with no grade and a
+        caller with no number both leave the question waiting for a person, and a person is worth
+        waiting for. A caller may ask for less than its level's grade, because a tool that promised to
+        wait a minute means a minute; asking for more is not shortening a question, and it is not
+        honoured.
+
+        A clock is only worth setting on a question that has an answer for it to take, so this is where
+        that is checked (:meth:`~plyngent.wire.ask.Ask.settles_when_silent`). The one question allowed
+        to carry a clock without such an answer is a wait that writes its own deadline into the
+        sentence a person reads: the words are its product, and reading how long there is to answer is
+        the whole of what it asks.
         """
         ceiling = self._grades.patience(ask.severity)
-        if ceiling is None:
-            ceiling = self._timeout
-        if ask.timeout is None:
-            return ceiling
-        return ask.timeout if ceiling is None else min(ask.timeout, ceiling)
+        patience = ceiling if ask.timeout is None else ask.timeout if ceiling is None else min(ask.timeout, ceiling)
+        if patience is not None and not ask.settles_when_silent() and not _says_its_deadline(ask, patience):
+            msg = f"a {type(ask).__name__} that silence cannot answer may not carry a clock: {ask.prompt!r}"
+            raise AssertionError(msg)
+        return patience
 
     def commands(self) -> AsyncIterator[AnyCommand]:
         """Read what the client asked for, oldest first, until the connection ends."""
