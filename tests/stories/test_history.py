@@ -55,7 +55,7 @@ async def test_a_turn_that_was_stopped_says_so_where_the_log_is_read(story_with:
     story = await story_with(Held(text("too late")))
     await story.type("something slow")
     await story.press("ctrl-c")
-    await story.until("Turn 1 finished: user")
+    await story.until("Turn 1 finished: you stopped it")
     read_from = len(story.notices())
 
     await story.type("/history")

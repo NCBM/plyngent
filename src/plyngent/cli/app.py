@@ -56,7 +56,7 @@ from plyngent.cli.policy import AfkMode, Policy, YoloMode
 from plyngent.cli.profile import Profile
 from plyngent.cli.profile import read as read_profile
 from plyngent.cli.profile import write as write_profile
-from plyngent.cli.render import DEFAULT_THOUGHTS, Stage, Thoughts, held, notice, unfinished
+from plyngent.cli.render import DEFAULT_THOUGHTS, Shown, Stage, Thoughts, held, notice, unfinished
 from plyngent.cli.terminal import Terminal
 from plyngent.wire.ask import Agreed, FreeText, Picked, Selection, Written, unanswered
 from plyngent.wire.command import (
@@ -82,6 +82,7 @@ from plyngent.wire.event import (
     SessionsListed,
     TurnFinished,
     TurnKind,
+    TurnStarted,
 )
 from plyngent.wire.flow import Ack
 from plyngent.wire.flow import Mark as TreeMark
@@ -181,6 +182,8 @@ class App:
     _leaving: asyncio.Event
     _cursor: str | None
     _owed: dict[int, _Asked | None]
+    _running_turns: set[int]
+    _saying: set[asyncio.Task[None]]
     _goodbye: asyncio.Event
     _stirred: asyncio.Event
     _stage: Stage
@@ -267,6 +270,11 @@ class App:
         # when some endpoint has answered. The goodbye listing is what lets the loop leave knowing it has
         # read everything it asked for.
         self._owed = {}
+        # Which turns of this conversation this client has been told are running. Kept here because the
+        # kernel cannot answer "was there anything to stop" after a stop has gone out, and that answer is
+        # what a stop key that landed on nothing has to say (:meth:`_stopped_by_person`).
+        self._running_turns = set()
+        self._saying = set()
         self._goodbye = asyncio.Event()
         # Set by whatever the kernel says, and read as "something arrived", with no count in it: a
         # client waiting out a turn only needs to know it should ask again, and the watermark it compares
@@ -363,6 +371,10 @@ class App:
         finally:
             for task in background:
                 _ = task.cancel()
+            # The lines this client said for itself (:meth:`_say_later`) are not background work: they are
+            # what the person pressed a key to find out, so they are waited for rather than cancelled.
+            if self._saying:
+                _ = await asyncio.gather(*tuple(self._saying), return_exceptions=True)
             _ = await asyncio.gather(*background, return_exceptions=True)
             self._terminal.close()
             _ = await asyncio.gather(drawing, return_exceptions=True)
@@ -463,6 +475,10 @@ class App:
         not picked is this client's to pick when it was given that job. Both are commands this client then
         sends, and both are answered — so the last thing done here is to count an answer off, which is what
         lets the first message go (:meth:`_settled`).
+
+        It is also where this client keeps its own count of which turns are running, for the one answer
+        the kernel cannot give after the fact: a stop that landed on nothing has to be said, and "nothing
+        was running" is a fact about the moment the stop was sent (:meth:`_stopped_by_person`).
         """
         if isinstance(event, Batch):
             # A folded message is one event on the lane and several facts inside it, and the facts are
@@ -477,6 +493,12 @@ class App:
             # The opening one arrives before the route is chosen, so this answers that one too once
             # ``SetRoute`` has moved the conversation.
             _ = await self._choosing_model(event)
+        # Which turns of this conversation are running, as this client last heard: the answer to "was
+        # there anything to stop", which cannot be asked after the stop has gone out.
+        if isinstance(event, TurnStarted) and event.session == self.session:
+            self._running_turns.add(event.turn)
+        elif isinstance(event, TurnFinished) and event.session == self.session:
+            self._running_turns.discard(event.turn)
         # A route is the one answer that is not the last word: the model line that follows it is said
         # against the endpoint it just moved to, and reading the pair as one answer is why a change is
         # waited for until that second line is in hand.
@@ -547,6 +569,10 @@ class App:
         question is taken down through the editor's own exit and the answer is
         :func:`~plyngent.wire.ask.unanswered`: the kernel is told nobody answered, and nothing is left
         standing on the screen for the next line to be written into.
+
+        The stop key is not an answer and is asked about here, after the answer: a person who pressed it
+        while a question was up refused that call, and what they asked for beyond that was the whole turn
+        (:meth:`_stopped_by_person`).
         """
         answered = self.policy.answers(question)
         if answered is not None:
@@ -554,8 +580,12 @@ class App:
             return answered.reply(question)
         _ = self.client.ready(question.id)
         if question.timeout is None:
-            return await self._waiting(question)
-        return await self._until_due(question, question.timeout)
+            reply = await self._waiting(question)
+        else:
+            reply = await self._until_due(question, question.timeout)
+        if self.editor.stopped():
+            self._stopped_by_person()
+        return reply
 
     async def _until_due(self, question: AnyAsk, patience: float) -> AnyAnswer:
         """The answer, or the one nobody gave when the deadline arrives before it.
@@ -564,6 +594,11 @@ class App:
         standing, and the next thing written lands inside it. So the deadline is a race of its own, and
         when it wins the editor is asked to take its question down the way prompt_toolkit takes one down —
         its own exit, so the library that drew the row is the one that finishes it.
+
+        What that leaves is one line saying what happened: the question is gone, the answer is whatever
+        the question said silence was, and anything the person had typed into the prompt did not go
+        anywhere. A deadline that wiped the screen in silence would leave somebody believing they had
+        answered.
         """
         waiting = asyncio.create_task(self._waiting(question))
         due = asyncio.create_task(asyncio.sleep(patience))
@@ -573,11 +608,23 @@ class App:
                 return waiting.result()
             self.editor.let_go()
             _ = await waiting
-            return unanswered(question)
+            answer = unanswered(question)
+            await self._screen.tell(notice(self._expired(answer, patience)))
+            return answer
         finally:
             for task in (waiting, due):
                 _ = task.cancel()
             _ = await asyncio.gather(waiting, due, return_exceptions=True)
+
+    def _expired(self, answer: AnyAnswer, patience: float) -> str:
+        """What the screen says when a question's deadline arrived before the person did.
+
+        Three facts, because a deadline arriving is all three: the question is gone, the answer the
+        kernel is handed is the one the question said silence means, and whatever was being typed at
+        the prompt went nowhere. The last one is why this line exists at all — a prompt that simply
+        vanishes leaves somebody believing they answered.
+        """
+        return f"no answer in {patience:g}s, so {_as_said(answer)}; anything being typed was not sent"
 
     async def _waiting(self, question: AnyAsk) -> AnyAnswer:
         """One question, put in every place this client has, and the first answer to it is the answer.
@@ -672,11 +719,30 @@ class App:
     def _stopped_by_person(self) -> None:
         """Ask the kernel to stop whatever this session is doing, for a reason somebody gave.
 
-        One gesture and one message. The interrupting key a terminal hands over as a line and the signal
-        a pipe, a script or another process hands over both arrive here, so what a person pressed and
-        what a person signalled cannot drift into meaning two things.
+        One gesture and one message. The interrupting key a terminal hands over as a line, the signal
+        a pipe, a script or another process hands over, and the abort key a prompt or a menu hands over
+        all arrive here, so what a person pressed and what a person signalled cannot drift into meaning
+        two things.
+
+        A stop that lands on nothing is still said out loud: pressing it when no turn is running is the
+        easiest way to press it, and a key that did nothing and said nothing is one a person believes in
+        the wrong way. Whether there was anything to stop is this client's own knowledge — it watched
+        every ``TurnStarted`` and every ``TurnFinished`` — so nothing has to be asked.
         """
-        _ = self._send(Cancel(session=self.session, scope=None, reason=CancelReason.USER))
+        if self._send(Cancel(session=self.session, scope=None, reason=CancelReason.USER)) is None:
+            return
+        if not self._running_turns:
+            self._say_later(notice("Nothing was running, so there was nothing to stop"))
+
+    def _say_later(self, line: Shown) -> None:
+        """Write one notice from a caller that cannot wait: a signal handler, or the key's own path.
+
+        The reference is kept until the task is done, because a task nobody holds can be collected
+        mid-flight — and the one thing this must not do is drop the line it exists to say.
+        """
+        saying = asyncio.ensure_future(self._screen.tell(line))
+        self._saying.add(saying)
+        _ = saying.add_done_callback(self._saying.discard)
 
     async def _lines(self) -> int:
         """Read, decide, send — until the human is done or the connection is."""
@@ -1185,6 +1251,17 @@ def _ends_at(listing: SessionsListed, session: str) -> str | None:
         if listed.session == session:
             return listed.head or None
     return None
+
+
+def _as_said(answer: AnyAnswer) -> str:
+    """One answer as a person would say it, for a line this client writes about it."""
+    match answer:
+        case Agreed(accepted=accepted):
+            return "it counted as a yes" if accepted else "it counted as a no"
+        case Picked(value=value, values=values):
+            return f"it counted as {value}" if value is not None else f"it counted as {', '.join(values) or 'nothing'}"
+        case Written(text=text):
+            return "nothing was written" if text is None else f"it counted as {text!r}"
 
 
 @contextlib.contextmanager

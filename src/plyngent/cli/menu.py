@@ -16,7 +16,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from prompt_toolkit.application import Application
-from prompt_toolkit.key_binding import KeyBindings
+from prompt_toolkit.key_binding import KeyBindings, merge_key_bindings
 from prompt_toolkit.layout import Layout
 from prompt_toolkit.layout.containers import Window
 from prompt_toolkit.layout.controls import FormattedTextControl
@@ -27,6 +27,7 @@ if TYPE_CHECKING:
     from prompt_toolkit.formatted_text import StyleAndTextTuples
     from prompt_toolkit.input import Input
     from prompt_toolkit.key_binding import KeyPressEvent
+    from prompt_toolkit.key_binding.key_bindings import KeyBindingsBase
     from prompt_toolkit.output import Output
 
 
@@ -57,6 +58,7 @@ class Menu:
         default: str | None = None,
         keys: Input | None = None,
         output: Output | None = None,
+        stop: KeyBindings | None = None,
     ) -> None:
         self._question: str = question
         self._options: tuple[str, ...] = options
@@ -65,7 +67,7 @@ class Menu:
         self._checked: set[int] = {self._index} if multiple and default in options else set()
         self._application: Application[str | tuple[str, ...] | None] = Application(
             layout=Layout(Window(FormattedTextControl(self._draw), always_hide_cursor=True)),
-            key_bindings=self._bindings(),
+            key_bindings=self._bindings(stop),
             style=STYLING,
             input=keys,
             output=output,
@@ -89,8 +91,13 @@ class Menu:
         """
         return await self._application.run_async()
 
-    def _bindings(self) -> KeyBindings:
-        """The keys a menu answers to: the arrows move, space checks, enter takes, and ctrl-c leaves."""
+    def _bindings(self, stop: KeyBindings | None = None) -> KeyBindingsBase:
+        """The keys a menu answers to: the arrows move, space checks, enter takes, and ctrl-c leaves.
+
+        ``stop`` is the caller's own key table, merged in after this one's: the key that stops the whole
+        turn is the editor's, and a menu that swallowed it would leave a person with the arrow keys and
+        no way out of the question.
+        """
         bindings = KeyBindings()
 
         @bindings.add("up")
@@ -124,7 +131,7 @@ class Menu:
         def _leave(event: KeyPressEvent) -> None:
             event.app.exit(result=None)
 
-        return bindings
+        return bindings if stop is None else merge_key_bindings([bindings, stop])
 
     def _draw(self) -> StyleAndTextTuples:
         """The menu as the lines it is: the question, then each choice with its pointer and its sign."""

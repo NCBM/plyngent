@@ -11,6 +11,7 @@ from __future__ import annotations
 from plyngent.cli.render import (
     _PERSIST_SENTENCES,
     _REFUSALS,
+    _STOPPED_BY,
     Shown,
     notice,
     question,
@@ -35,6 +36,7 @@ from plyngent.wire.event import (
     Usage,
 )
 from plyngent.wire.query import Forest, LiveTurn
+from plyngent.wire.scope import CancelReason
 
 
 def test_a_message_is_the_conversation_itself() -> None:
@@ -113,6 +115,22 @@ def test_every_refusal_has_a_sentence_and_every_sentence_a_refusal() -> None:
     assert set(_REFUSALS) == set(Refusal)
 
 
+def test_every_way_a_turn_was_stopped_reads_as_a_sentence() -> None:
+    """The record keeps the enum word and the screen reads the sentence, so the two sets are held equal."""
+    assert set(_STOPPED_BY) == set(CancelReason)
+
+
+def test_a_turn_that_end_by_itself_says_nothing_about_why() -> None:
+    """An empty reason is the ordinary ending, and a reason nobody wrote words for is passed through."""
+    assert render(TurnFinished(turn=1)) == (Shown("Turn 1 finished", "notice"),)
+    assert render(TurnFinished(turn=1, reason=str(CancelReason.TIMEOUT))) == (
+        Shown("Turn 1 finished: a deadline ran out", "notice"),
+    )
+    assert render(TurnFinished(turn=1, reason="the room this turn needed")) == (
+        Shown("Turn 1 finished: the room this turn needed", "notice"),
+    ), "a reason the kernel wrote as a sentence is already one"
+
+
 def test_every_reason_a_write_back_did_nothing_has_one_sentence() -> None:
     """the same rule for the four ways a file was left alone, held the same way."""
     assert set(_PERSIST_SENTENCES) == set(PersistProblem)
@@ -138,9 +156,13 @@ def test_a_question_shows_how_heavy_it_is_and_what_its_silence_means() -> None:
     assert plain == "carry on? [y/n]", "the ordinary level says nothing: a word on every write stops being read"
     assert question(Confirmation(prompt="run it?", severity=Severity.DANGER)) == "run it? [y/n] [danger]"
     assert (
-        question(Confirmation(prompt="write it?", severity=Severity.ROUTINE, timeout_default=True))
+        question(Confirmation(prompt="write it?", severity=Severity.ROUTINE, timeout=0.5, timeout_default=True))
         == "write it? [y/n] [no answer is a yes]"
     ), "the only question whose silence agrees to something is the only one that has to say so"
+    assert (
+        question(Confirmation(prompt="write it?", severity=Severity.ROUTINE, timeout=0.5, timeout_default=False))
+        == "write it? [y/n]"
+    ), "and a silence that is a no is what the level already means everywhere else"
 
 
 def test_a_question_about_code_shows_the_code_under_its_sentence() -> None:

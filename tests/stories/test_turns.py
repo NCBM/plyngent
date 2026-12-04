@@ -258,7 +258,7 @@ async def test_a_signal_is_the_stop_a_key_is(story_with: Scripted) -> None:
         await story.type("something slow")
         await story.asked()
         _ = os.kill(os.getpid(), signal.SIGINT)
-        await story.until("Turn 1 finished: user")
+        await story.until("Turn 1 finished: you stopped it")
         await story.type("try again")
         await story.finished(2)
 
@@ -275,13 +275,13 @@ async def test_ctrl_c_stops_the_request_and_the_session_is_usable_again(story_wi
     await story.type("something slow")
     await story.asked()
     await story.press("ctrl-c")
-    await story.until("Turn 1 finished: user")
+    await story.until("Turn 1 finished: you stopped it")
     await story.type("try again")
     await story.finished(2)
 
     assert story.screen() == (
         "Turn 1 started (chat)",
-        "Turn 1 finished: user",
+        "Turn 1 finished: you stopped it",
         "Turn 2 started (chat)",
         "the next one",
         "Turn 2 finished",

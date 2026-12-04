@@ -49,6 +49,10 @@ class _Editor:
     def let_go(self) -> None:
         """Take the question back; nothing here is waiting for a second place to answer it."""
 
+    def stopped(self) -> bool:
+        """Never: nothing here has a key to press, and a test that wants a stop presses one itself."""
+        return False
+
 
 def _app(link: Link, editor: _Editor, *, policy: Policy | None = None) -> App:
     """The client's own loop, over a link that is only this end's: no kernel is reading it."""

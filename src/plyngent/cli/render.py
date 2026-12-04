@@ -104,6 +104,7 @@ from plyngent.wire.query import (
     SkillRow,
     SkillTable,
 )
+from plyngent.wire.scope import CancelReason
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -1402,6 +1403,22 @@ def _why(reason: Refusal) -> str:
     return _REFUSALS[reason]
 
 
+_STOPPED_BY: dict[str, str] = {
+    CancelReason.USER: "you stopped it",
+    CancelReason.TIMEOUT: "a deadline ran out",
+    CancelReason.POLICY: "a rule stopped it",
+    CancelReason.CLIENT_GONE: "the client went away",
+    CancelReason.LEAVING: "the session was going down",
+}
+"""What each way of a turn being stopped reads as, in the words a person reads.
+
+One entry per member of :class:`~plyngent.wire.scope.CancelReason`, and the enum is what the field
+carries; the words are the rendering half. The record keeps the enum word, which is what a program
+switches on, and three of these five are not things a person did — a screen that wrote ``client-gone``
+would be telling somebody they stopped something they did not.
+"""
+
+
 def _asking(event: _Asked) -> tuple[_Row, ...]:
     """What one request to a model cost, and whether the answer stopped short.
 
@@ -1418,8 +1435,20 @@ def _asking(event: _Asked) -> tuple[_Row, ...]:
 
 
 def _finished(turn: int, reason: str) -> str:
-    """A turn that ran, with the reason it stopped when it was stopped, and nothing when it ended by itself."""
-    return f"Turn {turn} finished" + (f": {reason}" if reason else "")
+    """A turn that ran, with the reason it stopped when it was stopped, and nothing when it ended by itself.
+
+    Most reasons are already a sentence the kernel wrote — a wall, a budget that ran out, a model that
+    could not be asked — and those are said as they are. The five words of :class:`~plyngent.wire.scope.CancelReason`
+    are not: they are what a program switches on and they are kept that way in the record, so a person's
+    screen reads the sentence instead (:func:`_stopped_by`).
+    """
+    return f"Turn {turn} finished" + (f": {_stopped_by(reason)}" if reason else "")
+
+
+def _stopped_by(reason: str) -> str:
+    """What one stopping reason reads as, and a sentence the kernel wrote passed through unchanged."""
+    said = _STOPPED_BY.get(reason)
+    return reason if said is None else said
 
 
 def _cache(cached: int | None) -> str:
@@ -1488,15 +1517,16 @@ def _weighed(ask: Confirmation) -> str:
     """How heavy this yes-or-no question is, and what its own silence means.
 
     Both are things the person deciding needs in front of them and neither can be read off the sentence:
-    a ``danger`` question is the one nothing here can undo, and a ``routine`` one is the only question
-    whose silence is a yes — which is exactly the fact somebody must not discover afterwards. The
-    ordinary level says nothing, because putting a word on every write teaches the person to stop
+    a ``danger`` question is the one nothing here can undo, and a ``routine`` one with a clock is the
+    only question whose silence is a yes — which is exactly the fact somebody must not discover
+    afterwards. A question with no clock says nothing about silence, because no silence will arrive.
+    The ordinary level says nothing, because putting a word on every write teaches the person to stop
     reading the line.
     """
     match ask.severity:
         case Severity.DANGER:
             return " [danger]"
-        case Severity.ROUTINE if ask.timeout_default:
+        case Severity.ROUTINE if ask.timeout is not None and ask.timeout_default:
             return " [no answer is a yes]"
         case _:
             return ""

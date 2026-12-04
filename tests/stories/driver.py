@@ -104,6 +104,7 @@ class ScriptedHuman:
     waiting: int
     _focus: str
     _err: TextIO
+    _stop_asked: bool
 
     def __init__(self, *, focus: str, err: TextIO) -> None:
         self.lines = asyncio.Queue()
@@ -113,6 +114,7 @@ class ScriptedHuman:
         self.waiting = 0
         self._focus = focus
         self._err = err
+        self._stop_asked = False
 
     async def read_line(self) -> Line:
         """The next thing this person types, whenever they type it."""
@@ -143,6 +145,15 @@ class ScriptedHuman:
         gets when nobody was there; this stand-in says the same thing by handing itself that line.
         """
         self.answers.put_nowait(EndOfInput())
+
+    def stopped(self) -> bool:
+        """Whether the stop key was pressed since this was last asked, and forget it."""
+        asked, self._stop_asked = self._stop_asked, False
+        return asked
+
+    def stopped_by_key(self) -> None:
+        """Press the abort key: the stand-in for a terminal handing it over."""
+        self._stop_asked = True
 
 
 class Story:
@@ -298,12 +309,11 @@ class Story:
         ``None`` is the numbers this tree ships with, and a story about running out of room says the
         smaller one here, so no registry of its own is built.
 
-        ``deadline`` is the connection's deadline for a question or a call that nobody answers, which is
-        how a story about one lost call costs a hundredth of a second, where half a minute is the default.
-        ``grades`` is how long a question of each level gets: a story about
-        a question timing out says the level's hundredth of a second here, and a level left ``None`` is
-        the connection's ``deadline`` — which is what makes "the connection's clock" observable without
-        sleeping through a real one.
+        ``deadline`` is how long the connection waits for a client that has not taken a question up yet,
+        and how long a call it was asked to run may take — a story about one lost call costs a hundredth
+        of a second, where half a minute is the default. ``grades`` is how long a question of each level
+        gets: a story about a question timing out says the level's hundredth of a second here, and every
+        level is ``None`` until a story says otherwise, which is a question waiting for a person.
 
         ``config`` is a settings value — the answer :func:`plyngent.config.load` gives a file — and it is
         the program's own door: a story that hands one is a story about a program started from a file, and
@@ -471,14 +481,21 @@ class Story:
         await self._say(Typed(text))
 
     async def press(self, key: str) -> None:
-        """Press one of the keys the loop tells apart: ``ctrl-c`` interrupts, ``ctrl-d`` is done."""
+        """Press one of the keys the loop tells apart: ``ctrl-c`` interrupts, ``ctrl-d`` is done.
+
+        ``ctrl-g`` is the abort key a terminal's prompt or menu reads: it answers whatever is up the way
+        an interruption would, and it tells the loop that the person meant the whole turn.
+        """
         match key:
             case "ctrl-c":
                 await self._say(Cancelled())
             case "ctrl-d":
                 await self._say(EndOfInput())
+            case "ctrl-g":
+                self.editor.stopped_by_key()
+                self.editor.answers.put_nowait(Cancelled())
             case _:
-                msg = f"no story presses {key!r}; the loop tells ctrl-c and ctrl-d apart"
+                msg = f"no story presses {key!r}; the loop tells ctrl-c, ctrl-d and ctrl-g apart"
                 raise KeyError(msg)
 
     async def answer(self, text: str) -> None:

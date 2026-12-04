@@ -78,7 +78,7 @@ async def test_nobody_is_asked_after_the_client_left(story: Story) -> None:
 
 async def test_a_question_that_runs_out_of_time_takes_the_prompt_with_it(story: Story) -> None:
     """a question asks for a hundredth of a second, and the hundredth passes."""
-    asked = asyncio.ensure_future(story.human.text(prompt="what next?", timeout=0.01))
+    asked = asyncio.ensure_future(story.human.text(prompt="what next?", default="whatever you like", timeout=0.01))
 
     answer = await asked
     while story.editor.waiting:  # noqa: ASYNC110 — the prompt itself is what takes the waiting down
@@ -86,6 +86,7 @@ async def test_a_question_that_runs_out_of_time_takes_the_prompt_with_it(story: 
 
     assert answer.text is None, "nobody wrote anything, so the answer is the absence of one"
     assert story.questions()[0].timeout == 0.01, "the question says how long it is worth waiting for"
+    assert story.questions()[0].timeout_default is False, "and that a silence at that moment is not a yes"
     assert story.editor.waiting == 0, "the prompt came down, and does not stand there unread"
 
 
@@ -96,7 +97,7 @@ async def test_an_answer_that_arrives_too_late_changes_nothing(story: Story) -> 
     anybody is still waiting is on the kernel's end of the lane, which over a socket is another process.
     So what is asserted is the consequence: nothing was answered, and nothing answers afterwards either.
     """
-    asked = asyncio.ensure_future(story.human.text(prompt="what next?", timeout=0.01))
+    asked = asyncio.ensure_future(story.human.text(prompt="what next?", default="whatever you like", timeout=0.01))
     await story.wrote("what next?")
     question = story.questions()[0]
 
@@ -111,24 +112,25 @@ async def test_a_question_with_no_deadline_of_its_own_gets_its_levels_grade(stor
     """the level is where a question's deadline comes from, and the client counts to it."""
     story = await story_with(grades=Grades(confirm=0.01))
 
-    asked = asyncio.ensure_future(story.human.text(prompt="what next?"))
-    await story.wrote("what next?")
+    asked = asyncio.ensure_future(story.human.confirm(prompt="keep it?"))
+    await story.wrote("keep it?")
     question = story.questions()[0]
 
-    assert (await asked).text is None
+    assert (await asked).accepted is False
     assert question.timeout == 0.01, "the level's grade, resolved before the question was sent"
 
 
-async def test_a_level_with_no_grade_of_its_own_gets_the_connections_deadline(story_with: Scripted) -> None:
-    """no number from the caller and none from the level either."""
-    story = await story_with(deadline=0.01, grades=Grades(confirm=None))
+async def test_a_question_with_no_clock_of_its_own_waits_for_a_person(story_with: Scripted) -> None:
+    """no number from the caller and none from the level either is no clock at all."""
+    story = await story_with(deadline=0.01)
 
     asked = asyncio.ensure_future(story.human.text(prompt="what next?"))
     await story.wrote("what next?")
     question = story.questions()[0]
 
-    assert (await asked).text is None
-    assert question.timeout == 0.01, "the connection's own clock, and there is only one of them"
+    assert question.timeout is None, "the connection's clock is not the question's"
+    await story.answer("go on")
+    assert (await asked).text == "go on", "and the question is still there for somebody to answer"
 
 
 async def test_the_light_question_is_answered_by_its_own_silence(story_with: Scripted) -> None:
@@ -221,6 +223,39 @@ async def test_ctrl_c_stops_a_wait(story_with: Scripted) -> None:
     await story.type("wait for the build")
     await story.asked()
     await story.press("ctrl-c")
-    await story.until("Turn 1 finished: user")
+    await story.until("Turn 1 finished: you stopped it")
 
     assert "Calling wait: wait for the build" in story.screen(), "the call had started, and the sleep was its own"
+
+
+async def test_the_abort_key_stops_the_turn_a_question_is_holding_up(story_with: Scripted) -> None:
+    """A question takes the cursor, so no typed line can reach the loop — and the turn still has to be stoppable.
+
+    Ctrl+C at a prompt is an *answer* and it is written down as one, so it refuses the one call in front
+    of the person and the turn goes on. The abort key is not an answer to anything: it refuses that call
+    the same way and then stops the whole turn, which is the thing the person meant.
+    """
+    story = await story_with(calling("wait", {"seconds": 30, "intention": "wait for the build"}), text("never"))
+
+    await story.type("wait for the build")
+    await story.asked()
+    await story.press("ctrl-g")
+    await story.until("Turn 1 finished: you stopped it")
+
+    assert story.editor.waiting == 0, "the prompt came down: the question is not left standing unread"
+    assert story.screen()[-1] == "Turn 1 finished: you stopped it", "and the turn says what happened to it"
+
+
+async def test_a_stop_that_lands_on_nothing_says_so(story_with: Scripted) -> None:
+    """Pressing stop with no turn running is the easiest way to press it, and it must not pass silently."""
+    story = await story_with(text("hello"))
+
+    await story.type("hi")
+    await story.finished()
+
+    await story.press("ctrl-c")
+    await story.wrote("Nothing was running, so there was nothing to stop")
+
+    assert story.notices()[-1] == "Nothing was running, so there was nothing to stop", (
+        "a key that did nothing and said nothing is one a person believes in the wrong way"
+    )

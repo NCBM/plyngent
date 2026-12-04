@@ -55,7 +55,7 @@ from typing import TYPE_CHECKING, Protocol, assert_never, override
 from platformdirs import user_data_path
 from prompt_toolkit import PromptSession
 from prompt_toolkit.history import FileHistory, History
-from prompt_toolkit.key_binding import KeyBindings
+from prompt_toolkit.key_binding import KeyBindings, merge_key_bindings
 from prompt_toolkit.output import create_output
 
 from plyngent.cli.grammar import SlashCompleter
@@ -105,6 +105,17 @@ type Line = Typed | EndOfInput | Cancelled | Preempted
 """What one read of the cursor came back with. Four cells, four different things to do."""
 
 
+class Stopped(Exception):  # noqa: N818 — the design's value is ``Stopped()``: a decision, not a fault
+    """The person asked for the whole turn to stop, with a key that answers no question.
+
+    Ctrl+C at a prompt is an *answer* — a no — and it is written into the record as one. The key this
+    stands for is not an answer to anything: somebody looking at a question decides the work in front of
+    them is not worth answering, and wants it stopped. So it cannot travel as a line, because every cell
+    of :data:`Line` is read as something the person said; it travels as this, out of whoever owns the
+    cursor, and the loop that asked turns it into the same ``Cancel`` an interrupt sends.
+    """
+
+
 class LineEditor(Protocol):
     """Whoever owns the cursor: a line, a question, or a composed message — one at a time."""
 
@@ -125,6 +136,17 @@ class LineEditor(Protocol):
 
         Only a question is ever taken back: a line being typed is not one, and a client that has a second
         place to ask is one whose question can be settled after it was put at the prompt.
+        """
+        ...
+
+    def stopped(self) -> bool:
+        """Whether somebody asked for the whole turn to stop since this was last asked — and forget it.
+
+        The key that means this is not an answer to a question, so it cannot travel as one: what the
+        editor does when it sees it is answer the question the way an interruption would, and remember
+        that the person meant more than that (:class:`Stopped`). Which is why this is a question asked
+        after the answer rather than a fifth cell of :data:`Line`: the answer is still owed to the
+        kernel, and the stop is owed to the turn.
         """
         ...
 
@@ -307,7 +329,9 @@ class _Spoken(History):
 
 
 KEYS = KeyBindings()
-"""The one key this lane adds to prompt_toolkit's: ``Enter`` sends, **Alt+Enter** starts another line.
+"""The keys this lane adds to prompt_toolkit's: ``Enter`` sends, **Alt+Enter** starts another line, and
+**Ctrl+G** stops the work in front of the person.
+
 ``multiline`` is on as well, so a message being typed is *drawn* as the several lines it is instead
 of one row that scrolls sideways — the buffer would hold the newline either way, but only the
 several-row layout shows the person what they are about to send.
@@ -324,6 +348,16 @@ def _sent(event: KeyPressEvent) -> None:
 def _more(event: KeyPressEvent) -> None:
     """Start another line of the same message."""
     event.current_buffer.insert_text("\n")
+
+
+STOP_KEY = "c-g"
+"""The key that stops the work in front of the person, whatever is holding the cursor.
+
+Ctrl+C is an *answer* — at a question it is a no, written down as one — so it cannot also mean "stop
+this turn". Ctrl+G is readline's abort: it answers nothing, and there is no reading of it that could be
+mistaken for something the person said. Esc is not it, because Esc is a meta prefix and a lone one can
+only be recognized by waiting.
+"""
 
 
 class PromptEditor:
@@ -362,6 +396,8 @@ class PromptEditor:
     _menu_open: Application[str | tuple[str, ...] | None] | None
     _buffer: str
     _restore: str
+    _stop_asked: bool
+    _stopping: KeyBindings
 
     def __init__(
         self,
@@ -386,11 +422,13 @@ class PromptEditor:
         self._menu_open = None
         self._buffer = ""
         self._restore = ""
+        self._stop_asked = False
+        self._stopping = self._stop_bindings()
         self._prompt = PromptSession[str](
             message=self._message(),
             completer=SlashCompleter(catalog, root) if catalog is not None else None,
             history=self._history,
-            key_bindings=KEYS,
+            key_bindings=merge_key_bindings([KEYS, self._stopping]),
             multiline=True,
             style=STYLING,
             input=keys,
@@ -483,6 +521,27 @@ class PromptEditor:
 
     # -- taking the cursor ---------------------------------------------------------
 
+    def _stop_bindings(self) -> KeyBindings:
+        """The one key that stops the work, bound where every prompt and menu of this editor reads it.
+
+        It answers whatever is holding the cursor the way an interruption answers a question — a person
+        who presses it has decided — and it remembers that they meant the whole turn. Which is why the
+        answer alone will not do: `y`/`n` refuse one call, and this refuses the turn.
+        """
+        bindings = KeyBindings()
+
+        @bindings.add(STOP_KEY)
+        def _stop(event: KeyPressEvent) -> None:
+            self._stop_asked = True
+            event.app.exit(exception=KeyboardInterrupt())
+
+        return bindings
+
+    def stopped(self) -> bool:
+        """Whether somebody pressed the stop key since this was last asked, and forget it."""
+        asked, self._stop_asked = self._stop_asked, False
+        return asked
+
     async def _take(self) -> str:
         """Take the cursor from the line being typed, keeping what had been typed."""
         drawing, gone = self._drawing, self._gone
@@ -547,6 +606,7 @@ class PromptEditor:
             default=question.default,
             keys=self._prompt.input,
             output=self._prompt.app.output,
+            stop=self._stopping,
         )
         self._menu_open = menu.application
         try:
@@ -653,6 +713,10 @@ class PlainEditor:
 
     def let_go(self) -> None:
         """Nothing to take back: this lane draws no prompt, and a run with no prompt has no second place to ask."""
+
+    def stopped(self) -> bool:
+        """Never: this lane has no key to press, and an interruption here arrives as a signal."""
+        return False
 
 
 def _as_line(text: str) -> Line:
