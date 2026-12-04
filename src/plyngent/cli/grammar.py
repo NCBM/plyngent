@@ -214,6 +214,22 @@ the link stamps on it, and the two addresses the connection already carries (``s
 too, added once at the end).
 """
 
+UNSAID: dict[str, frozenset[str]] = {"cancel": frozenset({"scope", "reason", "detail"})}
+"""The fields a person does not type, kept on the wire for a frontend that has a use for them.
+
+``/cancel`` is a command about *this* run, and its three fields are answers only another frontend can
+give. ``scope`` is there for a client serving several turns of one conversation at once, which is what
+this one does not do: a line stops the turn in front of the person, and ``None`` is the whole of that
+answer. ``reason`` is the other four values of a closed set that say a client went away, a budget ran
+out, a rule refused, or the session is going down — none of which a person is in a position to say,
+and offering the word would be offering to write a false attribution into the record. ``detail`` reaches
+nothing that reads it (``turn.py`` takes the reason and drops the rest), so a person typing it would be
+typing into a field with no reader.
+
+Leaving them out is not the same as removing them: a client of its own may send all three, and the
+struct's own defaults are what a line that did not mention them gets.
+"""
+
 _BY_TYPE: dict[str, type] = {"string": str, "integer": int}
 """The plain JSON Schema types this client can put on a line."""
 
@@ -726,13 +742,17 @@ def _options(spec: CommandSpec, kind: type[Command], *, session: str) -> tuple[l
     whose type is a closed set takes its value **bare** (``/goal on``), because an option for it would be
     a name a person has to type to say a word they already know; every other field is an option, and a
     closed set anywhere but the head stays one — ``/submit --kind`` is a choice, and nobody types it bare.
+
+    A field in :data:`UNSAID` is not an option at all: it stays on the wire for a frontend that has a
+    reason of its own to send it, and a person typing a line has none.
     """
     document = _object(json.loads(spec.args))
     name = _text(document.get("$ref")).rpartition("/")[2]
     defs = _object(document.get("$defs"))
     properties = _object(_object(defs.get(name)).get("properties"))
-    fields = {field: schema for field, schema in properties.items() if field not in _BASE}
-    head = next((field for field in kind.__struct_fields__ if field not in _BASE), "")
+    unsaid = UNSAID.get(_text(kind.__struct_config__.tag), frozenset())
+    fields = {field: schema for field, schema in properties.items() if field not in _BASE and field not in unsaid}
+    head = next((field for field in kind.__struct_fields__ if field in fields), "")
     options: list[click.Parameter] = []
     pairs: list[str] = []
     for field_name, schema in fields.items():

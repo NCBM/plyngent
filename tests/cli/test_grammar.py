@@ -31,7 +31,17 @@ from plyngent.cli.grammar import (
     word_help,
 )
 from plyngent.cli.policy import AfkMode, YoloMode
-from plyngent.wire.command import Goal, Inherit, Open, PersistModels, Rollback, SetModel, SetRoute, Submit
+from plyngent.wire.command import (
+    Cancel,
+    Goal,
+    Inherit,
+    Open,
+    PersistModels,
+    Rollback,
+    SetModel,
+    SetRoute,
+    Submit,
+)
 from plyngent.wire.event import GoalMode
 from plyngent.wire.manifest import KernelManifest, command_specs
 from plyngent.wire.query import Grants, Listed, Models, Routes, Skills, Trajectory
@@ -199,6 +209,26 @@ def test_a_command_whose_argument_no_line_can_carry_is_withheld() -> None:
     assert isinstance(decode("/offer --tools x", catalog, session="main"), Wrong), (
         "a half-parsed argument is worse than no word at all"
     )
+
+
+def test_the_stop_word_takes_a_conversation_and_nothing_a_person_cannot_say() -> None:
+    """``/cancel`` stops this conversation, and the three fields only another frontend can fill stay unsaid.
+
+    ``reason`` names who decided, and the words other than ``user`` are a client that went away, a
+    budget, a rule or a session going down: offering them would be offering to write a false
+    attribution. ``detail`` reaches nothing that reads it. ``scope`` is for a frontend holding several
+    turns of one conversation, which this one does not, so the struct's own defaults are the answer.
+    """
+    catalog = _catalog()
+
+    assert decode("/cancel", catalog, session="main") == Runs(command=Cancel(session="main")), (
+        "one conversation, and no narrower scope than that"
+    )
+    assert decode("/cancel --session other", catalog, session="main") == Runs(command=Cancel(session="other"))
+    for field in ("--scope", "--reason", "--detail"):
+        assert isinstance(decode(f"/cancel {field} x", catalog, session="main"), Wrong), (
+            f"{field} is not a thing a person types"
+        )
 
 
 def test_a_read_word_asks_instead_of_asking_for_something() -> None:

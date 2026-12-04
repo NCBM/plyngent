@@ -123,3 +123,15 @@ def test_a_choice_with_nothing_in_front_of_the_person_stays_theirs() -> None:
     assert everything.answers(Selection(prompt="?", options=("a", "b"), default="c")) is None, (
         "a suggested line that is not an option is not an offer either"
     )
+
+
+def test_a_run_with_nobody_in_front_of_it_answers_as_the_away_switch_would() -> None:
+    """A pipe and ``-p`` install the afk switch, because the answers have to come from somewhere.
+
+    What it must not do is move the other switch: a run started with ``--yolo`` keeps saying yes to the
+    light levels, and the away answer is added beside it.
+    """
+    assert Policy().away() == Policy(afk=True), "the switch, and only the switch"
+    assert Policy(afk=True).away() == Policy(afk=True), "already on is already the answer"
+    assert Policy(yolo=True).away() == Policy(yolo=True, afk=True), "the second switch stays where it was"
+    assert Policy(afk_danger=True).away() == Policy(afk=True, afk_danger=True), "the loudest setting is kept"

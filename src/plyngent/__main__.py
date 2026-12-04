@@ -537,6 +537,10 @@ async def _talk(
     # . The same fact decides whether a question can be put anywhere else either: a run with no
     # prompt has no second place to lose the person from.
     interactive = not _plain(sys.stdin) and once is None
+    # Nobody is in front of a run that reads a pipe or takes one message: the answers nobody gives have
+    # to come from somewhere, and a program that waited for them would wait for ever. So this is where
+    # the away policy is installed, and it is this frontend's own decision — the kernel asks and is
+    # answered either way, and what it records is that a policy answered.
     app = App(
         client,
         session=session,
@@ -545,7 +549,7 @@ async def _talk(
         out=sys.stdout,
         err=sys.stderr,
         workspace=workspace_label(str(workspace)),
-        policy=policy,
+        policy=policy if interactive else policy.away(),
         announce=_announcements(notify) if interactive else None,
         color=_color(asked=no_color, stream=sys.stdout),
         markdown=_markdown(reading=sys.stdin, written=sys.stdout),

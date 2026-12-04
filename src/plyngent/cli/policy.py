@@ -160,6 +160,17 @@ class Policy:
         """
         return replace(self, afk=mode is not AfkMode.OFF, afk_danger=mode is AfkMode.DANGER)
 
+    def away(self) -> Policy:
+        """This policy as it stands for a run nobody is in front of: the afk switch on, the rest untouched.
+
+        A run reading a pipe or sending one message has nobody to ask, so something has to answer, and the
+        afk answer is the one that behaves the way this build already did for such a run — the light
+        question allowed, the ordinary one as its own silence would have it, the heaviest refused. It is
+        a switch rather than an argument because the two ends have to agree: what answers and what the
+        record names as having answered are the same fact (:data:`AFK`).
+        """
+        return self if self.afk else replace(self, afk=True)
+
     @property
     def yolo_mode(self) -> YoloMode:
         """Which of the two states the yolo switch is in, as the word this run is described by."""
