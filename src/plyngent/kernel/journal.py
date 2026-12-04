@@ -103,7 +103,7 @@ def _slug(name: str) -> str:
 
 #: Schema version 1: one row per entry, one counter per session for turn ids.
 #: ``id`` is the row number and the only thing an entry id is made of (``'e' || id``); ``parent`` is a
-#: row of this same table rather than the id's text, because a parent is a row and nothing needs to read
+#: row of this same table, because a parent is a row and nothing needs to read
 #: one out of the other. Every object is created only if it is absent, which is what makes a step that
 #: was interrupted halfway re-runnable: a script that created half its indexes is a script that can run
 #: again.
