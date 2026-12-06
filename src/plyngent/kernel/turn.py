@@ -35,7 +35,7 @@ from msgspec.structs import replace as replaced
 
 from plyngent.kernel.budget import calibrated, estimate
 from plyngent.kernel.cancel import Cancelled
-from plyngent.kernel.documents import picture_media, refuses
+from plyngent.kernel.documents import picture_media
 from plyngent.kernel.failure import Failure
 from plyngent.kernel.model import (
     Assistant,
@@ -61,10 +61,10 @@ from plyngent.kernel.notices import (
     lost_terminals,
     lost_terminals_summary,
 )
-from plyngent.kernel.render import render, render_part
+from plyngent.kernel.render import render
 from plyngent.kernel.retry import DEFAULT_RETRY_DEPTH
 from plyngent.kernel.running import DEFAULT_RUNNING
-from plyngent.kernel.toolresult import OUTCOMES, Document, Status, ToolResult
+from plyngent.kernel.toolresult import OUTCOMES, Status, ToolResult
 from plyngent.kernel.trail import (
     BY_BUDGET,
     Attempt,
@@ -76,7 +76,6 @@ from plyngent.kernel.trail import (
     TurnEnded,
     Withheld,
     as_message,
-    transcript,
     trimmed,
     without_thinking,
 )
@@ -963,6 +962,11 @@ class TurnRunner:
         reads about it is a notice the session owes, said here because this is a boundary where no
         request is in flight.
 
+        What is put aside is not kept anywhere else: it is out of the window and still in the log, which
+        is a fact a person reads with ``/trajectory`` and ``/export``. The model is told the shape of what
+        it is no longer shown (:meth:`_told`), and has no way to read the stretch back — a hole it must
+        not mistake for nothing having happened, and one this build does not pretend is askable.
+
         What cannot be fitted even after that is the one case this refuses: a conversation whose newest
         round alone is too big ends the turn with ``LIMIT``. It is not sent to a provider that would
         reject it, and it is not pruned to nothing.
@@ -980,7 +984,6 @@ class TurnRunner:
             )
             raise _WalledError(msg)
         targets = tuple(row.id for row, _message in taken)
-        kept = await self._kept(state, [message for _row, message in taken])
         ctx = state.ctx
         entry = await ctx.host.trail.append(
             ctx.session.session_id,
@@ -994,7 +997,7 @@ class TurnRunner:
         self._emit(Pruned(session=ctx.session.session_id, entry=entry.id, targets=targets, reason=OUTGREW))
         ctx.session.notices.say(
             ELIDED,
-            elided(len(targets), by=BY_BUDGET, kept=kept),
+            elided(len(targets), by=BY_BUDGET),
             summary=elision_summary(len(targets), by=BY_BUDGET),
         )
         # The elision is the second number a provider's prefix cache keys on: what the next prompt holds
@@ -1109,28 +1112,6 @@ class TurnRunner:
             total -= sizes[left]
             left += 1
         return messages[left:], left
-
-    async def _kept(self, state: TurnState, messages: Sequence[AnyMessage]) -> str:
-        """The stretch as one document, and the line that names it — or nothing when it cannot be kept.
-
-        A budget puts things aside; it does not decide they are worth forgetting. So the text goes into
-        the store beside the journal, as the transcript it was read from, and the line the model is handed
-        is the one a handle always is — the call that reads it back is the one every other kept body
-        arrives with.
-
-        Nothing is kept when the store would refuse it: a body past the store's own limit is a body no
-        handle can stand for, and the sentence then says what is true, with no handle in it.
-        """
-        ctx = state.ctx
-        text = transcript(messages)
-        if refuses(text) is not None:
-            return ""
-        handle = await ctx.host.documents.put(
-            ctx.session.session_id,
-            text,
-            summary=f"{counted(len(messages), 'earlier entry')} put aside",
-        )
-        return render_part(Document(document_id=handle.id, summary=handle.summary, chars=handle.chars))
 
     async def _shown(self, state: TurnState) -> tuple[AnyMessage, ...]:
         """The conversation as this route can read it, pictures and all — the value a request carries."""

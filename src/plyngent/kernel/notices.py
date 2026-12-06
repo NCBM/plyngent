@@ -81,7 +81,7 @@ def marked(text: str) -> str:
     return f"{NOTICE_MARKER}\n{text}" if text else ""
 
 
-def elided(hidden: int, *, by: str, reason: str = "", kept: str = "") -> str:
+def elided(hidden: int, *, by: str, reason: str = "") -> str:
     """What a model is told when part of the conversation stops being shown to it.
 
     Two acts read as two sentences, because they are not the same thing to whoever continues the work: a
@@ -91,19 +91,14 @@ def elided(hidden: int, *, by: str, reason: str = "", kept: str = "") -> str:
     history with a hole in it must not read the hole as "nothing happened", or the first thing it does is
     ask for it again.
 
-    ``kept`` is the handle line of the stretch, when there is one, and it is followed by the call that
-    reads it back — a handle whose verb a model has to guess is a handle it will not use. A person's prune
-    never has one: they said stop showing it, and handing the model a way in would be undoing that.
+    Neither sentence offers a way to read the stretch back. What was put aside is in the log, which is a
+    place a person reads; the model is told the shape of what it no longer has so that it does not invent
+    the middle.
     """
     entries = counted(hidden, "earlier entry")
     opening = f"Hidden from you: {entries} of this conversation"
     if by == BY_BUDGET:
-        said = f"{opening}, put aside because it outgrew the room this route gives it"
-        if kept:
-            said += f". They are kept, not gone:\n{kept}"
-            said += "\nRead that with `read(document_id=…)` when it matters"
-        else:
-            said += ". They are still in the log, where a person can read them back"
+        said = f"{opening}, put aside because it outgrew the room this route gives it. It is still in the log"
     elif reason.strip():
         said = f"{opening}, put away by the person working with you, who said: {reason.strip()}"
     else:

@@ -213,7 +213,8 @@ the distinction existed means.
 
 BY_BUDGET = "budget"
 """The budget asked: the conversation stopped fitting, so the oldest whole rounds were put aside. Nobody
-wanted these words gone — which is why what they said is kept, and only hidden from the model.
+wanted these words gone, and what they said is still in the log — which is where a person reads it, and
+nowhere the model can reach.
 """
 
 
@@ -229,8 +230,12 @@ class Withheld(Struct, tag=WITHHELD_TAG, frozen=True, kw_only=True):
     It is not a message of its own: the line a model reads about the elision is a
     :class:`Notice` written after it (:data:`BY_PERSON` / :data:`BY_BUDGET` say who asked, and the notice
     says what it cost) — because the two acts are different. A person pruning means "stop showing this";
-    a conversation that outgrew its window means "put this aside, keep it" — and a model that cannot tell
-    them apart would read a deliberate silence as the same thing as a full buffer.
+    a conversation that outgrew its window means "put this aside" — and a model that cannot tell them
+    apart would read a deliberate silence as the same thing as a full buffer.
+
+    What it names is out of the model's window and still in the log. A person reads the stretch back with
+    ``/trajectory`` or ``/export``; the model is told the shape of what it no longer has, and this build
+    offers it no way in.
 
     ``by`` is text, because it is a stored field: a row written by today's build
     has to stay readable when the set of reasons grows, the way :attr:`Attempt.failure` does.
