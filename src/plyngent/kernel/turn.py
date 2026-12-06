@@ -36,7 +36,19 @@ from plyngent.kernel.budget import calibrated, estimate
 from plyngent.kernel.cancel import Cancelled
 from plyngent.kernel.documents import picture_media, refuses
 from plyngent.kernel.failure import Failure
-from plyngent.kernel.model import Assistant, Call, Delta, ModelFailed, Part, Picture, Reply, Request, Result, User
+from plyngent.kernel.model import (
+    Assistant,
+    Call,
+    Delta,
+    ModelFailed,
+    Part,
+    Picture,
+    Reply,
+    Request,
+    Result,
+    Stop,
+    User,
+)
 from plyngent.kernel.notices import (
     BROUGHT,
     ELIDED,
@@ -98,6 +110,18 @@ FAILED = "the turn failed"
 OUTGREW = "the conversation outgrew what this route can hold"
 """The reason written on a checkpoint the budget asked for, so a reader of the log can tell it from a
 person's prune without decoding who asked (:data:`plyngent.kernel.trail.BY_BUDGET` says that).
+"""
+
+_NOTHING_SAID: dict[Stop, Failure] = {
+    Stop.LENGTH: Failure.LIMIT,
+    Stop.REFUSED: Failure.DENIED,
+}
+"""What kind of failure a turn that said and asked for nothing ended with, by how the answer ended.
+
+``Stop.DONE`` and ``Stop.CALLS`` are absent: a reply that says nothing and asks for nothing while
+claiming either is the endpoint's mistake, which is ``PROTOCOL``. ``LENGTH`` and ``REFUSED`` are here
+because they are already words a person and a program switch on, and the rest stay ``PROTOCOL`` until
+each has one of its own.
 """
 
 DEFAULT_ROUNDS = 0
@@ -1082,32 +1106,37 @@ class TurnRunner:
         reply = await state.ctx.round_scope().guard(self._answered(state, request))
         if reply.usage.reported:
             await self._cost(state, reply, request)
-        if reply.cut is not None:
+        if reply.stop not in (Stop.DONE, Stop.CALLS):
             self._emit(
-                AnswerCut(session=state.ctx.session.session_id, turn=state.ctx.turn_id, reason=str(reply.cut)),
+                AnswerCut(session=state.ctx.session.session_id, turn=state.ctx.turn_id, reason=str(reply.stop)),
             )
-            self._cut_short(state, reply.cut)
+            self._cut_short(state, reply.stop)
         return reply
 
-    def _cut_short(self, state: TurnState, cut: Failure) -> None:
-        """Leave the model a line about the answer it gave that stopped at the limit.
+    def _cut_short(self, state: TurnState, stop: Stop) -> None:
+        """Leave the model a line about the answer it gave that stopped before it was finished.
 
         A truncated answer is silent from the model's side: the next request carries half a thought as its
         own words, and nothing in the history says why it stops in the middle — so the model goes on as if
         it had finished. One reminder fixes that, written at the next boundary, because that is the
         first moment a request is not in flight.
 
-        Only a limit is said. A cut the provider chose — a content filter, a refusal — is not "there is
-        more of this to say", and telling a model to carry on from a sentence it was stopped from saying
-        would be this kernel giving advice about somebody else's decision.
+        Only the two endings that say the answer stopped mid-thought are said: it reached the room it
+        was given, or the endpoint paused its own work. A cut the provider chose — a content filter, a
+        refusal — is not "there is more of this to say", and telling a model to carry on from a sentence
+        it was stopped from saying would be this kernel giving advice about somebody else's decision.
+        ``FAILED`` and ``UNKNOWN`` are not said either: the answer is kept and the word is recorded, and
+        a word this build cannot read is no basis for telling a model what became of it.
         """
-        if cut is not Failure.LIMIT:
+        if stop is Stop.LENGTH:
+            said = "the answer you gave last stopped at the output limit, so it ended mid-thought"
+            summary = "the last answer hit the output limit"
+        elif stop is Stop.PAUSED:
+            said = "the answer you gave last stopped where the server paused its own work, so it ended mid-thought"
+            summary = "the last answer stopped where the server paused its own work"
+        else:
             return
-        state.ctx.session.notices.say(
-            LIMIT,
-            "the answer you gave last stopped at the output limit, so it ended mid-thought",
-            summary="the last answer hit the output limit",
-        )
+        state.ctx.session.notices.say(LIMIT, said, summary=summary)
 
     async def _cost(self, state: TurnState, reply: Reply, request: Request) -> None:
         """Write down what this request cost, and what it was thought to cost, and then say it.
@@ -1238,13 +1267,17 @@ class TurnRunner:
 
         A model answers to be read or to be acted on, so a reply that does neither is not an answer at
         all: written into the history it would be a row nobody can read, and the round after it would ask
-        the same question again. It is not a cut either — the endpoint said it had finished — so the word
-        is the cut's when the endpoint did name one, and ``PROTOCOL`` when it claimed an answer it did
+        the same question again. It is not a cut either — the endpoint said it had finished — so the kind
+        is the one the answer's own ending implies, and ``PROTOCOL`` when it claimed an answer it did
         not give.
 
         The sentence names the one number that explains the shape: an answer that used its whole room and
         said nothing ran out of room in something nobody can read. Without it a person is left with a turn
         that ended and no reason, which is what makes an endpoint's silence look like a bug in here.
+
+        An ending this build cannot read, and one the endpoint itself called a failure, carry that
+        endpoint's own word as well: the log keeps no field for it, so a sentence is the only place it
+        can be read later, and it is the one thing that answers "what does that word mean".
         """
         ctx = state.ctx
         said = "the model answered with nothing: no words, and no call to run"
@@ -1252,7 +1285,14 @@ class TurnRunner:
         allowed = 0 if asked is None else asked.caps.max_output
         if allowed and reply.usage.completion >= allowed:
             said = f"{said}; it used all {allowed} tokens the answer was given"
-        return ModelFailed(reply.cut or Failure.PROTOCOL, said)
+        if reply.ended:
+            # The endpoint's own word, for the two endings where it is the only thing that can explain
+            # the shape: one this build cannot read, and one where the endpoint says it broke.
+            if reply.stop is Stop.UNKNOWN:
+                said = f"{said}; its word for why, which this build has no reading for, was {reply.ended!r}"
+            elif reply.stop is Stop.FAILED:
+                said = f"{said}; the endpoint said the answer {reply.ended}"
+        return ModelFailed(_NOTHING_SAID.get(reply.stop, Failure.PROTOCOL), said)
 
     async def _changed(self, state: TurnState, call: Call, result: ToolResult) -> TurnState:
         """Write what this call left different, directly below the result it belongs to.

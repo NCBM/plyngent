@@ -193,7 +193,9 @@ frontend on one tree is a second view of one conversation and not a competitor f
 do not fan out — a question a turn asks goes back to the connection that started that turn.
 
 - **A turn**: `turn-started`, `turn-finished` (`reason` says why it ended, `ends_at` is the entry a client
-  may continue from), `turn-refused`, `answer-cut`, `usage`.
+  may continue from), `turn-refused`, `answer-cut` (`reason` is how the answer ended, one of `length`,
+  `refused`, `paused`, `failed`, `unknown`; it is said outward and written nowhere, so a history read
+  back cannot say it), `usage`.
 - **An answer arriving**: `assistant-text`, `assistant-delta`, `assistant-thought`, `tool-called`,
   `tool-returned`.
 - **The bookkeeping a person asked for**: `sessions-listed`, `compacted`, `compact-refused`, `pruned`,

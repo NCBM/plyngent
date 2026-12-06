@@ -284,6 +284,12 @@ class AnswerCut(Event, tag="answer-cut", frozen=True, kw_only=True):
     Separate from :class:`TurnFinished` because it is not the end of anything: an answer that hit its
     output limit is one the turn acts on like any other, and the next round continues from it. What a
     person needs is the one line that says the text they are reading is not a whole thought.
+
+    ``reason`` is how the answer ended, from the kernel's closed set of seven
+    (:class:`~plyngent.kernel.model.Stop`) — the four that are not ``done`` or ``calls``, since the
+    other two are what every ordinary answer does. It is a string here for the reason every status on
+    this lane is one, and it is **not** written to the log: a turn that continues from a cut answer
+    leaves a history that reads as if the answer finished.
     """
 
     session: str = ""

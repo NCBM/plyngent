@@ -1419,6 +1419,22 @@ would be telling somebody they stopped something they did not.
 """
 
 
+_CUT_SHORT: dict[str, str] = {
+    "length": "was cut short (length)",
+    "refused": "was cut short (refused)",
+    "paused": "was paused by the server (paused)",
+    "failed": "stopped early (failed)",
+    "unknown": "stopped early, and this build does not know why",
+}
+"""How each ending reads on the screen, in the words a person reads.
+
+Two of them are a cut — the answer had more to say and no room or no permission to say it — and the
+other three are the answer arriving wrong: it stopped early, and saying it "was cut short" would
+claim a limit nobody hit. A word an older client sends and this build has no phrase for is still
+shown, because a row a person cannot read is worse than one with a bracket in it.
+"""
+
+
 def _asking(event: _Asked) -> tuple[_Row, ...]:
     """What one request to a model cost, and whether the answer stopped short.
 
@@ -1429,7 +1445,8 @@ def _asking(event: _Asked) -> tuple[_Row, ...]:
         case Usage(session=session, turn=turn, prompt=prompt, completion=completion, cached=cached):
             return ((session, Shown(f"Turn {turn} tokens {prompt}+{completion}{_cache(cached)}", "usage")),)
         case AnswerCut(session=session, turn=turn, reason=reason):
-            return ((session, Shown(f"Turn {turn} answer was cut short ({reason})", "usage")),)
+            said = _CUT_SHORT.get(reason, f"stopped early ({reason})")
+            return ((session, Shown(f"Turn {turn} answer {said}", "usage")),)
         case _ as never:
             assert_never(never)
 

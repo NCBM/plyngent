@@ -43,6 +43,7 @@ from plyngent.kernel.failure import Failure
 from plyngent.kernel.lm.caps import ToolCalls
 from plyngent.kernel.lm.codec import Codec, as_dict, as_int, as_list, as_text, decoded, document, frames, schema
 from plyngent.kernel.lm.route import PrefixCache
+from plyngent.kernel.lm.stop import CHAT_WORDS, canonical
 from plyngent.kernel.lm.thinking import Effort, Off, Template, Toggle
 from plyngent.kernel.model import (
     Assistant,
@@ -75,13 +76,6 @@ CHAT_LEGACY = "chat-completions-legacy"
 
 DONE = "[DONE]"
 """The word the last frame of a stream carries: the endpoint's own full stop, and no answer."""
-
-_CUT: dict[str, Failure] = {"length": Failure.LIMIT, "content_filter": Failure.DENIED}
-"""What a ``finish_reason`` means when it is not "it ended on its own".
-``tool_calls`` is deliberately absent: asking for a tool is not being cut off, and an answer that
-asked for one is complete. ``content_filter`` is ``DENIED`` because the provider decided not to
-answer, which no retry lifts.
-"""
 
 ROOM_FIELD: dict[str, str] = {CHAT: "max_completion_tokens", CHAT_LEGACY: "max_tokens"}
 """The field each row states an answer's room in: the name this wire uses now, and the one it used before.
@@ -160,12 +154,15 @@ class Chat(Codec):
             raise ModelFailed(Failure.PROTOCOL, msg)
         first = as_dict(choices[0])
         message = first.get("message")
+        calls = _calls(message)
+        ended = as_text(first.get("finish_reason"))
         return Reply(
             text=_said(message),
-            calls=_calls(message),
+            calls=calls,
             thoughts=_thoughts(message),
             usage=_usage(document),
-            cut=_CUT.get(as_text(first.get("finish_reason"))),
+            stop=canonical(CHAT_WORDS, ended, has_calls=bool(calls)),
+            ended=ended,
         )
 
     @override
@@ -184,7 +181,7 @@ class Chat(Codec):
         said: list[str] = []
         thought: list[str] = []
         partial: dict[int, _Pending] = {}
-        cut: Failure | None = None
+        ended = ""
         usage = Usage()
         async for _event, data in frames(chunks):
             if data.strip() == DONE:
@@ -204,8 +201,16 @@ class Chat(Codec):
             _pending(partial, as_list(delta.get("tool_calls")))
             reason = as_text(as_dict(choices[0]).get("finish_reason")) if choices else ""
             if reason:
-                cut = _CUT.get(reason)
-        yield Reply(text="".join(said), calls=_assembled(partial), thoughts=_kept(thought), usage=usage, cut=cut)
+                ended = reason
+        calls = _assembled(partial)
+        yield Reply(
+            text="".join(said),
+            calls=calls,
+            thoughts=_kept(thought),
+            usage=usage,
+            stop=canonical(CHAT_WORDS, ended, has_calls=bool(calls)),
+            ended=ended,
+        )
 
     @override
     def explain(self, payload: bytes) -> str:

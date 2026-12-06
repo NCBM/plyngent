@@ -17,7 +17,6 @@ from typing import TYPE_CHECKING, override
 import msgspec
 import pytest
 
-from plyngent.kernel.failure import Failure
 from plyngent.kernel.model import (
     Assistant,
     Call,
@@ -28,6 +27,7 @@ from plyngent.kernel.model import (
     Reply,
     Request,
     Result,
+    Stop,
     Usage,
     User,
 )
@@ -77,17 +77,18 @@ def test_the_values_a_request_is_made_of_serialize_the_same_way_twice() -> None:
     assert b'"route":"local"' in once
 
 
-def test_a_reply_that_ran_out_of_room_says_which_limit_it_hit() -> None:
-    """A cut answer is a fact about the *answer*, and it is said in the vocabulary the kernel has.
+def test_a_reply_that_ran_out_of_room_says_how_it_ended() -> None:
+    """How an answer ended is a fact about the *answer*, and it is said in the vocabulary the kernel has.
 
-    The provider's finish reason translated into a closed-set member:
-    "it hit the output limit" and "the provider refused the content" then reach a person the way a
-    failed call does, and a reader that switches on ``Failure`` never has to parse a sentence.
+    The provider's finish reason translated into a closed-set member: "it hit the output limit" and
+    "the provider refused the content" then reach a person the way a failed call does, and a reader
+    that switches on ``Stop`` never has to parse a sentence. The word the endpoint used is kept beside
+    it, because a member this build has never seen is a question only that word can answer.
     """
-    cut = Reply(text="half a sen", cut=Failure.LIMIT)
+    cut = Reply(text="half a sen", stop=Stop.LENGTH, ended="length")
 
-    assert cut.cut is Failure.LIMIT
-    assert Reply(text="done").cut is None
+    assert (cut.stop, cut.ended) == (Stop.LENGTH, "length")
+    assert (Reply(text="done").stop, Reply(text="done").ended) == (Stop.DONE, "")
 
 
 async def test_a_model_that_cannot_stream_answers_in_one_piece() -> None:

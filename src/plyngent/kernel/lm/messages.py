@@ -44,6 +44,7 @@ from plyngent.kernel.lm.codec import (
     spelled,
 )
 from plyngent.kernel.lm.route import PrefixCache
+from plyngent.kernel.lm.stop import MESSAGES_WORDS, canonical
 from plyngent.kernel.lm.thinking import Adaptive, Budget, Off
 from plyngent.kernel.model import (
     Assistant,
@@ -71,13 +72,6 @@ if TYPE_CHECKING:
 
 MESSAGES = "messages"
 """The word a route names this dialect by."""
-
-_CUT: dict[str, Failure] = {"max_tokens": Failure.LIMIT, "refusal": Failure.DENIED}
-"""What a ``stop_reason`` means when the answer did not simply end.
-``tool_use`` and ``stop_sequence`` are absent because neither is being cut off: one asked for a
-tool and the other met a stop string the caller supplied. ``refusal`` is ``DENIED`` — the provider
-decided not to answer, and asking again would not change its mind.
-"""
 
 
 class Messages(Codec):
@@ -113,12 +107,15 @@ class Messages(Codec):
         if not isinstance(blocks, list):
             msg = f"{self.name} answered with content that is not a list of blocks"
             raise ModelFailed(Failure.PROTOCOL, msg)
+        calls = _calls(blocks)
+        ended = as_text(as_dict(document).get("stop_reason"))
         return Reply(
             text=_said(blocks),
-            calls=_calls(blocks),
+            calls=calls,
             thoughts=_thoughts(blocks),
             usage=_usage(document),
-            cut=_CUT.get(as_text(as_dict(document).get("stop_reason"))),
+            stop=canonical(MESSAGES_WORDS, ended, has_calls=bool(calls)),
+            ended=ended,
         )
 
     @override
@@ -343,7 +340,7 @@ class _Gathered:
         self.blocks: dict[int, dict[str, Any]] = {}
         self.spelled: dict[int, list[str]] = {}
         self.usage: Usage = Usage()
-        self.cut: Failure | None = None
+        self.ended: str = ""
 
     def take(self, name: str, frame: dict[str, Any]) -> tuple[Delta, ...]:
         """One frame, read into what it adds — and the fragment it is, when it is one.
@@ -360,17 +357,19 @@ class _Gathered:
             return self._delta(frame)
         elif name == "message_delta":
             self.usage = replace(self.usage, completion=as_int(as_dict(frame.get("usage")).get("output_tokens")))
-            self.cut = _CUT.get(as_text(as_dict(frame.get("delta")).get("stop_reason")))
+            self.ended = as_text(as_dict(frame.get("delta")).get("stop_reason"))
         return ()
 
     def reply(self) -> Reply:
         """The answer the frames added up to, read the way a whole body is."""
+        calls = _streamed_calls(self.blocks, self.spelled)
         return Reply(
             text="".join(self.said),
-            calls=_streamed_calls(self.blocks, self.spelled),
+            calls=calls,
             thoughts=tuple(Thought(text=piece) for piece in self.thought),
             usage=self.usage,
-            cut=self.cut,
+            stop=canonical(MESSAGES_WORDS, self.ended, has_calls=bool(calls)),
+            ended=self.ended,
         )
 
     def _began(self, frame: dict[str, Any]) -> None:

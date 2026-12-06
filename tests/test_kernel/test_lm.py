@@ -49,6 +49,7 @@ from plyngent.kernel.model import (
     Picture,
     Request,
     Result,
+    Stop,
     Thought,
     ToolDecl,
     User,
@@ -326,10 +327,43 @@ def test_an_answer_that_ran_out_of_room_says_which_limit_it_hit() -> None:
     filtered = Messages().decode(b'{"content":[{"type":"text","text":""}],"stop_reason":"max_tokens","usage":{}}')
     ended = Messages().decode(b'{"content":[{"type":"text","text":"done"}],"stop_reason":"end_turn","usage":{}}')
 
-    assert cut.cut is Failure.LIMIT
-    assert filtered.cut is Failure.LIMIT
-    assert ended.cut is None
+    assert (cut.stop, cut.ended) == (Stop.LENGTH, "length")
+    assert (filtered.stop, filtered.ended) == (Stop.LENGTH, "max_tokens")
+    assert (ended.stop, ended.ended) == (Stop.DONE, "end_turn")
     assert ended.text == "done"
+
+
+def test_a_word_this_build_does_not_know_is_kept_and_named() -> None:
+    """An endpoint's word for a way of stopping nobody here has read is not the same as finishing.
+
+    It is ``UNKNOWN``: what arrived is kept, and the endpoint's own word is kept beside it, because a
+    question about a word this build cannot read is unanswerable afterwards without it.
+    """
+    odd = Messages().decode(
+        b'{"content":[{"type":"text","text":"half"}],"stop_reason":"turn_limit_reached","usage":{}}'
+    )
+
+    assert (odd.stop, odd.ended) == (Stop.UNKNOWN, "turn_limit_reached")
+    assert odd.text == "half"
+
+
+def test_a_paused_answer_is_one_the_same_request_asks_again() -> None:
+    """``pause_turn`` is not a cut and not a finish: the endpoint stopped its own work mid-answer."""
+    paused = Messages().decode(b'{"content":[{"type":"text","text":"half"}],"stop_reason":"pause_turn","usage":{}}')
+
+    assert paused.stop is Stop.PAUSED
+
+
+def test_a_responses_answer_says_what_it_ran_out_of() -> None:
+    """This dialect splits one fact in two: the status, and the reason beneath it."""
+    cut = Responses().decode(
+        b'{"status":"incomplete","incomplete_details":{"reason":"max_output_tokens"},'
+        b'"output":[{"type":"message","content":[{"type":"output_text","text":"half"}]}],"usage":{}}'
+    )
+    failed = Responses().decode(b'{"status":"failed","output":[{"type":"message","content":[]}],"usage":{}}')
+
+    assert (cut.stop, cut.ended) == (Stop.LENGTH, "max_output_tokens")
+    assert (failed.stop, failed.ended) == (Stop.FAILED, "failed")
 
 
 def test_what_an_answer_asked_for_arrives_as_calls() -> None:
@@ -345,7 +379,7 @@ def test_what_an_answer_asked_for_arrives_as_calls() -> None:
 
     for reply in (chart, spoken):
         assert reply.calls == (Call(id="a", tool="read", arguments='{"path":"x"}'),)
-        assert reply.cut is None
+        assert reply.stop is Stop.CALLS, "asking for a tool is finishing, and the answer is a round"
 
 
 def test_a_thought_is_given_back_with_the_round_in_each_dialects_own_spelling() -> None:
@@ -525,7 +559,7 @@ def test_another_dialect_is_one_more_file_and_one_more_row() -> None:
     assert answer.text == "four files"
     assert answer.calls == (Call(id="c2", tool="read", arguments='{"path":"a"}'),)
     assert answer.usage.cached == 7
-    assert answer.cut is None
+    assert (answer.stop, answer.ended) == (Stop.CALLS, "completed")
 
 
 def test_a_route_names_its_dialect_and_a_dialect_it_does_not_have_is_not_a_name() -> None:

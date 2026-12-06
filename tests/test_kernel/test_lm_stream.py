@@ -17,7 +17,7 @@ import pytest
 from plyngent.kernel.failure import Failure
 from plyngent.kernel.lm import DIALECTS, Chat, Messages, Responses
 from plyngent.kernel.lm.codec import frames
-from plyngent.kernel.model import Call, Delta, ModelFailed, Part, Reply, Thought
+from plyngent.kernel.model import Call, Delta, ModelFailed, Part, Reply, Stop, Thought
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
@@ -59,7 +59,7 @@ async def test_a_streamed_answer_is_fragments_and_then_the_reply_they_add_up_to(
     assert (answer.usage.prompt, answer.usage.completion, answer.usage.cached) == (10, 3, 4), (
         "a streamed answer still says what it cost, when it is asked to"
     )
-    assert answer.cut is None, "asking for a tool is finishing, not being cut off"
+    assert answer.stop is Stop.CALLS, "asking for a tool is finishing, not being cut off"
 
 
 async def test_a_frame_split_across_three_chunks_is_still_one_frame() -> None:
@@ -216,7 +216,7 @@ async def test_a_messages_stream_assembles_a_call_out_of_its_block() -> None:
     assert (answer.usage.prompt, answer.usage.completion) == (10, 3), (
         "the prompt half comes with the start and the completion half with the delta"
     )
-    assert answer.cut is None, "asking for a tool is finishing, not being cut off"
+    assert answer.stop is Stop.CALLS, "asking for a tool is finishing, not being cut off"
 
 
 async def test_a_messages_stream_that_never_stops_is_a_protocol_failure() -> None:
@@ -227,6 +227,46 @@ async def test_a_messages_stream_that_never_stops_is_a_protocol_failure() -> Non
 
     assert failed.value.failure is Failure.PROTOCOL
     assert "messages ended its stream" in failed.value.says
+
+
+RESPONSES_CUT = (
+    b"event: response.output_text.delta\n"
+    b'data: {"type":"response.output_text.delta","delta":"half a sen"}\n\n'
+    b"event: response.incomplete\n"
+    b'data: {"type":"response.incomplete","response":{"status":"incomplete",'
+    b'"incomplete_details":{"reason":"max_output_tokens"},'
+    b'"output":[{"type":"message","content":[{"type":"output_text","text":"half a sen"}]}],'
+    b'"usage":{"input_tokens":7,"output_tokens":64}}}\n\n'
+)
+"""A ``responses`` answer cut at its output limit: the words as they arrived, then the end that says so."""
+
+
+async def test_an_answer_cut_at_the_limit_is_kept_and_named() -> None:
+    """The commonest way to be cut here used to leave as a protocol error with the words thrown away.
+
+    A ``responses`` answer that ran out of room ends ``incomplete``, and everything before that frame
+    is what somebody was already reading. What arrived is kept, and the reason is the one the
+    endpoint gave.
+    """
+    pieces = [piece async for piece in Responses().stream(_chunks(RESPONSES_CUT))]
+    answer = pieces[-1]
+
+    assert isinstance(answer, Reply)
+    assert answer.text == "half a sen"
+    assert (answer.stop, answer.ended) == (Stop.LENGTH, "max_output_tokens")
+    assert answer.usage.completion == 64
+
+
+async def test_a_failed_response_is_an_end_and_not_a_protocol_error() -> None:
+    """The other end this dialect names: the endpoint says the answer failed, and that is the answer."""
+    body = b'event: response.failed\ndata: {"type":"response.failed","response":{"status":"failed","output":[]}}\n\n'
+
+    pieces = [piece async for piece in Responses().stream(_chunks(body))]
+    answer = pieces[-1]
+
+    assert isinstance(answer, Reply)
+    assert (answer.stop, answer.ended) == (Stop.FAILED, "failed")
+    assert answer.text == ""
 
 
 async def test_every_dialect_here_can_read_a_stream() -> None:

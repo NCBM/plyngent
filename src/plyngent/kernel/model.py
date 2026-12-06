@@ -22,7 +22,7 @@ Two rules the shapes hold to:
 The asking itself is three values and one component: :class:`Request` is what goes out,
 :class:`Reply` what comes back, :class:`Model` the two-verb contract, and
 :class:`ModelChannel` the host's slot for whichever model is installed. What a model *costs*
-(:class:`Usage`), where it was *cut off* (:attr:`Reply.cut`), which *route* answered
+(:class:`Usage`), how it *ended* (:attr:`Reply.stop`), which *route* answered
 (:attr:`Request.route`) and what the *cache* is keyed on (:attr:`Request.cache_key`) are fields here,
 because they are what a turn reports and what a person reads — but how any of them is obtained is not:
 a dialect, an HTTP call, a retry and a timeout live in :mod:`plyngent.kernel.lm`, behind the same two
@@ -251,23 +251,51 @@ class Usage(Struct, frozen=True, kw_only=True):
         return bool(self.prompt or self.completion or self.cached is not None)
 
 
+class Stop(StrEnum):
+    """What became of an answer, in the seven ways that change what a turn does next.
+
+    It is the canonical vocabulary for a fact every provider states in its own words — a
+    ``finish_reason``, a ``stop_reason``, a status beside an incomplete reason — and the dialects
+    read their own words into it (:mod:`plyngent.kernel.lm.stop`). A set, and closed for
+    the same reason :class:`~plyngent.kernel.failure.Failure` is: a new way of stopping gets a member
+    here beside what follows from it, and an answer whose word this build has never seen is
+    ``UNKNOWN`` rather than being mistaken for one that finished.
+    """
+
+    DONE = "done"
+    """It said all it had to say."""
+    CALLS = "calls"
+    """It asked for a tool, so the answer is a round rather than a reply."""
+    LENGTH = "length"
+    """It reached the room it was given for saying things."""
+    REFUSED = "refused"
+    """The provider decided not to answer — a content filter, a refusal — and no retry lifts that."""
+    PAUSED = "paused"
+    """The provider paused its own work and expects the same request again."""
+    FAILED = "failed"
+    """The endpoint said the answer failed or was cancelled: the world's answer, so asking again can help."""
+    UNKNOWN = "unknown"
+    """A word this build has no reading for. What arrived is kept; the word is what says why."""
+
+
 class Reply(Struct, frozen=True, kw_only=True):
     """What one model answered: something it said, and the calls it asked for.
 
     Both in one value, because a model may do both at once — say a line and ask for a tool in the same
     answer — and a union would force this layer to invent a precedence.
 
-    ``cut`` is why an answer stopped short when it did: a provider's finish reason, in the closed set
-    the rest of the kernel already speaks, so "it hit the output limit" and "the provider refused the
-    content" reach a person in the same words a failed call would. ``None`` is an answer that ended on
-    its own, which is not the same as one that ran out of room mid-sentence.
+    ``stop`` is how the answer ended, in the one closed set every dialect is read into: it says
+    whether there is more of this answer, whether the endpoint refused it, and whether the word it
+    used is one this build knows at all. ``ended`` is that word as the endpoint spelled it, kept
+    because a ``stop`` of ``unknown`` is a question nobody can answer later without it.
     """
 
     text: str = ""
     calls: tuple[Call, ...] = ()
     thoughts: tuple[Thought, ...] = ()
     usage: Usage = Usage()
-    cut: Failure | None = None
+    stop: Stop = Stop.DONE
+    ended: str = ""
 
 
 class Part(StrEnum):

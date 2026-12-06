@@ -29,6 +29,7 @@ from plyngent.kernel.failure import Failure
 from plyngent.kernel.lm.caps import ToolCalls
 from plyngent.kernel.lm.codec import Codec, as_dict, as_int, as_list, as_text, decoded, document, frames, schema
 from plyngent.kernel.lm.route import PrefixCache
+from plyngent.kernel.lm.stop import RESPONSES_WORDS, canonical, incomplete
 from plyngent.kernel.lm.thinking import Effort, Off
 from plyngent.kernel.model import (
     Assistant,
@@ -39,6 +40,7 @@ from plyngent.kernel.model import (
     Part,
     Reply,
     Result,
+    Stop,
     Thought,
     Usage,
     User,
@@ -54,12 +56,6 @@ if TYPE_CHECKING:
 
 RESPONSES = "responses"
 """The word a route names this dialect by."""
-
-_CUT: dict[str, Failure] = {"max_output_tokens": Failure.LIMIT, "content_filter": Failure.DENIED}
-"""What an ``incomplete_details.reason`` means when the answer did not simply end.
-``content_filter`` is ``DENIED`` for the same reason ``refusal`` is in ``messages``: the provider
-decided not to answer, and no retry lifts that.
-"""
 
 
 class Responses(Codec):
@@ -101,12 +97,15 @@ class Responses(Codec):
         if not output:
             msg = f"{self.name} answered with no items, so nothing was said"
             raise ModelFailed(Failure.PROTOCOL, msg)
+        calls = _calls(output)
+        stop, ended = _stopped(document, has_calls=bool(calls))
         return Reply(
             text=_said(output),
-            calls=_calls(output),
+            calls=calls,
             thoughts=_thoughts(output),
             usage=_usage(document),
-            cut=_CUT.get(as_text(as_dict(as_dict(document).get("incomplete_details")).get("reason"))),
+            stop=stop,
+            ended=ended,
         )
 
     @override
@@ -140,6 +139,13 @@ class Responses(Codec):
                 whole = as_dict(document(data, where=f"{self.name} stream")).get("response")
                 yield self.decode(msgspec.json.encode(whole))
                 return
+            elif name.endswith(("response.incomplete", "response.failed")):
+                # The two ends that used to leave as a protocol error with the words already on the
+                # screen thrown away: an answer cut at its output limit is the commonest stopping
+                # there is here, and it arrives as ``incomplete``.
+                whole = as_dict(document(data, where=f"{self.name} stream")).get("response")
+                yield _ended(whole, said=said, thought=thought)
+                return
         msg = f"{self.name} ended its stream without saying the answer was complete"
         raise ModelFailed(Failure.PROTOCOL, msg)
 
@@ -151,6 +157,41 @@ class Responses(Codec):
             return payload.decode("utf-8", "replace").strip()
         said = as_dict(document).get("error")
         return said.strip() if isinstance(said, str) else as_text(as_dict(said).get("message"))
+
+
+def _stopped(document: Any, *, has_calls: bool) -> tuple[Stop, str]:
+    """How this answer ended, and the word the endpoint used for it.
+
+    Two inputs, because this dialect splits one fact into two fields: ``status`` says whether the
+    answer finished, and ``incomplete_details.reason`` says what it ran out of. What a person reads
+    back later is the reason when there is one and the status otherwise.
+    """
+    status = as_text(as_dict(document).get("status"))
+    reason = as_text(as_dict(as_dict(document).get("incomplete_details")).get("reason"))
+    if status == "incomplete":
+        return incomplete(reason), reason or status
+    return canonical(RESPONSES_WORDS, status, has_calls=has_calls), reason or status
+
+
+def _ended(whole: Any, *, said: list[str], thought: list[str]) -> Reply:
+    """An answer that ended without completing: what it managed to say, and the word that ended it.
+
+    The body may carry the items it produced before it stopped, and may carry none — the fragments
+    already read are then all there is. Either way what arrived is kept, which is the whole point of
+    this path: an answer cut at its limit is one a turn can continue from, and dropping it would
+    leave the words on somebody's screen and nothing in the log.
+    """
+    output = as_list(as_dict(whole).get("output"))
+    calls = _calls(output)
+    stop, word = _stopped(whole, has_calls=bool(calls))
+    return Reply(
+        text=_said(output) or "".join(said),
+        calls=calls,
+        thoughts=_thoughts(output) or tuple(Thought(text=piece) for piece in thought),
+        usage=_usage(whole),
+        stop=stop,
+        ended=word,
+    )
 
 
 def _items(message: AnyMessage) -> list[Body]:

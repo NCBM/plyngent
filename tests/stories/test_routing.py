@@ -21,7 +21,7 @@ from plyngent.cli.profile import Profile, read, write
 from plyngent.kernel.failure import Failure
 from plyngent.kernel.lm import Caps
 from plyngent.kernel.lm.route import ModelEntry, Route
-from plyngent.kernel.model import Assistant, Note, Picture, Reply, Result, Usage, User
+from plyngent.kernel.model import Assistant, Note, Picture, Reply, Result, Stop, Usage, User
 from plyngent.kernel.trail import NOTICE_MARKER, Attempt, StateChange
 from plyngent.wire.command import SetModel
 from plyngent_creative.model import Failing, ScriptedModel, calling, text
@@ -102,14 +102,14 @@ async def test_an_answer_cut_at_the_limit_says_so(story_with: Scripted) -> None:
     The cut is not the end of the turn — the history keeps what was said and the next round continues from
     it — so the line arrives between the words and the finish, which is where a reader needs it.
     """
-    story = await story_with(Reply(text="half a sen", cut=Failure.LIMIT))
+    story = await story_with(Reply(text="half a sen", stop=Stop.LENGTH))
 
     await story.type("say something long")
     await story.finished()
 
     assert story.screen()[:3] == (
         "Turn 1 started (chat)",
-        "Turn 1 answer was cut short (limit)",
+        "Turn 1 answer was cut short (length)",
         "half a sen",
     ), "the cut is said before the text, because that is when it is worth knowing"
 
@@ -121,7 +121,7 @@ async def test_an_answer_cut_at_the_limit_is_told_to_the_model_before_the_next_o
     The history carries half a thought as the model's own words, and nothing in it says why the sentence
     stops — so the turn writes one reminder above its end, and the next turn reads it as the harness.
     """
-    story = await story_with(Reply(text="half a sen", cut=Failure.LIMIT), text("the rest of it"))
+    story = await story_with(Reply(text="half a sen", stop=Stop.LENGTH), text("the rest of it"))
 
     await story.type("say something long")
     await story.finished(1)
@@ -141,13 +141,43 @@ async def test_an_answer_cut_at_the_limit_is_told_to_the_model_before_the_next_o
     )
 
 
+async def test_an_ending_this_build_does_not_know_is_kept_and_said(story_with: Scripted) -> None:
+    """A word nobody here has read is not the same fact as an answer that finished.
+
+    The answer is kept — it is the model's words either way — and the person is told the ending is
+    not one this build knows. Nothing about it is written into the history, because the turn
+    continues from that answer like any other.
+    """
+    story = await story_with(Reply(text="half a sen", stop=Stop.UNKNOWN, ended="turn_limit_reached"))
+
+    await story.type("say something long")
+    await story.finished()
+
+    assert "Turn 1 answer stopped early, and this build does not know why" in story.screen()
+    assert "half a sen" in story.screen()
+
+
+async def test_an_unknown_ending_with_nothing_said_names_the_word(story_with: Scripted) -> None:
+    """The one place the endpoint's word survives: a turn that failed for want of a reading of it."""
+    story = await story_with(Reply(stop=Stop.UNKNOWN, ended="turn_limit_reached"))
+
+    await story.type("say something long")
+    await story.until("Turn 1 failed")
+
+    failed = [line for line in story.screen() if line.startswith("Turn 1 failed")]
+    assert failed == [
+        "Turn 1 failed (protocol): the model answered with nothing: no words, and no call to run; "
+        "its word for why, which this build has no reading for, was 'turn_limit_reached'"
+    ], f"the word is the whole of what is known: {story.screen()!r}"
+
+
 async def test_a_cut_the_provider_chose_is_not_something_to_carry_on_from(story_with: Scripted) -> None:
     """A refused answer is a cut too, and it is the one a model must not be told to continue.
 
-    ``Failure.DENIED`` is the provider deciding not to say the rest; "it ended mid-thought" would be this
+    ``Stop.REFUSED`` is the provider deciding not to say the rest; "it ended mid-thought" would be this
     kernel telling a model to say what somebody else stopped it from saying.
     """
-    story = await story_with(Reply(text="no", cut=Failure.DENIED), text("fine"))
+    story = await story_with(Reply(text="no", stop=Stop.REFUSED), text("fine"))
 
     await story.type("say something long")
     await story.finished(1)
@@ -165,7 +195,7 @@ async def test_an_answer_cut_before_it_said_anything_names_the_room_it_used(stor
     told — and the sentence carries the number that explains the shape: the answer used the whole room it
     was given, on something nobody can read.
     """
-    story = await story_with(Reply(cut=Failure.LIMIT, usage=Usage(prompt=20, completion=64)), routes=[_route("one")])
+    story = await story_with(Reply(stop=Stop.LENGTH, usage=Usage(prompt=20, completion=64)), routes=[_route("one")])
 
     await story.type("say something long")
     await story.until("Turn 1 failed")
