@@ -57,18 +57,18 @@ async def test_a_turn_that_could_not_ask_says_which_kind_of_trouble_it_met(story
     somewhere in a traceback nobody was allowed to print.
     """
     story = await story_with(
-        Failing(Failure.BUSY, "local answered 429: slow down"),
+        Failing(Failure.PERMISSION, "local answered 401: the key was not accepted"),
         text("and then it worked"),
     )
 
     await story.type("a first thought")
-    await story.until("Turn 1 failed (busy)")
+    await story.until("Turn 1 failed (permission)")
     await story.type("a second thought")
     await story.finished(2)
 
     assert story.screen()[:3] == (
         "Turn 1 started (chat)",
-        "Turn 1 failed (busy): local answered 429: slow down",
+        "Turn 1 failed (permission): local answered 401: the key was not accepted",
         "Turn 2 started (chat)",
     ), "the failure is reported and the session is not held by it"
     assert story.screen()[-1] == "Turn 2 finished"
@@ -415,9 +415,10 @@ async def test_an_attempt_beside_the_chain_does_not_move_where_the_conversation_
     """The row is a root, so a conversation that ended in a failure continues exactly where it was.
 
     The failure arrives after the person's line was written, so the history is one entry — and the
-    attempt, written beside it, must not become the tip a restarted client would continue from.
+    attempt, written beside it, must not become the tip a restarted client would continue from. The kind
+    here is one the world cannot lift, because a retried failure asks again before anybody types.
     """
-    story = await story_with(Failing(Failure.TIMEOUT, "local had not answered"), text("after"))
+    story = await story_with(Failing(Failure.PROTOCOL, "local answered nonsense"), text("after"))
 
     await story.type("a thought")
     await story.until("Turn 1 failed")
@@ -425,7 +426,7 @@ async def test_an_attempt_beside_the_chain_does_not_move_where_the_conversation_
     await story.finished(2)
 
     assert story.requests()[1].messages[0].text == "a thought", "the second turn continued the chain"
-    assert len(story.requests()[1].messages) == 2, "one line and one answer, and no row in between"
+    assert len(story.requests()[1].messages) == 2, "both lines, and no row in between"
 
 
 async def test_a_conversation_tells_the_endpoint_which_of_its_models_it_asks(story_with: Scripted) -> None:

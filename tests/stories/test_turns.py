@@ -401,6 +401,59 @@ async def test_a_turn_asks_again_for_a_cut_answer_unless_it_was_told_not_to(stor
     assert "Turn 1 answer was cut short (length)" in story.screen()
 
 
+async def test_a_failure_the_world_may_lift_is_asked_again_after_a_wait(story_with: Scripted) -> None:
+    """A turn that could not reach the model is tried again, and the wait is said before it starts.
+
+    The same request is asked again, so nothing of the person's line is repeated: the retry continues
+    the chain the failed turn left, and the person is told how long the silence will last.
+    """
+    story = await story_with(Failing(Failure.BUSY, "local answered 429: slow down"), text("it worked"))
+
+    await story.type("a thought")
+    await story.until("Turn 2 auto-retry 1/4 in 5s")
+    await story.finished(2, patience=15)
+
+    assert story.screen() == (
+        "Turn 1 started (chat)",
+        "Turn 1 failed (busy): local answered 429: slow down",
+        "Turn 2 started (retry)",
+        "Turn 2 auto-retry 1/4 in 5s",
+        "it worked",
+        "Turn 2 finished",
+    ), "the failure, the retry and the wait it sits through, in the order a person reads them"
+    first, second = story.requests()
+    assert first.messages == second.messages, "the retry adds no line of its own"
+
+
+async def test_a_stop_during_the_wait_ends_the_turn_before_it_asks(story_with: Scripted) -> None:
+    """The wait sits inside the retried turn, so a stop reaches it and nothing is asked again.
+
+    A wait spent between two turns would be a wait nobody can stop: cancelling an address only reaches
+    the turn that owns it, and the turn has to exist first.
+    """
+    story = await story_with(Failing(Failure.TIMEOUT, "local had not answered"), text("it worked"))
+
+    await story.type("a thought")
+    await story.until("Turn 2 auto-retry 1/4 in 5s")
+    await story.press("ctrl-c")
+    await story.until("Turn 2 finished: you stopped it")
+
+    assert story.screen()[-1] == "Turn 2 finished: you stopped it", "the wait was where the stop landed"
+    assert "Turn 2 started (retry)" in story.screen(), "the retried turn was up, and is what was stopped"
+    assert len(story.requests()) == 1, "no request was made under it"
+
+
+async def test_a_turn_is_retried_only_as_deep_as_the_program_says(story_with: Scripted) -> None:
+    """``[turn] retry_depth = 0`` is no retry at all, the reading every other ``[turn]`` number gives zero."""
+    story = await story_with(Failing(Failure.BUSY, "local answered 429: slow down"), turn=Turn(retry_depth=0))
+
+    await story.type("a thought")
+    await story.until("Turn 1 failed")
+
+    assert not any("auto-retry" in line for line in story.screen()), "nothing was promised"
+    assert len(story.requests()) == 1, "and nothing was asked again"
+
+
 async def test_a_soft_wall_asks_and_an_answered_window_keeps_the_turn_going(story_with: Scripted) -> None:
     """`[turn] soft` turns the wall into a question, and the person's answer is the new window.
 

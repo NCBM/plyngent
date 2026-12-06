@@ -195,7 +195,8 @@ do not fan out — a question a turn asks goes back to the connection that start
 - **A turn**: `turn-started`, `turn-finished` (`reason` says why it ended, `ends_at` is the entry a client
   may continue from), `turn-refused`, `answer-cut` (`reason` is how the answer ended, one of `length`,
   `refused`, `paused`, `failed`, `unknown`; it is said outward and written nowhere, so a history read
-  back cannot say it), `usage`.
+  back cannot say it), `retrying` (`attempt` is which retry this is, `delay` the seconds it waits, and
+  `depth` how many the program allows — negative for "as many as it takes"), `usage`.
 - **An answer arriving**: `assistant-text`, `assistant-delta`, `assistant-thought`, `tool-called`,
   `tool-returned`.
 - **The bookkeeping a person asked for**: `sessions-listed`, `compacted`, `compact-refused`, `pruned`,

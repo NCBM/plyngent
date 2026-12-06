@@ -66,6 +66,7 @@ from plyngent.wire.event import (
     Refusal,
     Renamed,
     ResumeRefused,
+    Retrying,
     RollbackRefused,
     RolledBack,
     Routed,
@@ -257,8 +258,9 @@ type _Declined = (
 for and the reason it did not happen — which is why they are read apart from what *is* true.
 """
 
-type _Asked = Usage | AnswerCut
-"""What one request to a model cost, and whether the answer it brought stopped short."""
+type _Asked = Usage | AnswerCut | Retrying
+"""What one request to a model cost, whether the answer it brought stopped short, and whether it is
+about to be asked again."""
 
 type _Row = tuple[str, Shown]
 """One line before it is named for the session on screen: whose it is, and the line itself."""
@@ -289,7 +291,7 @@ def render(event: AnyEvent, *, focus: str = DEFAULT_FOCUS, diff: bool = True) ->
             return tuple(line for item in items for line in render(item, focus=focus, diff=diff))
         case AssistantText() | AssistantDelta() | AssistantThought() | ToolCalled() | ToolReturned():
             rows = _said(event)
-        case Usage() | AnswerCut():
+        case Usage() | AnswerCut() | Retrying():
             rows = _asking(event)
         case TurnStarted() | TurnFinished() | TurnRefused() | OfferRefused():
             rows = _turned(event)
@@ -1436,10 +1438,10 @@ shown, because a row a person cannot read is worse than one with a bracket in it
 
 
 def _asking(event: _Asked) -> tuple[_Row, ...]:
-    """What one request to a model cost, and whether the answer stopped short.
+    """What one request to a model cost, whether its answer stopped short, and whether it is asked again.
 
-    Two facts with nothing in common but their subject: neither belongs to the history, and both are
-    about the asking, with no turn in the answer.
+    Three facts with nothing in common but their subject: none belongs to the history, and all are
+    about the asking.
     """
     match event:
         case Usage(session=session, turn=turn, prompt=prompt, completion=completion, cached=cached):
@@ -1447,8 +1449,19 @@ def _asking(event: _Asked) -> tuple[_Row, ...]:
         case AnswerCut(session=session, turn=turn, reason=reason):
             said = _CUT_SHORT.get(reason, f"stopped early ({reason})")
             return ((session, Shown(f"Turn {turn} answer {said}", "usage")),)
+        case Retrying(session=session, turn=turn, attempt=attempt, delay=seconds, depth=depth):
+            return ((session, Shown(f"Turn {turn} auto-retry {_retries(attempt, depth)} in {seconds:g}s", "usage")),)
         case _ as never:
             assert_never(never)
+
+
+def _retries(attempt: int, depth: int) -> str:
+    """Which retry this is, out of how many — or just which, when there is no last one.
+
+    A negative depth is "as many as it takes", and a client that wrote ``1/-1`` would be telling a
+    person the opposite of what the kernel is doing.
+    """
+    return f"{attempt}/{depth}" if depth >= 0 else f"{attempt}"
 
 
 def _finished(turn: int, reason: str) -> str:

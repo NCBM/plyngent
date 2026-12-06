@@ -185,6 +185,10 @@ class Attempt(Struct, tag=ATTEMPT_TAG, frozen=True, kw_only=True):
 
     The model is here beside the route because the route alone stopped answering "which model was asked"
     once one gateway served several of them.
+
+    ``says`` is the sentence the turn failed with, and it carries the endpoint's own word for it when
+    that word is the one thing that explains the shape — a finishing reason this build cannot read, or
+    one the endpoint called a failure. It is the only place such a word is written down.
     """
 
     turn: int = 0

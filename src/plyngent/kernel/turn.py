@@ -27,6 +27,7 @@ installs one today.
 
 from __future__ import annotations
 
+import asyncio
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Protocol
 
@@ -87,6 +88,7 @@ from plyngent.wire.event import (
     Compacted,
     Noticed,
     Pruned,
+    Retrying,
     TurnFinished,
     TurnKind,
     TurnStarted,
@@ -355,6 +357,21 @@ class TurnState:
 
 
 @dataclass(frozen=True, slots=True)
+class Paused:
+    """The wait before a turn asks again, as the value the turn says and then sits through.
+
+    ``attempt`` is which retry this is, counting from one, and ``depth`` how many this program allows —
+    a client draws "1/4" out of the two, and a negative depth as "one of as many as it takes". The
+    seconds are worked out where the retry is decided (:func:`plyngent.kernel.retry.delay`), so the
+    turn says and waits for one number and cannot disagree with itself.
+    """
+
+    attempt: int
+    seconds: float
+    depth: int
+
+
+@dataclass(frozen=True, slots=True)
 class TurnEnd:
     """Where a turn ended, and whether it did anything while it ran.
 
@@ -362,12 +379,14 @@ class TurnEnd:
     whether to start another turn: a goal turn that only talked changed nothing a second turn could carry
     on from, so it does not start one. ``reason`` is the row's
     own answer to "did it end on its own", because a turn that was stopped or that failed is a turn a
-    person is done with.
+    person is done with. ``failure`` is which kind of trouble it was, when a model could not be asked —
+    the fact a retry is decided on, and one a sentence cannot answer.
     """
 
     ends_at: str
     acted: bool
     reason: str = ""
+    failure: Failure | None = None
 
 
 class Giving(Protocol):
@@ -440,13 +459,17 @@ class TurnRunner:
         self._allowed = ctx.host.rounds or None
         self._thought_said = False
 
-    async def run(self, text: str) -> TurnEnd:
+    async def run(self, text: str, *, paused: Paused | None = None) -> TurnEnd:
         """Run the turn to its end, which is an answer, a refusal, or somebody stopping it.
 
         The three ends are all one path: the rounds leave when an answer asked for nothing and was not
         continued, a cancellation is caught and becomes the reason the turn finished, and the ``finally``
         is what makes every end look the same to the outside — the work joined, what the session owes the
         model said, the finish announced, the turn forgotten.
+
+        ``paused`` is the wait a retry sits through before it asks anything. It is waited here rather
+        than where the retry was decided, because a turn's address exists from the moment it does: a wait
+        between two turns would be a wait nobody can stop.
 
         A ``GOAL`` turn writes no line of its own: nothing new was said, so what it reads comes from the
         prompt (:meth:`assemble`) and its history is the one the turn before it left. A ``RETRY``
@@ -464,8 +487,7 @@ class TurnRunner:
             if ctx.kind is TurnKind.COMPACT:
                 state = await self._summarized(state)
             else:
-                if ctx.kind not in (TurnKind.GOAL, TurnKind.RETRY):
-                    state = await self._append(state, User(text=text))
+                state = await self._opening(state, text, paused)
                 await self._based(state)
                 while True:
                     await self._walled(state)
@@ -504,24 +526,62 @@ class TurnRunner:
             reason = FAILED
             raise
         finally:
-            _ = await ctx.cancel.settle(ctx.turn_address())
-            state = await self._told(state)
-            ended = await self._ended(state.cursor, reason=reason, failure=failure)
-            # The turn stops being live before the world is told it ended. A ``TurnFinished`` the world
-            # reads while the kernel still counts the turn would be read by the very next ``Submit`` as
-            # "a turn is already running" (Refusal.BUSY), and a client that waits for the row it can see
-            # would then be refused by the row's own words.
-            ctx.end()
-            self._emit(
-                TurnFinished(
-                    session=session,
-                    turn=ctx.turn_id,
-                    reason=reason,
-                    ends_at=ended,
-                    failure="" if failure is None else str(failure),
-                ),
-            )
-        return TurnEnd(ends_at=ended, acted=self._calls > 0, reason=reason)
+            ended = await self._closing(state, reason=reason, failure=failure)
+        return TurnEnd(ends_at=ended, acted=self._calls > 0, reason=reason, failure=failure)
+
+    async def _opening(self, state: TurnState, text: str, paused: Paused | None) -> TurnState:
+        """What a turn that talks does before its first round: wait when it is a retry, and write the line.
+
+        A goal turn and a retry have no line of their own — nobody said anything new — so what they are
+        asked to do lives in the prompt and in the chain they continue. Everything else is a person
+        speaking, which is one row.
+        """
+        if paused is not None:
+            await self._pausing(state.ctx, paused)
+        if state.ctx.kind in (TurnKind.GOAL, TurnKind.RETRY):
+            return state
+        return await self._append(state, User(text=text))
+
+    async def _closing(self, state: TurnState, *, reason: str, failure: Failure | None) -> str:
+        """What every end owes the world: the work joined, the turn's row, and the announcement.
+
+        The turn stops being live before the world is told it ended. A ``TurnFinished`` the world reads
+        while the kernel still counts the turn would be read by the very next ``Submit`` as "a turn is
+        already running" (``Refusal.BUSY``), and a client that waits for the row it can see would then be
+        refused by the row's own words.
+        """
+        ctx = self._ctx
+        _ = await ctx.cancel.settle(ctx.turn_address())
+        ended = await self._ended((await self._told(state)).cursor, reason=reason, failure=failure)
+        ctx.end()
+        self._emit(
+            TurnFinished(
+                session=ctx.session.session_id,
+                turn=ctx.turn_id,
+                reason=reason,
+                ends_at=ended,
+                failure="" if failure is None else str(failure),
+            ),
+        )
+        return ended
+
+    async def _pausing(self, ctx: TurnCtx, paused: Paused) -> None:
+        """Say how long the next attempt waits, and sit through it where a stop can reach it.
+
+        The wait is the turn's own, addressed like everything else under it, so ``Ctrl+G`` and
+        ``/cancel`` arrive here and end the turn instead of a wait nobody can interrupt. The row the
+        turn leaves is the one the attempt writes; a wait that finished is not a fact worth keeping.
+        """
+        self._emit(
+            Retrying(
+                session=ctx.session.session_id,
+                turn=ctx.turn_id,
+                attempt=paused.attempt,
+                delay=paused.seconds,
+                depth=paused.depth,
+            ),
+        )
+        await ctx.cancel.scope(ctx.turn_address()).guard(asyncio.sleep(paused.seconds))
 
     # -- the round wall -------------------------------------------------------------
     async def _walled(self, state: TurnState) -> None:

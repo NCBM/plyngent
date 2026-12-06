@@ -297,6 +297,26 @@ class AnswerCut(Event, tag="answer-cut", frozen=True, kw_only=True):
     reason: str = ""
 
 
+class Retrying(Event, tag="retrying", frozen=True, kw_only=True):
+    """A turn failed and will be asked again, after this wait.
+
+    Said before the wait begins, because that is when a person needs it: a screen that went quiet for
+    twenty seconds with nothing on it reads as a hang. ``attempt`` is which retry this is, counting
+    from one, and ``depth`` how many this program allows — negative for "as many as it takes", which
+    is what makes ``1/4`` and ``1`` two different sentences rather than two spellings of one.
+
+    It is not a record: what a retry did is the attempt row the turn writes when it fails, and what it
+    found is the turn itself. This is the lane that only carries facts, and this one is about a wait
+    nobody will be able to see afterwards.
+    """
+
+    session: str = ""
+    turn: int = 0
+    attempt: int = 0
+    delay: float = 0.0
+    depth: int = 0
+
+
 class Noticed(Event, tag="noticed", frozen=True, kw_only=True):
     """The harness told the model something, and where it was written.
 
@@ -319,7 +339,9 @@ class Noticed(Event, tag="noticed", frozen=True, kw_only=True):
 class TurnRefused(Answer, tag="turn-refused", frozen=True, kw_only=True):
     """A turn was not started.
 
-    invent nothing. The kernel does not queue: retrying is the caller's business.
+    The kernel queues nothing, and nothing here is a promise to try later: a client that wants the turn
+    asks again, and the one retry the kernel performs for itself is its own turn, announced by
+    :class:`Retrying`.
 
     ``entry`` is the entry the turn was asked to continue, when that is what was wrong with it.
     ``limit`` is how many turns may run at once, and it is filled in only by the refusal that is about
@@ -967,6 +989,7 @@ type AnyEvent = (
     | OfferRefused
     | Usage
     | AnswerCut
+    | Retrying
     | Routed
     | ModelSet
     | Persisted

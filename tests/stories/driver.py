@@ -78,7 +78,15 @@ generous: what is being waited for is a thread being scheduled, and that is a fa
 this suite runs on.
 """
 WAIT_PAUSE = 0.005
+"""How long one of those pauses is, in seconds."""
 
+WAIT_PATIENCE = WAIT_TRIES * WAIT_PAUSE
+"""What those two come to, and the patience a story has for one wait unless it asks for more.
+
+A retry waits five seconds before its first attempt, which is longer than this: the one story that
+watches a retry through says so itself, so the bound every other wait is held to stays short enough
+that a story which is going to fail fails quickly.
+"""
 SESSION = "main"
 """The session a story starts in unless it says otherwise."""
 
@@ -762,14 +770,15 @@ class Story:
 
     # -- waiting, without a clock --------------------------------------------------
 
-    async def _wait_until(self, unmet: str, holds: Callable[[], bool]) -> None:
+    async def _wait_until(self, unmet: str, holds: Callable[[], bool], *, patience: float = WAIT_PATIENCE) -> None:
         """Pause until `holds` answers yes, and fail with `unmet` when the bounded count runs out.
 
         Every wait here is a predicate over something observable — a line on a screen, a session the
         kernel admits — because a command has no receipt and the whole of what a story may know
-        is what it can see. The count is a generous bound.
+        is what it can see. The count is a generous bound, and ``patience`` is what a story that waits
+        for something the kernel does on purpose — a retry's own wait — says when it is not enough.
         """
-        for _ in range(WAIT_TRIES):
+        for _ in range(max(1, int(patience / WAIT_PAUSE))):
             if holds():
                 return
             await asyncio.sleep(WAIT_PAUSE)
@@ -881,7 +890,7 @@ class Story:
 
         await self._wait_until(f"the screen never showed another {wanted!r}; it shows {self.screen()!r}", holds)
 
-    async def finished(self, turn: int = 1) -> None:
+    async def finished(self, turn: int = 1, *, patience: float = WAIT_PATIENCE) -> None:
         """Wait for a turn to end, and fail on a turn that ended for a reason of its own.
 
         A turn that raised still says it finished — with the reason — so "that line is there" is not the
@@ -896,7 +905,9 @@ class Story:
         def holds() -> bool:
             return any(row == line or row.endswith(f"] {line}") for row in self.screen())
 
-        await self._wait_until(f"the turn {turn} never finished on its own: {self.screen()[-3:]!r}", holds)
+        await self._wait_until(
+            f"the turn {turn} never finished on its own: {self.screen()[-3:]!r}", holds, patience=patience
+        )
 
     async def _say(self, line: Line) -> None:
         """Hand the loop one thing the person did, and give it the turn it needs to read the line.

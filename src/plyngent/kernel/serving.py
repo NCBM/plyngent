@@ -67,6 +67,7 @@ from plyngent.kernel.notices import (
 )
 from plyngent.kernel.paths import display, normalize
 from plyngent.kernel.providing import Brought, Tools
+from plyngent.kernel.retry import again, delay
 from plyngent.kernel.running import TooManyTurns
 from plyngent.kernel.session import Session
 from plyngent.kernel.space import point, unpoint
@@ -74,14 +75,16 @@ from plyngent.kernel.trail import (
     BY_PERSON,
     DELETED_TAG,
     TURN_ENDED_TAG,
+    Attempt,
     Summary,
+    TurnEnded,
     Withheld,
     kind_of,
     preview,
     transcript,
 )
 from plyngent.kernel.trail import Deleted as DeletedRecord
-from plyngent.kernel.turn import TurnEnd, TurnRunner, mend
+from plyngent.kernel.turn import Paused, TurnEnd, TurnRunner, mend
 from plyngent.kernel.workspace import MAX_TREES, Workspace
 from plyngent.wire.command import (
     Cancel,
@@ -193,6 +196,14 @@ _KERNELS_OWN: dict[TurnKind, Refusal] = {
 }
 """The turn kinds this kernel starts and a client may not: each is named by its own command, and a
 ``Submit`` asking for the kind is refused with the reason that belongs to it.
+"""
+
+RETRIED: frozenset[Failure] = frozenset({Failure.TIMEOUT, Failure.BUSY, Failure.STREAM})
+"""The kinds of trouble a whole turn is asked again for.
+
+Each is the world's answer rather than the request's: the endpoint was slow, it was busy, or it
+stopped talking part-way. A failure the same request would meet again — arguments, a wrong host, a key
+that was refused — is left where it is, because waiting does not change any of them.
 """
 
 
@@ -1585,18 +1596,72 @@ class Serving:
         write to.
 
         The chain is here, because this is where a turn is *started*: a goal turn
-        is one more turn, with its own address, its own cost and its own end row.
+        is one more turn, with its own address, its own cost and its own end row. A retry is the other
+        kind of link, and it comes first: a turn that could not reach the model is asked again before
+        anything reads what it left, and a plan that was waiting on it is not switched off by a failure
+        the world may lift.
         """
+        paused: Paused | None = None
         while True:
             runner = TurnRunner(turned, giving=self)
             try:
-                end = await runner.run(text)
+                end = await runner.run(text, paused=paused)
             except Exception:  # noqa: BLE001 — a turn's failure is reported as an event
                 return
+            retried = await self._retried(turned, end)
+            if retried is not None:
+                turned, text, paused = retried
+                continue
             following = await self._following(turned, end)
             if following is None:
                 return
             turned, text = following, ""
+
+    async def _retried(self, turned: TurnCtx, end: TurnEnd) -> tuple[TurnCtx, str, Paused] | None:
+        """The turn a failure asks for, when the world is what failed, and how long it waits first.
+
+        Three kinds are tried again, and each is the world's answer rather than the request's: an
+        endpoint that timed out, one that was busy, and a stream that stopped early. Everything else is
+        left where it is — a turn somebody stopped is not a failure, and a request written wrong would
+        be refused the same way however often it is sent.
+
+        How deep the run already is comes off the log, and not out of a session: the attempts at the
+        tail of the chain are the turns that were asked and got nothing, so a kernel restarted halfway
+        up the ladder carries on from where the last process left it, and ``/trajectory`` answers "how
+        many times was this tried" without a second bookkeeping place.
+
+        A turn that cannot be started at all — an entry that is gone, this process at its ceiling — is
+        the same answer as no retry: nothing is said and nothing is queued.
+        """
+        if end.failure not in RETRIED:
+            return None
+        session = turned.session
+        made = await self._attempts(session)
+        if not again(turned.host.retry_depth, made - 1):
+            return None
+        try:
+            started = await session.begin_turn(asker=turned.asker, begin_after=end.ends_at, kind=TurnKind.RETRY)
+        except ValueError, TooManyTurns:
+            return None
+        return started, "", Paused(attempt=made, seconds=delay(made), depth=turned.host.retry_depth)
+
+    async def _attempts(self, session: Session) -> int:
+        """How many turns in a row have been asked and got no answer, read off the log's tail.
+
+        An attempt is a root, written beside the conversation rather than in it, so the tail is where
+        the count lives: after the last turn that ran to its own end, every attempt belongs to the run
+        of failures this one is part of. Reading it costs one pass over the log and remembers nothing,
+        which is what makes the number survive a restart.
+        """
+        count = 0
+        for row in reversed(await session.host.trail.entries(session.session_id)):
+            if isinstance(row.payload, Attempt):
+                count += 1
+            elif isinstance(row.payload, TurnEnded) and row.payload.reason:
+                continue
+            else:
+                break
+        return count
 
     async def _following(self, turned: TurnCtx, end: TurnEnd) -> TurnCtx | None:
         """The turn a goal asks for, or ``None`` when nothing should be started.
