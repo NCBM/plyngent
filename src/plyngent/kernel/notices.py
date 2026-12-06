@@ -234,9 +234,11 @@ def stopping(terminals: int, scratch: int) -> tuple[str, str]:
         summary.append(f"{counted(terminals, 'terminal session')} gone with the workspace")
     if scratch:
         directories = counted(scratch, "temporary workspace")
+        one = scratch == 1
         said.append(
-            f"The {directories} you were given are out of reach from now on, and they may have been removed "
-            "from the disk as well. Ask for another one if you need scratch space again."
+            f"The {directories} you were given {'is' if one else 'are'} out of reach from now on, and "
+            f"{'it may have' if one else 'they may have'} been removed from the disk as well. Ask for another "
+            "one if you need scratch space again."
         )
         summary.append(f"{counted(scratch, 'temporary workspace')} out of reach")
     return "\n\n".join(said), "; ".join(summary)

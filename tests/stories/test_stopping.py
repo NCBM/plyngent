@@ -128,6 +128,9 @@ async def test_a_conversation_is_told_the_scratch_it_loses_with_the_process(tmp_
         assert said.text.startswith("[notice from harness]"), "the model reads a reminder, not a tool result"
         assert "temporary workspace" in said.text, said.text
         assert "out of reach" in said.text, "which is the certain half of it"
+        assert "workspace you were given is out of reach" in said.text, (
+            "one workspace is one, and the sentence agrees with it"
+        )
         assert "may have been removed" in said.text, "and the uncertain half is said as uncertain"
         assert "terminal" not in said.text, "a conversation that had none is not told that it lost one"
         assert said.summary == "1 temporary workspace out of reach", "and a person reads one line about it"
