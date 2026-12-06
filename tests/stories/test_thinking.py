@@ -6,9 +6,10 @@ the request. So the story that matters asserts the *second* request, and the one
 that a thought is readable as what it is.
 
 What a thought is: a field of the answer the model gave, so it belongs to that round, and the journal keeps
-it whatever a screen was told to draw. How much of it *is* drawn is the ``[display]`` table's one key, and
-the stories below are its three answers: nothing at all, a viewport that scrolls and is taken down, and the
-block that stays where it was written.
+it whatever a screen was told to draw. How much of it is *drawn* is the ``[display]`` table's one key, and
+how far back it *travels* into a later request is `[turn] trim_old_thinking`. The stories below are the
+display's three answers — nothing at all, a viewport that scrolls and is taken down, and the block that
+stays where it was written — and the trim's, which is about a request and never about the log.
 """
 
 from __future__ import annotations
@@ -17,6 +18,8 @@ import asyncio
 from typing import TYPE_CHECKING
 
 from plyngent.kernel.model import Assistant, Call, Reply, Thought
+from plyngent.kernel.trail import TrimOldThinking
+from plyngent.kernel.turn import Turn
 from plyngent_creative.model import Streamed, text
 
 if TYPE_CHECKING:
@@ -141,3 +144,35 @@ async def test_a_round_that_thought_hands_its_thinking_to_the_next_one(story_wit
         thoughts=(Thought(text="the directory first", signature="s1"),),
     ), "the round is given back as it was, because the endpoint reads it that way"
     assert len(first.messages) == 1, "and the request before it had one message and no thinking to give back"
+
+
+async def test_an_older_turns_thinking_stops_travelling_when_the_rule_says_so(story_with: Scripted) -> None:
+    """The tool round this turn is in keeps its thinking; the turn before it stops carrying its own.
+
+    Two requests of one turn are enough to see both halves: the first carries no thinking at all, and
+    the second carries the round it is continuing. The first request of the *next* turn is where the
+    earlier turn's thinking is dropped — which is the rule, and no loss, because the log keeps it.
+    """
+    story = await story_with(
+        Reply(
+            text="checking",
+            calls=(Call(id="c1", tool="glob_paths", arguments='{"pattern":"*"}'),),
+            thoughts=(Thought(text="the directory first", signature="s1"),),
+        ),
+        Reply(text="one file", thoughts=(Thought(text="one thing to say"),)),
+        Reply(text="asked again", thoughts=(Thought(text="another look"),)),
+        turn=Turn(trim_old_thinking=TrimOldThinking.EAGER),
+    )
+
+    await story.type("what is here?")
+    await story.finished(1)
+    await story.type("and now?")
+    await story.finished(2)
+
+    _first, second, third = story.requests()
+    assert second.messages[1].thoughts == (Thought(text="the directory first", signature="s1"),), (
+        "the round the first turn was still in keeps its thinking, sealed and all"
+    )
+    assert [message.thoughts for message in third.messages if isinstance(message, Assistant)] == [(), ()], (
+        "the second turn's first request carries none of the first turn's thinking, and the log still has it"
+    )

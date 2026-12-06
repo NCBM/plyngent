@@ -72,10 +72,13 @@ from plyngent.kernel.trail import (
     Notice,
     Promoted,
     Summary,
+    TrimOldThinking,
     TurnEnded,
     Withheld,
     as_message,
     transcript,
+    trimmed,
+    without_thinking,
 )
 from plyngent.kernel.trail import Usage as UsageRow
 from plyngent.kernel.words import counted
@@ -179,11 +182,11 @@ STOP_ROUNDS = "stop here"
 
 @dataclass(frozen=True, slots=True)
 class Turn:
-    """How far a turn may go, as one value: the nine numbers `[turn]` names.
+    """How far a turn may go, as one value: the ten answers `[turn]` names.
 
-    One value because they are nine answers to the same question — "how much of this host may one
+    One value because they are ten answers to the same question — "how much of this host may one
     conversation take" — and a composition root with a parameter per number is the signature that shape
-    exists to end. ``running`` bounds the process and the other eight bound one turn, and they
+    exists to end. ``running`` bounds the process and the other nine bound one turn, and they
     travel together because a program is configured as a whole: the defaults are this value's, so a
     program with no file is the program it always was.
     """
@@ -204,10 +207,12 @@ class Turn:
     truncation_continues: int = DEFAULT_TRUNCATION_CONTINUES
     """How many times one turn asks again after an answer that stopped mid-thought."""
     retry_depth: int = DEFAULT_RETRY_DEPTH
-    """How many times one turn is tried again after a failure the world may lift, and ``-1`` for ever."""
+    """How many times one turn is tried again after a failure the world may lift, ``-1`` for ever."""
+    trim_old_thinking: TrimOldThinking = TrimOldThinking.NO
+    """How far back an older answer's thinking travels into a request."""
 
-    def declared(self) -> dict[str, int | bool | float]:
-        """The keyword arguments a host is declared from — the one place these nine names are spelled.
+    def declared(self) -> dict[str, int | bool | float | TrimOldThinking]:
+        """The keyword arguments a host is declared from — the one place these ten names are spelled.
 
         It exists so that the composition root hands over a value and does not restate the field names,
         which is the same move as handing over a ``Limits``.
@@ -222,6 +227,7 @@ class Turn:
             "plan_wait_edit_seconds": self.plan_wait_edit_seconds,
             "truncation_continues": self.truncation_continues,
             "retry_depth": self.retry_depth,
+            "trim_old_thinking": self.trim_old_thinking,
         }
 
 
@@ -836,7 +842,12 @@ class TurnRunner:
         """
         ctx = state.ctx
         system, instruction = ctx.host.prompt.summarize(state.text)
-        shown = list(await self._seen(ctx, await ctx.host.trail.derive(ctx.session.session_id, state.cursor)))
+        shown = list(
+            await self._seen(
+                ctx,
+                await ctx.host.trail.derive(ctx.session.session_id, state.cursor, thoughts=ctx.host.trim_old_thinking),
+            )
+        )
         room = self._room(state)
         shown, left = self._transcript(state, shown, system=system, instruction=instruction, room=room)
         if left:
@@ -1048,6 +1059,11 @@ class TurnRunner:
 
         The target is half the room: a conversation pruned exactly to the edge
         would be back at the wall within one answer, and every visit writes a row and moves a prefix.
+
+        What each round is *measured* as is what the request would carry of it, which is the same
+        :func:`~plyngent.kernel.trail.trimmed` rule the projection applies: counting a thought the
+        request leaves out would free less than this promises, and the turn would end at the wall with a
+        prune behind it.
         """
         ctx = state.ctx
         rows = {row.id: row for row in await ctx.host.trail.entries(ctx.session.session_id)}
@@ -1057,6 +1073,7 @@ class TurnRunner:
             chain.append(rows[here])
             here = rows[here].begin_after
         hidden = {target for row in chain if isinstance(row.payload, Withheld) for target in row.payload.targets}
+        old = trimmed([(row.id, row.turn, row.payload) for row in reversed(chain)], ctx.host.trim_old_thinking)
         wanted, freed = size - room // 2, 0
         taken: list[tuple[Entry, AnyMessage]] = []
         for round_ in _rounds(chain, hidden=hidden, skipping=ctx.turn_id):
@@ -1064,7 +1081,7 @@ class TurnRunner:
                 break
             for row, message in round_:
                 taken.append((row, message))
-                freed += self._measure(state, (message,))
+                freed += self._measure(state, ((without_thinking(message) if row.id in old else message),))
         return tuple(taken)
 
     def _transcript(
@@ -1118,7 +1135,9 @@ class TurnRunner:
     async def _shown(self, state: TurnState) -> tuple[AnyMessage, ...]:
         """The conversation as this route can read it, pictures and all — the value a request carries."""
         ctx = state.ctx
-        return await self._seen(ctx, await ctx.host.trail.derive(ctx.session.session_id, state.cursor))
+        return await self._seen(
+            ctx, await ctx.host.trail.derive(ctx.session.session_id, state.cursor, thoughts=ctx.host.trim_old_thinking)
+        )
 
     def _carrying_on(self, state: TurnState) -> str:
         """The section a turn the kernel started itself carries, and nothing for any other turn.

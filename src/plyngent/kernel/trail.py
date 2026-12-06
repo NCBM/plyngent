@@ -59,16 +59,18 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
+from enum import StrEnum
 from typing import TYPE_CHECKING
 
 from msgspec import Struct, field
+from msgspec.structs import replace
 
 # Not a type-only import: ``type AnyRecord`` evaluates its members at runtime, and a lazily-undefined
 # name would make a row that carries a message undecodable.
 from plyngent.kernel.model import AnyMessage, Assistant, Note, User
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Mapping
+    from collections.abc import Iterable, Mapping, Sequence
 
 
 STATE_CHANGE_TAG = "state-change"
@@ -513,6 +515,59 @@ def as_message(record: AnyRecord) -> AnyMessage | None:
     return record
 
 
+class TrimOldThinking(StrEnum):
+    """How much of an older turn's thinking a request carries, as the three answers a program picks.
+
+    A thought is part of the next request, because a thinking endpoint refuses a tool round whose
+    thinking went missing: what a model thought on the way to a call travels with that call. What
+    travels *past* its own turn is a different question — a thought is the largest thing in an answer
+    and the one thing a later request can do nothing with — so a program may say how far back it goes.
+
+    ``NO`` keeps every thought, which is what every build before this one did. ``EAGER`` keeps only the
+    newest turn's, and breaks a provider's cached prefix at every turn boundary. ``LAZY`` keeps the
+    newest turn's and everything written after the last compaction or prune, because those are the
+    moments the prefix is rebuilt anyway and the rule costs nothing extra.
+
+    None of them deletes anything: the log keeps every thought, so a person reading the conversation,
+    and a tool that reads it later, still find them.
+    """
+
+    NO = "no"
+    EAGER = "eager"
+    LAZY = "lazy"
+
+
+def trimmed(rows: Sequence[tuple[str, int, AnyRecord]], how: TrimOldThinking) -> frozenset[str]:
+    """Which entries of one chain a projection leaves the thinking out of.
+
+    One rule for the projection and the budget that measures it, because a budget that counted a thought
+    the request does not carry would free less than it promised and prune too little
+    (:meth:`plyngent.kernel.turn.TurnRunner._put_aside`). So the answer is a set of ids, worked out
+    from the chain, and both readers apply it.
+
+    ``rows`` are one chain's entries in the order a request reads them — oldest first — as the id, the
+    turn that wrote the row, and the record itself. A turn counts from one, and ``0`` is bookkeeping
+    written outside any turn.
+    """
+    if how is TrimOldThinking.NO:
+        return frozenset()
+    newest = max((turn for _entry, turn, _record in rows), default=0)
+    fresh = len(rows)
+    if how is TrimOldThinking.LAZY:
+        # Everything from the last epoch marker on is already outside a cached prefix, so a thought in
+        # it costs nothing to carry. Cut by turn alone and the tool round this very turn is in would be
+        # trimmed, which is the one round an endpoint insists keeps its thinking.
+        for index, (_entry, _turn, record) in enumerate(rows):
+            if isinstance(record, Summary | Withheld):
+                fresh = index + 1
+    return frozenset(entry for index, (entry, turn, _record) in enumerate(rows) if index < fresh and turn != newest)
+
+
+def without_thinking(message: AnyMessage) -> AnyMessage:
+    """One projected message with its thinking left out, and any other message as it is."""
+    return replace(message, thoughts=()) if isinstance(message, Assistant) else message
+
+
 def kind_of(record: AnyRecord) -> str:
     """What kind of row this is, in the one word every reader of the journal names it by.
 
@@ -734,7 +789,13 @@ class Trail(ABC):
         """
 
     @abstractmethod
-    async def derive(self, session: str, begin_after: str | None) -> tuple[AnyMessage, ...]:
+    async def derive(
+        self,
+        session: str,
+        begin_after: str | None,
+        *,
+        thoughts: TrimOldThinking = TrimOldThinking.NO,
+    ) -> tuple[AnyMessage, ...]:
         """The conversation a model is given, as the projection from ``begin_after`` to its root.
 
         ``None`` is an empty history, never "the whole journal": a turn that begins at a root
@@ -742,6 +803,10 @@ class Trail(ABC):
         an entry that is bookkeeping (a prune, a state change) changes nothing here — and a summary is
         read as the one message it stands for (:func:`as_message`), so a compressed conversation reaches
         a model as the text its author wrote, with the stretch it replaced in no request.
+
+        ``thoughts`` says how far back an answer's thinking travels (:class:`TrimOldThinking`). The
+        default carries all of it, so a reader that wants the conversation as it was — an export, a
+        seeded copy — asks nothing and gets everything.
         """
 
     @abstractmethod

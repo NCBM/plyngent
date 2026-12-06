@@ -37,6 +37,7 @@ from plyngent.kernel.pty.registry import (
 from plyngent.kernel.retry import DEFAULT_RETRY_DEPTH
 from plyngent.kernel.running import DEFAULT_RUNNING
 from plyngent.kernel.skills import Skills
+from plyngent.kernel.trail import TrimOldThinking
 from plyngent.kernel.turn import (
     DEFAULT_DEPTH,
     DEFAULT_GOAL_DEPTH,
@@ -1130,6 +1131,21 @@ def test_how_deep_a_turn_retries_goes_below_zero_on_purpose(tmp_path: Path) -> N
 
     assert chosen.retry_depth == -1, "a negative depth is a real answer, and one the host must keep"
     assert config.load(_written(tmp_path, "[turn]\nretry_depth = 0\n", "never.toml")).turn.retry_depth == 0
+
+
+def test_how_far_back_an_older_answer_s_thinking_travels_is_three_words(tmp_path: Path) -> None:
+    """`[turn] trim_old_thinking` is the projection's one rule about thinking, and a word nobody knows is
+    refused where the file is read."""
+    plain = config.load(_written(tmp_path, "", "none.toml")).turn
+
+    assert plain.trim_old_thinking is TrimOldThinking.NO, "a program that said nothing keeps every thought"
+
+    for word in ("no", "eager", "lazy"):
+        chosen = config.load(_written(tmp_path, f"[turn]\ntrim_old_thinking = {word!r}\n", f"{word}.toml")).turn
+
+        assert chosen.trim_old_thinking.value == word
+    with pytest.raises(config.ConfigError, match="trim_old_thinking"):
+        _ = config.load(_written(tmp_path, "[turn]\ntrim_old_thinking = 'always'\n", "bad.toml"))
 
 
 def test_the_notify_table_is_three_answers_and_the_key_left_out_is_whatever_this_build_can_do(

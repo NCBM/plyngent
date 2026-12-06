@@ -104,7 +104,10 @@ class Assistant(Message, tag="assistant", frozen=True, kw_only=True):
 
     ``thoughts`` is what it thought before it said any of it. It is part of the same message for the same
     reason, and it is kept for a reason of its own: a round that asked for a tool is one a thinking
-    endpoint refuses to read back without the thinking it did, so dropping it costs the next request,
+    endpoint refuses to read back without the thinking it did, so dropping it costs the next request.
+    That constraint is about the tool round still being run — a turn of its own reaches back as far as
+    `[turn] trim_old_thinking` says (:class:`~plyngent.kernel.trail.TrimOldThinking`), and the log keeps
+    every thought either way.
     """
 
     text: str = ""

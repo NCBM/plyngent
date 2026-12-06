@@ -72,12 +72,15 @@ from plyngent.kernel.trail import (
     StateChange,
     Summary,
     Trail,
+    TrimOldThinking,
     TurnEnded,
     Usage,
     Weight,
     Withheld,
     as_message,
     kind_of,
+    trimmed,
+    without_thinking,
 )
 from plyngent.wire.event import TurnKind
 
@@ -628,7 +631,13 @@ class SqliteTrail(Trail):
         return None if found is None else _entry(session, found)
 
     @override
-    async def derive(self, session: str, begin_after: str | None) -> tuple[AnyMessage, ...]:
+    async def derive(
+        self,
+        session: str,
+        begin_after: str | None,
+        *,
+        thoughts: TrimOldThinking = TrimOldThinking.NO,
+    ) -> tuple[AnyMessage, ...]:
         """Walk from ``begin_after`` to its root and answer the tags a model understands.
 
         The walk is the database's own recursion: one query returns the chain and the order it is read
@@ -640,6 +649,10 @@ class SqliteTrail(Trail):
         The answer is composed here every time out of rows the log already holds. Nothing is written
         back: a stored message list is a second copy of the conversation, and a copy of every chain end
         grows with the square of what was said while the log it copies grows with the saying.
+
+        ``thoughts`` is how far back an answer's thinking travels (:func:`~plyngent.kernel.trail.trimmed`
+        decides which rows lose it). It is applied here and nowhere else, so "what a request carries" is
+        one rule read by one reader.
         """
         if begin_after is None:
             return ()
@@ -668,8 +681,9 @@ class SqliteTrail(Trail):
         }
         kept = {record.turn for _entry, _turn, record in records if isinstance(record, Promoted)}
         apart = aside - kept
+        old = trimmed(records, thoughts)
         return tuple(
-            message
+            without_thinking(message) if entry in old else message
             for entry, turn, record in records
             if entry not in withheld and turn not in apart and (message := as_message(record)) is not None
         )
@@ -950,9 +964,15 @@ class Journal(Component, Trail):
         return await self._backend.head(session)
 
     @override
-    async def derive(self, session: str, begin_after: str | None) -> tuple[AnyMessage, ...]:
+    async def derive(
+        self,
+        session: str,
+        begin_after: str | None,
+        *,
+        thoughts: TrimOldThinking = TrimOldThinking.NO,
+    ) -> tuple[AnyMessage, ...]:
         """The conversation a model is given, as the projection from ``begin_after`` to its root."""
-        return await self._backend.derive(session, begin_after)
+        return await self._backend.derive(session, begin_after, thoughts=thoughts)
 
     @override
     async def state_of(self, session: str) -> Mapping[str, str]:

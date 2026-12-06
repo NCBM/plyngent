@@ -12,6 +12,7 @@ from __future__ import annotations
 
 from plyngent.kernel.budget import CHARS_PER_TOKEN, PICTURE_TOKENS, calibrated, estimate, text_chars
 from plyngent.kernel.model import Assistant, Call, Picture, Result, Thought, ToolDecl, User
+from plyngent.kernel.trail import without_thinking
 
 
 def test_characters_are_divided_by_a_rule_of_thumb_and_rounded_up() -> None:
@@ -32,6 +33,19 @@ def test_everything_the_provider_is_handed_is_counted() -> None:
 
     assert text_chars(written) == 40 + len("c1") + len("read") + 40 + 40 + 40
     assert text_chars(note) == 10
+
+
+def test_a_thought_a_request_leaves_out_is_not_counted() -> None:
+    """``estimate`` measures the payload that goes out, so a trimmed thought is not in the number.
+
+    The rule that decides which thinking travels lives in the projection, and the budget is told the
+    same answer by being handed the trimmed messages: a count of text nobody is sent would make a prune
+    free less than it promised.
+    """
+    written = Assistant(text="a" * 40, thoughts=(Thought(text="c" * 400, signature="d" * 40),))
+
+    assert estimate([written]) == estimate([without_thinking(written)]) + 110, "the thought is the difference"
+    assert without_thinking(written).thoughts == ()
 
 
 def test_the_standing_part_of_a_request_counts_as_the_same_number() -> None:

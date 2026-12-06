@@ -952,6 +952,11 @@ class Serving:
         Three refusals, and each is a different sentence: an entry this session does not have, a source
         that projects to nothing, and a conversation this kernel is already serving — where copying again
         would either duplicate what is there or interleave with a turn that is using it.
+
+        The projection is asked for as it is, with every thought: a copy is meant to be the conversation,
+        and what a later request carries of it is `[turn] trim_old_thinking`'s business. The rows written
+        here carry turn ``0`` — they belong to no turn of this session — so a copy whose rule is
+        ``eager`` or ``lazy`` treats everything it inherited as an older turn from its first request on.
         """
         if self._session(session) is not None:
             self._say(SeedRefused(session=session, reason=Refusal.ALREADY_OPEN))

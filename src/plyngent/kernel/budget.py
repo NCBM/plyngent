@@ -16,7 +16,9 @@ Three decisions, none of them a detail:
   pairing above turns into a calibration.
 * **A part counts when it travels.** A message's text, the calls it asked for, the thinking a dialect is
   handed back, the tool declarations, the system prompt — what a provider is given. A result's document
-  handles are already in its text and are not counted twice.
+  handles are already in its text and are not counted twice. A thought an older turn's request leaves
+  out (:class:`~plyngent.kernel.trail.TrimOldThinking`) is not counted either: what is measured is the
+  payload that goes out, so the number and the request cannot disagree about the same text.
 * **A picture is a floor.** Pixels cost what the far end's own encoder decides, which
   nothing here can know. A fixed number per picture keeps an image from being free in a budget without
   pretending to know what it costs.

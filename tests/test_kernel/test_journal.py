@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import sqlite3
 from contextlib import closing
+from typing import TYPE_CHECKING
 
 from plyngent.kernel.journal import (
     CHECKPOINTS,
@@ -24,7 +25,7 @@ from plyngent.kernel.journal import (
     SqliteTrail,
     journal_path,
 )
-from plyngent.kernel.model import Assistant, Call, Note, Result, User
+from plyngent.kernel.model import Assistant, Call, Note, Result, Thought, User
 from plyngent.kernel.trail import (
     BY_BUDGET,
     BY_PERSON,
@@ -35,10 +36,14 @@ from plyngent.kernel.trail import (
     Snapshot,
     StateChange,
     Summary,
+    TrimOldThinking,
     Withheld,
     as_message,
     preview,
 )
+
+if TYPE_CHECKING:
+    from plyngent.kernel.model import AnyMessage
 
 
 async def test_a_workspace_names_its_journal_and_creates_nothing(tmp_path) -> None:
@@ -258,6 +263,79 @@ async def test_a_notice_is_a_row_a_model_reads_and_an_empty_one_is_not(tmp_path)
         assert await again.derive("a", gone.id) == (User(text="one"), spoken), "and it reads back after a restart"
     finally:
         await again.close()
+
+
+async def test_thinking_travels_as_far_back_as_a_program_says_and_no_further(tmp_path) -> None:
+    """``trim_old_thinking`` is a projection rule, and the log keeps every thought either way.
+
+    The chain is two turns of answers that thought, so the only thing that differs between the three
+    answers is how far back the thoughts travel. ``no`` is every thought, which is what a build that
+    said nothing about it does.
+    """
+    path = tmp_path / "journal.db"
+    trail = SqliteTrail(path)
+    await trail.open()
+    try:
+        said = await trail.append("main", User(text="first"), turn=1)
+        said = await trail.append(
+            "main", Assistant(text="one", thoughts=(Thought(text="first thought"),)), begin_after=said.id, turn=1
+        )
+        said = await trail.append("main", User(text="second"), begin_after=said.id, turn=2)
+        said = await trail.append(
+            "main", Assistant(text="two", thoughts=(Thought(text="second thought"),)), begin_after=said.id, turn=2
+        )
+
+        keep = await trail.derive("main", said.id)
+        eager = await trail.derive("main", said.id, thoughts=TrimOldThinking.EAGER)
+        lazy = await trail.derive("main", said.id, thoughts=TrimOldThinking.LAZY)
+
+        assert _thoughts(keep) == ["first thought", "second thought"], (
+            "`no` is every thought, which is what every build before this one did"
+        )
+        assert _thoughts(eager) == ["", "second thought"], "`eager` keeps the newest turn's thinking and nothing older"
+        assert lazy == eager, "with no compaction or prune behind it, `lazy` cuts in the same place"
+    finally:
+        await trail.close()
+
+
+async def test_a_lazy_trim_reaches_back_only_to_the_last_epoch_marker(tmp_path) -> None:
+    """A lazy trim is bounded by two things, and it needs both: the last epoch marker and the newest turn.
+
+    A prune is written *inside* the turn that outgrew its room, so a rule that cut at the marker alone
+    would take the thinking out of the tool round the same turn is still running. The newest turn's
+    rounds keep theirs, and everything below the marker stops carrying it.
+    """
+    path = tmp_path / "journal.db"
+    trail = SqliteTrail(path)
+    await trail.open()
+    try:
+        said = await trail.append("main", User(text="question"), turn=1)
+        said = await trail.append(
+            "main", Assistant(text="old", thoughts=(Thought(text="a turn of its own"),)), begin_after=said.id, turn=1
+        )
+        said = await trail.append("main", User(text="later"), begin_after=said.id, turn=2)
+        said = await trail.append(
+            "main",
+            Assistant(text="asking", thoughts=(Thought(text="the round that is still open"),)),
+            begin_after=said.id,
+            turn=2,
+        )
+        _ = await trail.append("main", Withheld(targets=("e1",), reason="hidden", by=BY_BUDGET), begin_after=said.id)
+        head = await trail.head("main")
+        assert head is not None
+
+        lazy = await trail.derive("main", head.id, thoughts=TrimOldThinking.LAZY)
+
+        assert _thoughts(lazy) == ["", "the round that is still open"], (
+            "the tool round this turn is in keeps its thinking, and the turn below the prune does not"
+        )
+    finally:
+        await trail.close()
+
+
+def _thoughts(messages: tuple[AnyMessage, ...]) -> list[str]:
+    """The thinking each answer in a projection carries, in the order the answers are read."""
+    return [one.thoughts[0].text if one.thoughts else "" for one in messages if isinstance(one, Assistant)]
 
 
 async def test_what_a_call_changed_is_written_beside_its_result(tmp_path) -> None:

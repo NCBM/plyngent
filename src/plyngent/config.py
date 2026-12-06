@@ -69,6 +69,7 @@ from plyngent.kernel.resources import Root
 from plyngent.kernel.retry import DEFAULT_RETRY_DEPTH
 from plyngent.kernel.running import DEFAULT_RUNNING
 from plyngent.kernel.skills import Skills
+from plyngent.kernel.trail import TrimOldThinking
 from plyngent.kernel.turn import (
     DEFAULT_DEPTH,
     DEFAULT_GOAL_DEPTH,
@@ -218,6 +219,10 @@ class TurnFile(Struct, forbid_unknown_fields=True, kw_only=True):
     **a negative number is "until somebody stops it"** — no attempt is the last, and only a
     cancellation or the process going away ends the chain. It is therefore the one number here that is
     not bounded below.
+
+    ``trim_old_thinking`` is how far back an answer's thinking travels into a later request
+    (:class:`~plyngent.kernel.trail.TrimOldThinking`): ``no`` keeps all of it, which is what every
+    build before this one did. Nothing is deleted either way — the log keeps every thought.
     """
 
     running: Annotated[int, msgspec.Meta(ge=1)] = DEFAULT_RUNNING
@@ -230,9 +235,10 @@ class TurnFile(Struct, forbid_unknown_fields=True, kw_only=True):
     max_truncation_continues: Annotated[int, msgspec.Meta(ge=0)] = DEFAULT_TRUNCATION_CONTINUES
     retry_depth: int = DEFAULT_RETRY_DEPTH
     """Deliberately unbounded below: a negative depth is "keep trying until somebody stops it"."""
+    trim_old_thinking: TrimOldThinking = TrimOldThinking.NO
 
     def into_kernel(self) -> Turn:
-        """These nine numbers as the one value a host is told how far a turn may go with."""
+        """These ten answers as the one value a host is told how far a turn may go with."""
         return Turn(
             running=self.running,
             rounds=self.rounds,
@@ -243,6 +249,7 @@ class TurnFile(Struct, forbid_unknown_fields=True, kw_only=True):
             plan_wait_edit_seconds=self.plan_wait_edit_seconds,
             truncation_continues=self.max_truncation_continues,
             retry_depth=self.retry_depth,
+            trim_old_thinking=self.trim_old_thinking,
         )
 
 

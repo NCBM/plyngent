@@ -33,7 +33,7 @@ from plyngent.kernel.pty.registry import PtyRegistry  # noqa: TC001
 from plyngent.kernel.retry import DEFAULT_RETRY_DEPTH
 from plyngent.kernel.running import DEFAULT_RUNNING, Running
 from plyngent.kernel.skills import Skills  # noqa: TC001
-from plyngent.kernel.trail import Notice
+from plyngent.kernel.trail import Notice, TrimOldThinking
 from plyngent.kernel.turn import (
     DEFAULT_DEPTH,
     DEFAULT_GOAL_DEPTH,
@@ -129,6 +129,9 @@ class Host(Component):
     # How many times one turn is tried again after a failure the world may lift. A negative number is
     # "until somebody stops it": only a cancellation or this process going away ends that chain.
     retry_depth: int
+    # How far back an older answer's thinking travels into a request. A plain word: ``no`` keeps all of
+    # it, and the log keeps every thought whichever word is chosen.
+    trim_old_thinking: TrimOldThinking
     # The skills this host can read, or ``None`` when it was started without any. A plain field: a skill
     # has no lifecycle, so there is nothing to open or close and nothing that a component would answer.
     # ``None`` is a value — a kernel with no skills directory has no skill tools at all, which is decided
@@ -173,6 +176,7 @@ class Host(Component):
         plan_wait_edit_seconds: float = DEFAULT_PLAN_WAIT_EDIT_SECONDS,
         truncation_continues: int = DEFAULT_TRUNCATION_CONTINUES,
         retry_depth: int = DEFAULT_RETRY_DEPTH,
+        trim_old_thinking: TrimOldThinking = TrimOldThinking.NO,
         workspace_config: WorkspaceConfig | None = None,
         writing: Persisting | None = None,
         assume_public: Sequence[ipaddress.IPv4Network | ipaddress.IPv6Network] = (),
@@ -190,6 +194,7 @@ class Host(Component):
         self.plan_wait_edit_seconds = plan_wait_edit_seconds
         self.truncation_continues = truncation_continues
         self.retry_depth = retry_depth
+        self.trim_old_thinking = trim_old_thinking
         self.net = NetPolicy(assume_public=assume_public)
         self.locks = Locks()
         self.skills = skills
