@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING
 from plyngent.cli.policy import Policy
 from plyngent.kernel.catalog import RESIDENT
 from plyngent.kernel.failure import Failure
-from plyngent.kernel.model import Assistant, Reply, Result, User
+from plyngent.kernel.model import Assistant, Reply, Result, Stop, User
 from plyngent.kernel.trail import Attempt, Consent
 from plyngent.kernel.turn import Turn
 from plyngent.wire.ask import Confirmation, Selection
@@ -386,6 +386,19 @@ async def test_a_turn_stops_at_the_round_wall_and_says_both_numbers(story_with: 
         f"and both numbers are in that one sentence: {failed[0]!r}"
     )
     assert len(story.requests()) == 2, "nothing was asked past the number"
+
+
+async def test_a_turn_asks_again_for_a_cut_answer_unless_it_was_told_not_to(story_with: Scripted) -> None:
+    """`[turn] max_truncation_continues` is a count of tries, and zero is the reading every other
+    `[turn]` number gives it: ask once, and the answer that ran out of room is the turn's last word.
+    """
+    story = await story_with(Reply(text="half a sen", stop=Stop.LENGTH), turn=Turn(truncation_continues=0))
+
+    await story.type("say something long")
+    await story.finished()
+
+    assert len(story.requests()) == 1, "nothing was asked again"
+    assert "Turn 1 answer was cut short (length)" in story.screen()
 
 
 async def test_a_soft_wall_asks_and_an_answered_window_keeps_the_turn_going(story_with: Scripted) -> None:

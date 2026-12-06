@@ -21,7 +21,7 @@ from plyngent.cli.profile import Profile, read, write
 from plyngent.kernel.failure import Failure
 from plyngent.kernel.lm import Caps
 from plyngent.kernel.lm.route import ModelEntry, Route
-from plyngent.kernel.model import Assistant, Note, Picture, Reply, Result, Stop, Usage, User
+from plyngent.kernel.model import Assistant, Call, Note, Picture, Reply, Result, Stop, Usage, User
 from plyngent.kernel.trail import NOTICE_MARKER, Attempt, StateChange
 from plyngent.wire.command import SetModel
 from plyngent_creative.model import Failing, ScriptedModel, calling, text
@@ -102,7 +102,7 @@ async def test_an_answer_cut_at_the_limit_says_so(story_with: Scripted) -> None:
     The cut is not the end of the turn — the history keeps what was said and the next round continues from
     it — so the line arrives between the words and the finish, which is where a reader needs it.
     """
-    story = await story_with(Reply(text="half a sen", stop=Stop.LENGTH))
+    story = await story_with(Reply(text="half a sen", stop=Stop.LENGTH), text("the rest of it"))
 
     await story.type("say something long")
     await story.finished()
@@ -112,33 +112,6 @@ async def test_an_answer_cut_at_the_limit_says_so(story_with: Scripted) -> None:
         "Turn 1 answer was cut short (length)",
         "half a sen",
     ), "the cut is said before the text, because that is when it is worth knowing"
-
-
-async def test_an_answer_cut_at_the_limit_is_told_to_the_model_before_the_next_one(story_with: Scripted) -> None:
-    """a truncated answer is silent from the model's side, so the next request says it was cut.
-
-    The person already has their line (the cut is said while the turn runs); this is the other reader.
-    The history carries half a thought as the model's own words, and nothing in it says why the sentence
-    stops — so the turn writes one reminder above its end, and the next turn reads it as the harness.
-    """
-    story = await story_with(Reply(text="half a sen", stop=Stop.LENGTH), text("the rest of it"))
-
-    await story.type("say something long")
-    await story.finished(1)
-    await story.type("go on")
-    await story.finished(2)
-
-    first, second = story.requests()
-    assert not any(isinstance(message, Note) for message in first.messages), "nothing was cut before this turn"
-    assert second.messages == (
-        User(text="say something long"),
-        Assistant(text="half a sen"),
-        Note(text=f"{NOTICE_MARKER}\nthe answer you gave last stopped at the output limit, so it ended mid-thought"),
-        User(text="go on"),
-    ), "the next request carries what became of the answer above it, before the line that came after it"
-    assert "written: the last answer hit the output limit" in "\n".join(story.screen()), (
-        "and a person reads the same fact in their own words"
-    )
 
 
 async def test_an_ending_this_build_does_not_know_is_kept_and_said(story_with: Scripted) -> None:
@@ -169,6 +142,68 @@ async def test_an_unknown_ending_with_nothing_said_names_the_word(story_with: Sc
         "Turn 1 failed (stream): the model answered with nothing: no words, and no call to run; "
         "its word for why, which this build has no reading for, was 'turn_limit_reached'"
     ], f"the word is the whole of what is known: {story.screen()!r}"
+
+
+async def test_a_cut_answer_is_asked_again_in_the_same_turn(story_with: Scripted) -> None:
+    """An answer that ran out of room is one with more to say, and the person is already waiting.
+
+    So the turn asks again before it ends: what was said is kept, the model is told where it stopped,
+    and the next request continues from that answer.
+    """
+    story = await story_with(Reply(text="half a sen", stop=Stop.LENGTH), text("the rest of it"))
+
+    await story.type("say something long")
+    await story.finished(1)
+
+    first, second = story.requests()
+    assert first.messages == (User(text="say something long"),)
+    assert second.messages == (
+        User(text="say something long"),
+        Assistant(text="half a sen"),
+        Note(text=f"{NOTICE_MARKER}\nthe answer you gave last stopped at the output limit, so it ended mid-thought"),
+    ), "the model is told where it stopped, and the round continues from what it said"
+    assert "the rest of it" in story.screen()
+    assert "written: the last answer hit the output limit" in "\n".join(story.screen()), (
+        "and a person reads the same fact in their own words"
+    )
+
+
+async def test_half_a_call_in_a_cut_answer_is_not_run(story_with: Scripted) -> None:
+    """A call is a value only when its arguments are whole, so half of one is nothing to act on."""
+    story = await story_with(
+        Reply(text="looking", calls=(Call(id="c1", tool="listdir", arguments='{"path":'),), stop=Stop.LENGTH),
+        text("done"),
+    )
+
+    await story.type("look")
+    await story.finished()
+
+    _first, second = story.requests()
+    assert not any(isinstance(message, Result) for message in second.messages), "no tool ran"
+    assert second.messages[1] == Assistant(text="looking"), "the words it did say are kept; the call is not"
+
+
+async def test_a_paused_answer_is_asked_again_without_waiting(story_with: Scripted) -> None:
+    """``pause_turn`` is the endpoint pausing its own work, and the same request continues it."""
+    story = await story_with(Reply(text="half", stop=Stop.PAUSED), text("the rest"))
+
+    await story.type("go on")
+    await story.finished(1)
+
+    _first, second = story.requests()
+    assert second.messages[1] == Assistant(text="half")
+    assert second.messages[2].text.endswith("where the server paused its own work, so it ended mid-thought")
+
+
+async def test_a_turn_asks_again_only_as_often_as_it_was_told(story_with: Scripted) -> None:
+    """Two continuations by default: an endpoint cut at the same wall three times ends the turn there."""
+    story = await story_with(*(Reply(text=f"part {number}", stop=Stop.LENGTH) for number in range(3)))
+
+    await story.type("say something long")
+    await story.finished()
+
+    assert len(story.requests()) == 3, "the third answer is the last one the turn pays for"
+    assert "part 2" in story.screen()
 
 
 async def test_a_cut_the_provider_chose_is_not_something_to_carry_on_from(story_with: Scripted) -> None:

@@ -74,6 +74,7 @@ from plyngent.kernel.turn import (
     DEFAULT_GOALS,
     DEFAULT_PLAN_WAIT_EDIT_SECONDS,
     DEFAULT_ROUNDS,
+    DEFAULT_TRUNCATION_CONTINUES,
     Turn,
 )
 from plyngent.kernel.workspace import WorkspaceConfig
@@ -207,6 +208,10 @@ class TurnFile(Struct, forbid_unknown_fields=True, kw_only=True):
     ``plan_wait_edit_seconds`` is how long plan mode's own question waits: a write waits for a person,
     and a person who is not there is a no after this long, so a run nobody is watching is never waiting
     on a question that cannot be answered.
+
+    ``max_truncation_continues`` is how many times one turn asks again for an answer that stopped
+    mid-thought: an endpoint that keeps running out of room is one a turn may keep asking, and ``0`` is
+    "ask once and stop".
     """
 
     running: Annotated[int, msgspec.Meta(ge=1)] = DEFAULT_RUNNING
@@ -216,9 +221,10 @@ class TurnFile(Struct, forbid_unknown_fields=True, kw_only=True):
     depth: Annotated[int, msgspec.Meta(ge=0)] = DEFAULT_DEPTH
     goal_depth: Annotated[int, msgspec.Meta(ge=0)] = DEFAULT_GOAL_DEPTH
     plan_wait_edit_seconds: Annotated[float, msgspec.Meta(gt=0)] = DEFAULT_PLAN_WAIT_EDIT_SECONDS
+    max_truncation_continues: Annotated[int, msgspec.Meta(ge=0)] = DEFAULT_TRUNCATION_CONTINUES
 
     def into_kernel(self) -> Turn:
-        """These seven numbers as the one value a host is told how far a turn may go with."""
+        """These eight numbers as the one value a host is told how far a turn may go with."""
         return Turn(
             running=self.running,
             rounds=self.rounds,
@@ -227,6 +233,7 @@ class TurnFile(Struct, forbid_unknown_fields=True, kw_only=True):
             depth=self.depth,
             goal_depth=self.goal_depth,
             plan_wait_edit_seconds=self.plan_wait_edit_seconds,
+            truncation_continues=self.max_truncation_continues,
         )
 
 

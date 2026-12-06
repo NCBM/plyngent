@@ -159,6 +159,13 @@ enough that a run nobody is watching is not sitting on a question that cannot be
 case is a client that will never say yes.
 """
 
+DEFAULT_TRUNCATION_CONTINUES = 2
+"""How many times one turn asks again for an answer that stopped mid-thought, unless
+`[turn] max_truncation_continues` says otherwise. Two, because a model cut at the same wall twice is
+one that will be cut a third time, and every further request costs what the first two did. ``0`` is
+"ask once and stop", which is the reading every other ``[turn]`` number gets from zero.
+"""
+
 NO_MORE_ROUNDS = "no more limit for this turn"
 """The two of the three answers to the round wall's question that are not another window: a person
 saying "this turn, no more counting" and a person saying "not any more". The words are the question's
@@ -169,11 +176,11 @@ STOP_ROUNDS = "stop here"
 
 @dataclass(frozen=True, slots=True)
 class Turn:
-    """How far a turn may go, as one value: the seven numbers `[turn]` names.
+    """How far a turn may go, as one value: the eight numbers `[turn]` names.
 
-    One value because they are seven answers to the same question — "how much of this host may one
+    One value because they are eight answers to the same question — "how much of this host may one
     conversation take" — and a composition root with a parameter per number is the signature that shape
-    exists to end. ``running`` bounds the process and the other six bound one turn, and they
+    exists to end. ``running`` bounds the process and the other seven bound one turn, and they
     travel together because a program is configured as a whole: the defaults are this value's, so a
     program with no file is the program it always was.
     """
@@ -191,9 +198,11 @@ class Turn:
     """The lowest group a plan may drive from, and ``0`` is the bottom one — a real answer here."""
     plan_wait_edit_seconds: float = DEFAULT_PLAN_WAIT_EDIT_SECONDS
     """How long one of plan mode's questions waits before it counts as a no."""
+    truncation_continues: int = DEFAULT_TRUNCATION_CONTINUES
+    """How many times one turn asks again after an answer that stopped mid-thought."""
 
     def declared(self) -> dict[str, int | bool | float]:
-        """The keyword arguments a host is declared from — the one place these seven names are spelled.
+        """The keyword arguments a host is declared from — the one place these eight names are spelled.
 
         It exists so that the composition root hands over a value and does not restate the field names,
         which is the same move as handing over a ``Limits``.
@@ -206,6 +215,7 @@ class Turn:
             "depth": self.depth,
             "goal_depth": self.goal_depth,
             "plan_wait_edit_seconds": self.plan_wait_edit_seconds,
+            "truncation_continues": self.truncation_continues,
         }
 
 
@@ -408,6 +418,10 @@ class TurnRunner:
     no wall at all. Both are this runner's alone: a window is a fact about one turn, so it is not a
     setting, and a goal turn started afterwards begins with a fresh one.
     """
+    _continued: int
+    """How many answers this turn has asked again for, after one that stopped mid-thought. The turn's own
+    count, like the round wall's, and the ceiling is `[turn] max_truncation_continues`.
+    """
     _allowed: int | None
     _thought_said: bool
     """Whether this round's thinking has already been said in pieces, so dispatch does not say it twice."""
@@ -418,16 +432,17 @@ class TurnRunner:
         self._table, self._executor = giving.table()
         self._calls = 0
         self._ran = 0
+        self._continued = 0
         self._allowed = ctx.host.rounds or None
         self._thought_said = False
 
     async def run(self, text: str) -> TurnEnd:
         """Run the turn to its end, which is an answer, a refusal, or somebody stopping it.
 
-        The three ends are all one path: the loop leaves when a reply asked for nothing, a cancellation
-        is caught and becomes the reason the turn finished, and the ``finally`` is what makes every end
-        look the same to the outside — the work joined, what the session owes the model said, the finish
-        announced, the turn forgotten.
+        The three ends are all one path: the rounds leave when an answer asked for nothing and was not
+        continued, a cancellation is caught and becomes the reason the turn finished, and the ``finally``
+        is what makes every end look the same to the outside — the work joined, what the session owes the
+        model said, the finish announced, the turn forgotten.
 
         A ``GOAL`` turn writes no line of its own: nothing new was said, so what it reads comes from the
         prompt (:meth:`assemble`) and its history is the one the turn before it left. A ``RETRY``
@@ -456,8 +471,9 @@ class TurnRunner:
                     state = await self._told(state)
                     state, request = await self.assemble(state)
                     reply = await self.call(state, request)
+                    reply, again = self._unfinished(reply)
                     state = await self.dispatch(state, reply)
-                    if not state.more:
+                    if not (state.more or again):
                         break
                     state = replace(state, ctx=state.ctx.next_round())
                 if ctx.kind is TurnKind.ASIDE:
@@ -1141,6 +1157,31 @@ class TurnRunner:
         else:
             return
         state.ctx.session.notices.say(LIMIT, said, summary=summary)
+
+    def _unfinished(self, reply: Reply) -> tuple[Reply, bool]:
+        """An answer that stopped mid-thought, kept for what it said and asked again where it can be.
+
+        Two decisions, and they are one function because the second depends on the first. The calls are
+        dropped: a call is a value only when its arguments are whole, so an answer cut part way through
+        one holds half a JSON text and nothing a tool may be run with — running it would be acting on
+        arguments nobody finished writing.
+
+        What is left is continued in this turn, because the person is already waiting and the answer has
+        more to say: the reminder (:meth:`_cut_short`) tells the model where it stopped, and the next
+        round asks from there. The count is the turn's own, and a turn that has spent its continuations
+        ends here — which, for an answer that said nothing at all, is the failure it is.
+
+        An answer that ended any other way is handed back untouched with no question asked.
+        """
+        if reply.stop not in (Stop.LENGTH, Stop.PAUSED):
+            return reply, False
+        said = replaced(reply, calls=())
+        if not (reply.text.strip() or reply.thoughts):
+            return said, False
+        if self._continued >= self._ctx.host.truncation_continues:
+            return said, False
+        self._continued += 1
+        return said, True
 
     async def _cost(self, state: TurnState, reply: Reply, request: Request) -> None:
         """Write down what this request cost, and what it was thought to cost, and then say it.
