@@ -147,7 +147,7 @@ class Responses(Codec):
                 yield _ended(whole, said=said, thought=thought)
                 return
         msg = f"{self.name} ended its stream without saying the answer was complete"
-        raise ModelFailed(Failure.PROTOCOL, msg)
+        raise ModelFailed(Failure.STREAM, msg)
 
     @override
     def explain(self, payload: bytes) -> str:

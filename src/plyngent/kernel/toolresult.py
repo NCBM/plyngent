@@ -131,6 +131,7 @@ OUTCOMES: dict[Failure, tuple[Status, Retry]] = {
     Failure.LIMIT: (Status.FAILED, Retry.FIX_ARGS),
     Failure.BUDGET: (Status.FAILED, Retry.NEVER),
     Failure.TIMEOUT: (Status.FAILED, Retry.SAME_CALL),
+    Failure.STREAM: (Status.FAILED, Retry.SAME_CALL),
     Failure.PROTOCOL: (Status.FAILED, Retry.FIX_ARGS),
     Failure.NEXT_TURN: (Status.REFUSED, Retry.SAME_CALL),
     Failure.CLIENT: (Status.FAILED, Retry.NEVER),
@@ -139,8 +140,8 @@ OUTCOMES: dict[Failure, tuple[Status, Retry]] = {
 }
 """What a status and a retry are, given the kind of failure — the one place either is decided.
 ``ARGS`` fails, because ``refused`` means "you may not", and "you wrote it wrong" is a different
-answer. ``BUSY`` and ``TIMEOUT`` are the two the world can fix by itself; everything else asks for
-different arguments or for nothing at all.
+answer. ``BUSY``, ``TIMEOUT`` and ``STREAM`` are the three the world can fix by itself; everything
+else asks for different arguments or for nothing at all.
 """
 
 

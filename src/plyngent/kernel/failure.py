@@ -43,6 +43,11 @@ class Failure(StrEnum):
     the same wall, so the next move is a smaller program.
     """
     TIMEOUT = "timeout"
+    STREAM = "stream"
+    """The answer stopped before it had said everything, and nothing about the request was wrong: the
+    connection went away, the frame that ends a stream never came, or the endpoint called the answer
+    failed. The same request may well answer the second time, so it is retried as it was.
+    """
     PROTOCOL = "protocol"
     NEXT_TURN = "next_turn"
     """The call is the right one and it is not for now: the kernel does this itself at the next turn it

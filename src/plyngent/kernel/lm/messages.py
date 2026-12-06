@@ -145,7 +145,7 @@ class Messages(Codec):
                 break
         else:
             msg = f"{self.name} ended its stream without saying the message was complete"
-            raise ModelFailed(Failure.PROTOCOL, msg)
+            raise ModelFailed(Failure.STREAM, msg)
         yield gathered.reply()
 
     @override

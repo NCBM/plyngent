@@ -154,13 +154,14 @@ async def test_a_responses_stream_is_the_same_fragments_and_reply_as_any_other()
     assert (answer.usage.prompt, answer.usage.completion, answer.usage.cached) == (10, 3, 4)
 
 
-async def test_a_responses_stream_that_never_completes_is_a_protocol_failure() -> None:
+async def test_a_responses_stream_that_never_completes_is_a_stream_failure() -> None:
+    """The frame that says the answer is done never came: the request was right and the answer was not."""
     body = b'event: response.output_text.delta\ndata: {"type":"response.output_text.delta","delta":"x"}\n\n'
 
     with pytest.raises(ModelFailed) as failed:
         _ = [piece async for piece in Responses().stream(_chunks(body))]
 
-    assert failed.value.failure is Failure.PROTOCOL
+    assert failed.value.failure is Failure.STREAM
     assert "responses ended its stream" in failed.value.says
 
 
@@ -219,13 +220,18 @@ async def test_a_messages_stream_assembles_a_call_out_of_its_block() -> None:
     assert answer.stop is Stop.CALLS, "asking for a tool is finishing, not being cut off"
 
 
-async def test_a_messages_stream_that_never_stops_is_a_protocol_failure() -> None:
+async def test_a_messages_stream_that_never_stops_is_a_stream_failure() -> None:
+    """The frame that ends the message never came, so the answer is not one anything can be read from.
+
+    It is its own kind of trouble rather than a broken protocol: nothing about the request was wrong,
+    and the same request asked again may answer. That is what the retry decides on.
+    """
     body = b'event: message_start\ndata: {"type":"message_start","message":{}}\n\n'
 
     with pytest.raises(ModelFailed) as failed:
         _ = [piece async for piece in Messages().stream(_chunks(body))]
 
-    assert failed.value.failure is Failure.PROTOCOL
+    assert failed.value.failure is Failure.STREAM
     assert "messages ended its stream" in failed.value.says
 
 

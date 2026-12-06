@@ -1032,16 +1032,18 @@ def test_the_kernel_does_not_know_the_names_of_the_policies() -> None:
         assert "afk" not in written, f"{path} names a client's policy"
 
 
-def test_the_world_can_fix_two_of_them_by_itself_and_the_rest_ask_for_something() -> None:
-    """Three kinds are worth trying again exactly as they were, and only one of them is about the world.
+def test_the_world_can_fix_three_of_them_by_itself_and_the_rest_ask_for_something() -> None:
+    """Four kinds are worth trying again exactly as they were, and three of them are about the world.
 
-    ``BUSY`` and ``TIMEOUT`` are the world's own answer, and ``NEXT_TURN`` is the kernel saying the call is
-    right: the plan records a pause at the next turn the kernel starts, so the same call
-    made before then would be answered the same way.
+    ``BUSY``, ``TIMEOUT`` and ``STREAM`` are the world's own answer — it was busy, it was slow, it
+    stopped talking — and ``NEXT_TURN`` is the kernel saying the call is right: the plan records a
+    pause at the next turn the kernel starts, so the same call made before then would be answered the
+    same way.
     """
     assert {kind for kind, (_, retry) in OUTCOMES.items() if retry is Retry.SAME_CALL} == {
         Failure.BUSY,
         Failure.TIMEOUT,
+        Failure.STREAM,
         Failure.NEXT_TURN,
     }, "nothing else is worth trying again as it was"
 

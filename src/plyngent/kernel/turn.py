@@ -115,13 +115,17 @@ person's prune without decoding who asked (:data:`plyngent.kernel.trail.BY_BUDGE
 _NOTHING_SAID: dict[Stop, Failure] = {
     Stop.LENGTH: Failure.LIMIT,
     Stop.REFUSED: Failure.DENIED,
+    Stop.PAUSED: Failure.STREAM,
+    Stop.FAILED: Failure.STREAM,
+    Stop.UNKNOWN: Failure.STREAM,
 }
 """What kind of failure a turn that said and asked for nothing ended with, by how the answer ended.
 
 ``Stop.DONE`` and ``Stop.CALLS`` are absent: a reply that says nothing and asks for nothing while
-claiming either is the endpoint's mistake, which is ``PROTOCOL``. ``LENGTH`` and ``REFUSED`` are here
-because they are already words a person and a program switch on, and the rest stay ``PROTOCOL`` until
-each has one of its own.
+claiming either is the endpoint's mistake, which is ``PROTOCOL``. ``LENGTH`` and ``REFUSED`` are the
+two words a person and a program already switch on. The other three are ``STREAM``: the answer
+stopped, and nothing about the request was wrong — which is a different fact from "the request was
+written wrong", and the one the retry decides on.
 """
 
 DEFAULT_ROUNDS = 0
@@ -1204,7 +1208,7 @@ class TurnRunner:
                 continue
             return piece
         msg = "the model's stream ended without the answer it was adding up to"
-        raise ModelFailed(Failure.PROTOCOL, msg)
+        raise ModelFailed(Failure.STREAM, msg)
 
     def _spoken(self, state: TurnState, piece: Delta) -> None:
         """One fragment outward, as the half of the answer it is a fragment of."""

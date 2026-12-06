@@ -166,7 +166,7 @@ async def test_an_unknown_ending_with_nothing_said_names_the_word(story_with: Sc
 
     failed = [line for line in story.screen() if line.startswith("Turn 1 failed")]
     assert failed == [
-        "Turn 1 failed (protocol): the model answered with nothing: no words, and no call to run; "
+        "Turn 1 failed (stream): the model answered with nothing: no words, and no call to run; "
         "its word for why, which this build has no reading for, was 'turn_limit_reached'"
     ], f"the word is the whole of what is known: {story.screen()!r}"
 
@@ -299,6 +299,22 @@ async def test_the_route_a_session_chose_outlives_a_restart(tmp_path: Path) -> N
         )
     finally:
         await second.close()
+
+
+async def test_a_stream_that_stopped_early_says_the_same_call_may_work(story_with: Scripted) -> None:
+    """The endpoint stopped talking, and nothing about the request was wrong.
+
+    That is a different fact from "the request was written wrong", and it is the one a retry decides
+    on: the world may fix this, so the next move is the same call.
+    """
+    story = await story_with(Failing(Failure.STREAM, "the stream ended before its last frame"))
+
+    await story.type("a thought")
+    await story.until("Turn 1 failed")
+
+    (attempt,) = await _attempts(story)
+    assert (attempt.failure, attempt.retry) == ("stream", "same_call")
+    assert "Turn 1 failed (stream): the stream ended before its last frame" in story.screen()
 
 
 async def _attempts(story: Story) -> tuple[Attempt, ...]:
