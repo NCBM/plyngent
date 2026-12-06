@@ -61,6 +61,7 @@ from plyngent.kernel.notices import (
     lost_terminals_summary,
 )
 from plyngent.kernel.render import render, render_part
+from plyngent.kernel.retry import DEFAULT_RETRY_DEPTH
 from plyngent.kernel.running import DEFAULT_RUNNING
 from plyngent.kernel.toolresult import OUTCOMES, Document, Status, ToolResult
 from plyngent.kernel.trail import (
@@ -176,11 +177,11 @@ STOP_ROUNDS = "stop here"
 
 @dataclass(frozen=True, slots=True)
 class Turn:
-    """How far a turn may go, as one value: the eight numbers `[turn]` names.
+    """How far a turn may go, as one value: the nine numbers `[turn]` names.
 
-    One value because they are eight answers to the same question — "how much of this host may one
+    One value because they are nine answers to the same question — "how much of this host may one
     conversation take" — and a composition root with a parameter per number is the signature that shape
-    exists to end. ``running`` bounds the process and the other seven bound one turn, and they
+    exists to end. ``running`` bounds the process and the other eight bound one turn, and they
     travel together because a program is configured as a whole: the defaults are this value's, so a
     program with no file is the program it always was.
     """
@@ -200,9 +201,11 @@ class Turn:
     """How long one of plan mode's questions waits before it counts as a no."""
     truncation_continues: int = DEFAULT_TRUNCATION_CONTINUES
     """How many times one turn asks again after an answer that stopped mid-thought."""
+    retry_depth: int = DEFAULT_RETRY_DEPTH
+    """How many times one turn is tried again after a failure the world may lift, and ``-1`` for ever."""
 
     def declared(self) -> dict[str, int | bool | float]:
-        """The keyword arguments a host is declared from — the one place these eight names are spelled.
+        """The keyword arguments a host is declared from — the one place these nine names are spelled.
 
         It exists so that the composition root hands over a value and does not restate the field names,
         which is the same move as handing over a ``Limits``.
@@ -216,6 +219,7 @@ class Turn:
             "goal_depth": self.goal_depth,
             "plan_wait_edit_seconds": self.plan_wait_edit_seconds,
             "truncation_continues": self.truncation_continues,
+            "retry_depth": self.retry_depth,
         }
 
 

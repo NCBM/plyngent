@@ -34,6 +34,7 @@ from plyngent.kernel.pty.registry import (
     DEFAULT_SESSION_OUTPUT_BUDGET,
     Limits,
 )
+from plyngent.kernel.retry import DEFAULT_RETRY_DEPTH
 from plyngent.kernel.running import DEFAULT_RUNNING
 from plyngent.kernel.skills import Skills
 from plyngent.kernel.turn import (
@@ -1113,6 +1114,22 @@ def test_how_often_a_turn_asks_again_for_a_cut_answer_is_a_number_a_program_sets
     assert chosen.truncation_continues == 0, "zero is a real answer: ask once and stop"
     with pytest.raises(config.ConfigError, match="max_truncation_continues"):
         _ = config.load(_written(tmp_path, "[turn]\nmax_truncation_continues = -1\n", "negative.toml"))
+
+
+def test_how_deep_a_turn_retries_goes_below_zero_on_purpose(tmp_path: Path) -> None:
+    """`[turn] retry_depth` counts attempts, and a negative one is "until somebody stops it".
+
+    It is the one `[turn]` number with no floor: nothing in a configuration file can express "wait for
+    ever" as a count, so the sign carries it.
+    """
+    plain = config.load(_written(tmp_path, "", "none.toml")).turn
+
+    assert plain.retry_depth == DEFAULT_RETRY_DEPTH == 4
+
+    chosen = config.load(_written(tmp_path, "[turn]\nretry_depth = -1\n", "for ever.toml")).turn
+
+    assert chosen.retry_depth == -1, "a negative depth is a real answer, and one the host must keep"
+    assert config.load(_written(tmp_path, "[turn]\nretry_depth = 0\n", "never.toml")).turn.retry_depth == 0
 
 
 def test_the_notify_table_is_three_answers_and_the_key_left_out_is_whatever_this_build_can_do(

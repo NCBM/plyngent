@@ -66,6 +66,7 @@ from plyngent.kernel.pty.registry import (
     Limits,
 )
 from plyngent.kernel.resources import Root
+from plyngent.kernel.retry import DEFAULT_RETRY_DEPTH
 from plyngent.kernel.running import DEFAULT_RUNNING
 from plyngent.kernel.skills import Skills
 from plyngent.kernel.turn import (
@@ -212,6 +213,11 @@ class TurnFile(Struct, forbid_unknown_fields=True, kw_only=True):
     ``max_truncation_continues`` is how many times one turn asks again for an answer that stopped
     mid-thought: an endpoint that keeps running out of room is one a turn may keep asking, and ``0`` is
     "ask once and stop".
+
+    ``retry_depth`` is how many times one turn is tried again after a failure the world may lift, and
+    **a negative number is "until somebody stops it"** — no attempt is the last, and only a
+    cancellation or the process going away ends the chain. It is therefore the one number here that is
+    not bounded below.
     """
 
     running: Annotated[int, msgspec.Meta(ge=1)] = DEFAULT_RUNNING
@@ -222,9 +228,11 @@ class TurnFile(Struct, forbid_unknown_fields=True, kw_only=True):
     goal_depth: Annotated[int, msgspec.Meta(ge=0)] = DEFAULT_GOAL_DEPTH
     plan_wait_edit_seconds: Annotated[float, msgspec.Meta(gt=0)] = DEFAULT_PLAN_WAIT_EDIT_SECONDS
     max_truncation_continues: Annotated[int, msgspec.Meta(ge=0)] = DEFAULT_TRUNCATION_CONTINUES
+    retry_depth: int = DEFAULT_RETRY_DEPTH
+    """Deliberately unbounded below: a negative depth is "keep trying until somebody stops it"."""
 
     def into_kernel(self) -> Turn:
-        """These eight numbers as the one value a host is told how far a turn may go with."""
+        """These nine numbers as the one value a host is told how far a turn may go with."""
         return Turn(
             running=self.running,
             rounds=self.rounds,
@@ -234,6 +242,7 @@ class TurnFile(Struct, forbid_unknown_fields=True, kw_only=True):
             goal_depth=self.goal_depth,
             plan_wait_edit_seconds=self.plan_wait_edit_seconds,
             truncation_continues=self.max_truncation_continues,
+            retry_depth=self.retry_depth,
         )
 
 
