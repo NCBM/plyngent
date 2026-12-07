@@ -1138,6 +1138,81 @@ def test_waiting_is_the_third_way_a_turn_spends_a_person_s_time() -> None:
     assert waiting.intention is Intention.REQUIRED and waiting.mutates is Mutation.NONE
 
 
+# -- a question with a clock of its own has to say what that clock means --------------------
+# A deadline is only honest where silence is an answer, and the one question that may carry a clock
+# without one is the wait: its product is the difference between a line, an empty line, and nothing,
+# and the sentence it shows is where the person reads how long they have. This is the static half of
+# that rule; the runtime half is the connection, which refuses the question where the two meet.
+
+_ASK_KINDS = frozenset({"Confirmation", "Selection", "FreeText", "Secret"})
+"""The four kinds of question, as a construction site spells them. All four are ``kw_only`` structs, so
+a deadline is always a keyword and never a position.
+"""
+
+
+def _called(call: ast.Call) -> str:
+    """The name of the thing one call constructs, whether it is written whole or through a module."""
+    match call.func:
+        case ast.Name(id=name):
+            return name
+        case ast.Attribute(attr=name):
+            return name
+        case _:
+            return ""
+
+
+def _keyword(call: ast.Call, name: str) -> ast.expr | None:
+    """One keyword argument's value, or ``None`` when the call did not name it."""
+    return next((keyword.value for keyword in call.keywords if keyword.arg == name), None)
+
+
+def _states_a_clock(call: ast.Call) -> bool:
+    """Whether this call decides a deadline here, rather than forwarding one it was handed.
+
+    ``None`` is no deadline, and a bare name is somebody else's number — the four verbs of a connection
+    are handed a clock by whoever asked them and pass it on unchanged, so what to justify is the site
+    that named it. Everything else is a number this call chose, and a number is a promise.
+    """
+    match _keyword(call, "timeout"):
+        case None | ast.Constant(value=None) | ast.Name():
+            return False
+        case _:
+            return True
+
+
+def test_a_question_with_a_clock_of_its_own_says_what_that_clock_means() -> None:
+    """The one question allowed to carry a clock nobody can answer is the wait, and it says so in words.
+
+    A ``Confirmation`` is always allowed one: the two words are the whole of what a person may say, so
+    nobody saying either is one of them (:meth:`~plyngent.wire.ask.Ask.settles_when_silent`). Every other
+    kind has no answer for silence to be, so a clock on one is allowed only where the sentence the person
+    is looking at names the deadline — and a sentence that can name a number is one computed here, which
+    is what an f-string is. What this cannot see is *which* value the f-string interpolates; that is the
+    connection's to check on the number itself.
+    """
+    root = pathlib.Path(__file__).resolve().parents[1] / "src" / "plyngent"
+    paths = sorted(root.rglob("*.py"))
+    assert paths, "the walk found no modules, so this asserts nothing"
+    named: list[tuple[str, ast.Call]] = []
+    for path in paths:
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if not isinstance(node, ast.Call) or _called(node) not in _ASK_KINDS or not _states_a_clock(node):
+                continue
+            kind = _called(node)
+            if kind == "Confirmation":
+                continue
+            named.append((f"{path.relative_to(root)}: {kind}", node))
+
+    assert [where for where, _ in named] == ["kernel/tools/session.py: FreeText"], (
+        "the one question that names a deadline of its own is the wait, and a new one is a promise "
+        "somebody has to read before it is made"
+    )
+    for where, node in named:
+        assert isinstance(_keyword(node, "prompt"), ast.JoinedStr), (
+            f"{where}: a deadline of its own has to reach the sentence, and only a sentence built here can"
+        )
+
+
 # -- the skill tools: a group that exists only when there is somewhere to look -------------
 # Five tools whose whole group is conditional, which is the second kind of conditional tool this kernel
 # has (the net group was the first). What exists is decided where the set is assembled, so what each
