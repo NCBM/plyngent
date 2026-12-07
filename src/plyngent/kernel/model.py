@@ -142,11 +142,17 @@ class Result(Message, tag="tool-result", frozen=True, kw_only=True):
     back. The text says the same thing in words a model reads, and this says it in a form a request can
     act on — a handle is how a picture reaches the model at all. ``pictures`` is what
     those handles were fetched into, and it is the one field here that a stored row never carries.
+
+    ``failure`` is the kind, and it is here because ``status`` is not: ``failed`` says a call did not
+    finish, and four different things can be true of why — the arguments were wrong, the tool ran and
+    broke, the endpoint spoke nonsense. A reader deciding what to do next, or a person wondering whether
+    it was worth trying again, needs the kind and cannot read it off the status.
     """
 
     call: str = ""
     tool: str = ""
     status: Status = Status.OK
+    failure: Failure | None = None
     text: str = ""
     documents: tuple[str, ...] = ()
     pictures: tuple[Picture, ...] = ()

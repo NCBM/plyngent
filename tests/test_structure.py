@@ -31,7 +31,7 @@ from plyngent.kernel.journal import _decode, _encode
 from plyngent.kernel.listing import Filter
 from plyngent.kernel.lm import DIALECTS, Caps, codec_named
 from plyngent.kernel.lm.route import ModelEntry, PrefixCache, Route, RouteWeb
-from plyngent.kernel.model import AnyMessage, Note, Request, User
+from plyngent.kernel.model import AnyMessage, Note, Request, Result, User
 from plyngent.kernel.net.web import Engine, Engines, Hit, Page
 from plyngent.kernel.prompt import GROUP_PLAYBOOK, PromptPlan
 from plyngent.kernel.skills import NAME_PATTERN, Skills
@@ -1054,6 +1054,38 @@ def test_a_result_cannot_disagree_with_itself() -> None:
 
     with pytest.raises(ValueError, match="cannot also carry"):
         _ = ToolResult(Status.OK, "all good", failure=Failure.BUG)
+
+
+def test_a_result_that_did_not_finish_says_which_kind_of_trouble_it_met() -> None:
+    """A row that says ``failed`` and nothing else makes four different troubles read as one.
+
+    The status is what the model is told and what a person's timeline shows; the kind is what a reader
+    deciding the next move needs. So a ``Result`` carries both, the repair path names ``INTERRUPTED``
+    because that is the one thing the log proves, and a row written before this field existed still
+    reads back with no kind rather than failing to decode.
+    """
+    quiet = Result(call="c", tool="read", status=Status.OK)
+    assert quiet.failure is None, "a call that finished has no kind of trouble"
+
+    broken = Result(call="c", tool="read", status=Status.FAILED, failure=Failure.ARGS)
+    assert _decode("tool-result", _encode(broken)) == broken, "the kind survives the row it is written in"
+    assert _decode("tool-result", _encode(quiet)) == quiet
+
+    older = _decode("tool-result", '{"role":"tool-result","call":"c","tool":"read","status":"failed","text":"x"}')
+    assert older.failure is None, "a row from before the field existed still reads, and claims no kind"
+
+
+def test_the_kind_of_trouble_and_the_status_a_reader_sees_come_from_one_table() -> None:
+    """Every row of ``OUTCOMES`` is a pair, and the pair is what a reader of a result is given.
+
+    A failed row always has a status the table can name, which is what makes the kind worth carrying:
+    the two closed sets line up, and ``INTERRUPTED`` is the repair path's own answer — never retried,
+    because the call was handed over and running it again could do the thing twice.
+    """
+    assert {status for status, _ in OUTCOMES.values()} == {Status.FAILED, Status.REFUSED}
+    assert OUTCOMES[Failure.INTERRUPTED] == (Status.FAILED, Retry.NEVER), (
+        "the process went away with the call handed over, so nothing here can say it did not run"
+    )
 
 
 def test_a_body_is_measured_through_the_projection_and_not_as_it_was_produced() -> None:

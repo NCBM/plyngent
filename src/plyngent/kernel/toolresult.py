@@ -132,6 +132,7 @@ OUTCOMES: dict[Failure, tuple[Status, Retry]] = {
     Failure.BUDGET: (Status.FAILED, Retry.NEVER),
     Failure.TIMEOUT: (Status.FAILED, Retry.SAME_CALL),
     Failure.STREAM: (Status.FAILED, Retry.SAME_CALL),
+    Failure.INTERRUPTED: (Status.FAILED, Retry.NEVER),
     Failure.PROTOCOL: (Status.FAILED, Retry.FIX_ARGS),
     Failure.NEXT_TURN: (Status.REFUSED, Retry.SAME_CALL),
     Failure.CLIENT: (Status.FAILED, Retry.NEVER),

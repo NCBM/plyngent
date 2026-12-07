@@ -334,6 +334,7 @@ async def _closed(trail: Trail, session: str, rows: Sequence[Entry], turn: int) 
                 call=call.id,
                 tool=call.tool,
                 status=Status.FAILED,
+                failure=Failure.INTERRUPTED,
                 text=INTERRUPTED if call.id in began else UNSTARTED,
             )
             entry = await trail.append(session, result, begin_after=at, turn=turn)
@@ -1367,7 +1368,14 @@ class TurnRunner:
             text = render(result)
             said = await self._append(
                 said,
-                Result(call=call.id, tool=call.tool, status=result.status, text=text, documents=result.handles),
+                Result(
+                    call=call.id,
+                    tool=call.tool,
+                    status=result.status,
+                    failure=result.failure,
+                    text=text,
+                    documents=result.handles,
+                ),
             )
         return replace(said, more=True)
 

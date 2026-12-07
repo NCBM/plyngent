@@ -630,14 +630,20 @@ def transcript(messages: Iterable[AnyMessage]) -> str:
 
 
 def _speaker(message: AnyMessage) -> str:
-    """What to call the one who said this, in the words a person reads an export in."""
+    """What to call the one who said this, in the words a person reads an export in.
+
+    A result names its tool and its status, and a failed one names the kind of failure beside it: two
+    exports of two different troubles that only said ``failed`` would read as the same thing, and the
+    kind is the one word that tells "you wrote it wrong" from "the tool ran and broke".
+    """
     if isinstance(message, User):
         return "person"
     if isinstance(message, Assistant):
         return "assistant"
     if isinstance(message, Note):
         return "harness"
-    return f"tool: {message.tool} ({message.status})"
+    kind = "" if message.failure is None else f": {message.failure}"
+    return f"tool: {message.tool} ({message.status}{kind})"
 
 
 @dataclass(frozen=True, slots=True)

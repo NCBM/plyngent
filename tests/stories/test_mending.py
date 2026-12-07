@@ -13,8 +13,10 @@ import json
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from plyngent.kernel.failure import Failure
 from plyngent.kernel.journal import SqliteTrail
 from plyngent.kernel.model import Assistant, Call, Reply, Result, User
+from plyngent.kernel.toolresult import Status
 from plyngent.kernel.trail import Dispatched, TurnEnded, kind_of
 from plyngent.kernel.turn import INTERRUPTED, UNENDED, UNSTARTED, mend
 from plyngent_creative.model import ScriptedModel, text
@@ -92,6 +94,11 @@ async def test_a_turn_a_killed_process_left_is_repaired_before_the_next_request(
         assert results[ANSWERED].text == "hi", "the call that came back is left as it was"
         assert results[HANDED].text == INTERRUPTED, "a call the process handed over may have run"
         assert results[NEVER].text == UNSTARTED, "a call it never handed over cannot have"
+        repaired = [results[HANDED], results[NEVER]]
+        assert [(one.failure, one.status) for one in repaired] == [(Failure.INTERRUPTED, Status.FAILED)] * 2, (
+            "both repaired calls name the kind no other failure is: the process went away mid-turn"
+        )
+        assert results[ANSWERED].failure is None, "the call that did come back is not given a trouble it never had"
         assert [(one.turn, one.reason, one.kind) for one in ends] == [(1, UNENDED, "chat"), (2, "", "chat")], (
             "the interrupted turn now says it ended, and says which kind of turn it was"
         )

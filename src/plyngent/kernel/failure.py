@@ -48,6 +48,13 @@ class Failure(StrEnum):
     connection went away, the frame that ends a stream never came, or the endpoint called the answer
     failed. The same request may well answer the second time, so it is retried as it was.
     """
+    INTERRUPTED = "interrupted"
+    """The process went away with this turn still running, so this build did not live to see the call end.
+
+    It is its own kind because no other answer fits: the tool may have run and may not have, nothing
+    said why the turn stopped, and running the call again could do the thing twice. The sentence beside
+    it is where the difference is said, since the log itself proves only that the process is gone.
+    """
     PROTOCOL = "protocol"
     NEXT_TURN = "next_turn"
     """The call is the right one and it is not for now: the kernel does this itself at the next turn it
