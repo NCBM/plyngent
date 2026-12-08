@@ -40,13 +40,18 @@ def chunks(text: str) -> tuple[tuple[str, ...], str]:
 
     What is left over is the tail: the block that is still being said, and therefore the one a screen
     draws over itself until it is done.
+
+    A line with no newline yet is still being written, so it is the tail even when it holds nothing but
+    spaces: markdown reads a line of spaces as an empty one, and dropping it here would take the
+    indentation of the line it is about to become — the space that opens ``" • HEAD"`` arrives one fragment
+    before the bullet does, and a bullet laid out without it is not the block the message will close.
     """
     blocks: list[str] = []
     kept: list[str] = []
     fence: str | None = None
     for line in text.splitlines(keepends=True):
         bare = line.strip()
-        if bare:
+        if bare or not line.endswith("\n"):
             marker = bare[:3]
             if marker in FENCES:
                 if fence is None:

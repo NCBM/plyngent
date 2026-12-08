@@ -41,6 +41,33 @@ def test_blank_lines_with_nothing_between_them_are_not_blocks() -> None:
     assert chunks("\n\n\ntext") == ((), "text"), "a screen does not print the blank lines of a blank line"
 
 
+def test_a_line_that_is_still_arriving_is_never_a_boundary() -> None:
+    """The space in front of a bullet is its own fragment, and it is not the end of the block.
+
+    Markdown reads a line of spaces as an empty one, and a stream hands over the text it has and nothing
+    more — so ``"\\n\\n"`` is followed by ``" "`` before it is followed by ``"• HEAD"``. Closing the block
+    on that space put the bullet below the boundary, and every block after it was never closed again, so
+    the answer that ended the stream laid the whole message out under the part already on the screen.
+    """
+    closing, tail = chunks("first\n\n ")
+    assert closing == ("first",), "the blank line closed the first block"
+    assert tail == " ", "and the space is the half-written line of the block being opened"
+
+    settled, rest = chunks("first\n\n • HEAD\n\nsecond")
+    assert settled == ("first", " • HEAD"), "the bullet closed at the blank line below it, indentation and all"
+    assert rest == "second"
+
+
+def test_a_blank_line_with_a_newline_on_it_still_closes_a_block() -> None:
+    assert chunks("first\n\n  \nsecond") == (("first",), "second"), (
+        "a line of spaces that has arrived whole is a blank line: markdown gives it no meaning"
+    )
+
+
+def test_a_blank_line_inside_an_unclosed_fence_is_still_the_code() -> None:
+    assert chunks("```\ncode\n \n") == ((), "```\ncode\n \n"), "a fence ends at its own marker and nowhere else"
+
+
 def test_a_list_is_laid_out_as_bullets_without_the_markers() -> None:
     assert lines("- one\n- two", width=40) == (" • one", " • two"), "the layout is rich's, and the marker is gone"
 
