@@ -10,6 +10,8 @@ from __future__ import annotations
 
 from plyngent.cli.render import BAR, CORNER, DIFF_ROWS, Frame, Painted, Stage, render, workspace_label
 from plyngent.wire.event import (
+    AssistantDelta,
+    AssistantText,
     Batch,
     Changed,
     ModelSet,

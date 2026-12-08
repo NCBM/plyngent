@@ -125,6 +125,51 @@ class _TakingDown(_Editor):
         self.answers.put_nowait(EndOfInput())
 
 
+async def test_a_question_waits_until_what_arrived_before_it_has_been_drawn() -> None:
+    """A call runs only after the answer it belongs to was written, so a question mid-answer is the lane behind.
+
+    Drawing the prompt then would put its row among rows still being written, and the viewport it displaced
+    could no longer be taken back. Waiting is one turn of the event loop and not a poll: the lane says so.
+    """
+    channel = InProcChannel()
+    link = Link(channel, manifest=KernelManifest())
+    app = _app(link, _Editor())
+    app._seen = 4
+    app._drawn_to = 1
+
+    waiting = asyncio.create_task(app._caught_up())
+    await asyncio.sleep(0)
+    assert not waiting.done(), "three events of the lane are still being painted"
+
+    app._drawn_to = 4
+    app._stirred.set()
+    await asyncio.wait_for(waiting, 1.0)
+
+    assert waiting.done(), "the prompt may be drawn once nothing is left behind it"
+
+
+async def test_a_question_waits_for_nothing_when_the_lane_is_already_drawn() -> None:
+    """The ordinary case: nothing arrived with the question, so the prompt is drawn at once."""
+    channel = InProcChannel()
+    link = Link(channel, manifest=KernelManifest())
+    app = _app(link, _Editor())
+    app._seen = app._drawn_to = 7
+
+    await asyncio.wait_for(app._caught_up(), 1.0)
+
+
+async def test_a_question_is_not_left_waiting_for_a_lane_that_ended() -> None:
+    """A dead lane draws nothing more, and a question nobody will draw for is still a question."""
+    channel = InProcChannel()
+    link = Link(channel, manifest=KernelManifest())
+    app = _app(link, _Editor())
+    app._seen = 9
+    app._drawn_to = 2
+    app._leaving.set()
+
+    await asyncio.wait_for(app._caught_up(), 1.0)
+
+
 async def test_a_deadline_takes_the_question_down_instead_of_leaving_it_standing() -> None:
     """The row a prompt drew is finished by the library that drew it, so nothing is left under the answer.
 

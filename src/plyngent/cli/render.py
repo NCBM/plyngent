@@ -764,6 +764,14 @@ class Stage:
             return self._modeled(event, width)
         return Frame(said=self._said(event, width), told=self._noticed(event))
 
+    def disown(self) -> None:
+        """Drop what the answer is holding, for a prompt that is about to draw its row under it.
+
+        This stage's own rows are not affected: they are about the turn, and a question does not change
+        where the conversation stands.
+        """
+        self._fold.disown()
+
     def _routed(self, event: Routed, width: int) -> Frame:
         """A route, which is either where this conversation *is* or something that happened to it."""
         self._routes[event.session] = event.route
