@@ -700,6 +700,15 @@ class Stage:
     _completion: int
     _context: int
     _window: int
+    _debug: bool
+    _thoughts: Thoughts
+    _thought: bool
+    """Whether a thought has arrived for the turn this stage is in the middle of.
+
+    A run can be set to draw the thinking and be told nothing at all: an endpoint that never sends one
+    leaves the screen exactly as ``hide`` would, and the two are the same picture. This is what tells them
+    apart, and it is the one fact this client can vouch for — what arrived, and never why it did not.
+    """
 
     def __init__(
         self,
@@ -711,6 +720,7 @@ class Stage:
         diff: bool = True,
         markdown: bool = False,
         thoughts: Thoughts = DEFAULT_THOUGHTS,
+        debug: bool = False,
     ) -> None:
         self._fold = Fold(markdown=markdown, thoughts=thoughts)
         self._decorated = decorated
@@ -726,10 +736,14 @@ class Stage:
         self._prompt = 0
         self._completion = 0
         self._context = 0
+        self._debug = debug
+        self._thought = False
+        self._context = 0
         # The denominator a route announced, or zero when it never said: a share is only said when both
         # halves of it are known, and a window nobody stated is not a small one.
         self._window = 0
         self._held = ()
+        self._thoughts = thoughts
 
     def answering(self, mode: str) -> None:
         """Say which way this run answers questions now, for the next status line to read.
@@ -750,6 +764,10 @@ class Stage:
             return frame
         if isinstance(event, AssistantText | AssistantDelta | AssistantThought):
             # A fragment is the fold's in every respect, including the message it adds up to.
+            if isinstance(event, AssistantThought) and event.session == self._session:
+                # What a person was shown is the fold's answer; what a person was *sent* is this one, and
+                # it is the only half of the pair this client can vouch for (:meth:`_unthought`).
+                self._thought = True
             return Frame(said=self._said(event, width))
         if isinstance(event, Routed):
             return self._routed(event, width)
@@ -815,9 +833,11 @@ class Stage:
         return Painted(rows)
 
     def _noticed(self, event: AnyEvent) -> tuple[Shown, ...]:
-        """What this client has to say about the event: where it is, and what the turn has cost."""
+        """What this client has to say about the event: where it is, what the turn has cost, and — under
+        ``--debug`` — the one thing a screen cannot show by not showing it."""
         if isinstance(event, TurnStarted) and event.session == self._session:
             self._turn, self._steps, self._calls, self._completion, self._prompt = event.turn, 0, 0, 0, 0
+            self._thought = False
             return (self._status(event.session),)
         if isinstance(event, Usage) and event.session == self._session:
             self._steps += 1
@@ -829,8 +849,25 @@ class Stage:
             self._calls += 1
             return ()
         if isinstance(event, TurnFinished) and event.session == self._session:
-            return (self._status(event.session), self._tally(event.turn))
+            return (self._status(event.session), self._tally(event.turn), *self._unthought())
         return ()
+
+    def _unthought(self) -> tuple[Shown, ...]:
+        """The line a run that was told to draw the thinking owes when there was none to draw.
+
+        A viewport with nothing in it is the same picture as a run told to hide the thinking, and a person
+        looking at that picture cannot tell which of the two they are looking at. So one row says it, and
+        only where somebody asked for the details: it is a fact about a run, not about a turn's content.
+
+        What it says is what this client knows — nothing arrived in this turn — and never why. An endpoint
+        that sent no reasoning is a guess, and a guess printed on the screen is worse than the silence it
+        replaces.
+        """
+        missing = self._thoughts != "hide" and not self._thought
+        self._thought = False
+        if not (self._debug and missing):
+            return ()
+        return (notice("its answer carried no thinking: this run was sent none, so nothing was drawn"),)
 
     def _status(self, session: str) -> Shown:
         """One row saying where this conversation is: it, its workspace, its route, its model, and how full."""

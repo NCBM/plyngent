@@ -176,3 +176,38 @@ async def test_an_older_turns_thinking_stops_travelling_when_the_rule_says_so(st
     assert [message.thoughts for message in third.messages if isinstance(message, Assistant)] == [(), ()], (
         "the second turn's first request carries none of the first turn's thinking, and the log still has it"
     )
+
+
+async def test_a_run_told_to_draw_thinking_that_was_sent_none_says_so_under_debug(story_with: Scripted) -> None:
+    """A viewport with nothing in it and a run told to hide the thinking are one picture, and only
+    ``--debug`` tells them apart — with the one fact this client can vouch for.
+
+    The endpoint is asked and answers without any reasoning, and nothing here claims to know why. What
+    a person is owed under ``--debug`` is that the run noticed, and where it said nothing without the flag.
+    """
+    plain = await story_with(Reply(text="the answer"), markdown=True, thoughts="last5")
+    await plain.type("say something")
+    await plain.finished()
+
+    assert "carried no thinking" not in "\n".join(plain.notices()), (
+        "without the flag, a run that drew nothing says nothing"
+    )
+
+    spoken = await story_with(Reply(text="the answer"), markdown=True, thoughts="last5", debug=True)
+    await spoken.type("say something")
+    await spoken.finished()
+
+    assert "its answer carried no thinking" in "\n".join(spoken.notices()), (
+        "with it, the row is on the notices beside the tally of the turn that earned it"
+    )
+
+
+async def test_a_run_that_drew_thinking_owes_no_explanation_under_debug(story_with: Scripted) -> None:
+    story = await story_with(
+        Reply(text="the answer", thoughts=(Thought(text="looking first"),)), markdown=True, thoughts="full", debug=True
+    )
+
+    await story.type("say something")
+    await story.finished()
+
+    assert "carried no thinking" not in "\n".join(story.notices()), "there was something to draw, and it was drawn"

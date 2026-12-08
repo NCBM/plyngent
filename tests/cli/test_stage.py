@@ -12,6 +12,7 @@ from plyngent.cli.render import BAR, CORNER, DIFF_ROWS, Frame, Painted, Stage, r
 from plyngent.wire.event import (
     AssistantDelta,
     AssistantText,
+    AssistantThought,
     Batch,
     Changed,
     ModelSet,
@@ -156,6 +157,43 @@ def test_another_conversations_rows_are_not_this_ones_tally() -> None:
     frame = stage.push(TurnFinished(session=SESSION, turn=1))
 
     assert _texts(frame)[1] == "Turn 1  0 steps  0 calls", "a count is per conversation, not per connection"
+
+
+def test_a_turn_that_was_sent_no_thinking_says_so_only_where_details_were_asked_for() -> None:
+    """A viewport with nothing in it and a run told to hide the thinking are one picture, and only one of
+    them owes an explanation: the one whose person asked for details."""
+    quiet = Stage(session=SESSION, thoughts="last5")
+    _ = quiet.push(TurnStarted(session=SESSION, turn=1))
+
+    assert len(_texts(quiet.push(TurnFinished(session=SESSION, turn=1)))) == 2, (
+        "without --debug, a run that drew nothing says nothing"
+    )
+
+    spoken = Stage(session=SESSION, thoughts="last5", debug=True)
+    _ = spoken.push(TurnStarted(session=SESSION, turn=1))
+
+    assert _texts(spoken.push(TurnFinished(session=SESSION, turn=1)))[2] == (
+        "its answer carried no thinking: this run was sent none, so nothing was drawn"
+    ), "with it, the one fact this client can vouch for is on a row"
+
+
+def test_a_turn_that_did_have_thinking_owes_no_explanation() -> None:
+    """Nothing to draw is a claim about what arrived, which is what makes it worth saying at all."""
+    stage = Stage(session=SESSION, thoughts="last5", debug=True)
+    _ = stage.push(TurnStarted(session=SESSION, turn=1))
+    _ = stage.push(AssistantThought(session=SESSION, turn=1, text="looking about"), width=80)
+
+    assert len(_texts(stage.push(TurnFinished(session=SESSION, turn=1)))) == 2, "the tally, and nothing about thinking"
+
+
+def test_a_run_that_hid_the_thinking_is_not_told_it_had_none() -> None:
+    """``hide`` asked for what it got: a run configured not to draw thinking cannot be missing any."""
+    stage = Stage(session=SESSION, thoughts="hide", debug=True)
+    _ = stage.push(TurnStarted(session=SESSION, turn=1))
+
+    assert len(_texts(stage.push(TurnFinished(session=SESSION, turn=1)))) == 2, (
+        "the flag is about this frontend, and this frontend was told to keep quiet about thinking"
+    )
 
 
 def test_a_decorated_lane_draws_both_kinds_of_row() -> None:

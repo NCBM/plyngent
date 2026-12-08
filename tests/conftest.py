@@ -175,6 +175,7 @@ async def story_with(tmp_path, transport):
         thoughts: Thoughts | None = None,
         mark: Path | None = None,
         once: str | None = None,
+        debug: bool = False,
         components: Iterable[Declaration] = (),
     ) -> Story:
         root = tmp_path / f"workspace{len(started)}"
@@ -207,6 +208,7 @@ async def story_with(tmp_path, transport):
             thoughts=thoughts,
             mark=mark,
             once=once,
+            debug=debug,
             components=components,
         )
         started.append(story)

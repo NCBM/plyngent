@@ -214,6 +214,7 @@ class App:
         choosing: bool = False,
         interactive: bool = True,
         once: str | None = None,
+        debug: bool = False,
     ) -> None:
         self.client = client
         self.session = session
@@ -296,6 +297,9 @@ class App:
         # a client knows what a person has already read, so only a client can say what a message looks
         # like when it arrives in pieces, whether it has a screen to grow one on, and how
         # much of a turn has gone by — and how much of what the model thought is worth drawing.
+        # ``debug`` is this frontend's whole answer to "say more about yourself": it is the flag the command
+        # line already has, and what more there is to say is the stage's to decide — a turn that drew no
+        # thinking is the first of those things.
         self._stage = Stage(
             session=session,
             workspace=workspace,
@@ -304,6 +308,7 @@ class App:
             diff=diff,
             markdown=markdown,
             thoughts=thoughts,
+            debug=debug,
         )
 
     async def run(self) -> int:
@@ -587,8 +592,8 @@ class App:
     async def _caught_up(self) -> None:
         """Wait until every event already received has been drawn, and give up if the lane is gone.
 
-        ``_drawn_to`` is what a question is waiting on, and the lane sets it after each event, so this is
-        one turn of the loop and not a poll: what was received when the question arrived is drawn when it
+        ``_drawn`` is what a question is waiting on, and the lane sets it after each event, so this is one
+        turn of the loop and not a poll: what was received when the question arrived is drawn when it
         returns. A lane that ended draws nothing more, and a question nobody will draw for is still a
         question — so that case answers at once.
         """
@@ -1199,7 +1204,8 @@ class App:
         except Unanswered:
             return GONE
         if not any(row.id == entry for row in rows):
-            await self._terminal.tell(notice(f"No entry {entry} in this conversation; /history lists the ones there are"))
+            said = f"No entry {entry} in this conversation; /history lists the ones there are"
+            await self._terminal.tell(notice(said))
             return None
         self._cursor = entry
         await self._terminal.tell(notice(f"Continuing from {entry}"))

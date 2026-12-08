@@ -211,6 +211,7 @@ class Story:
         choosing: bool = False,
         interactive: bool = True,
         once: str | None = None,
+        debug: bool = False,
         leaving: Callable[[], Awaitable[None]] | None = None,
     ) -> None:
         self.client = client
@@ -247,6 +248,7 @@ class Story:
             choosing=choosing,
             interactive=interactive,
             once=once,
+            debug=debug,
         )
         self._running = asyncio.create_task(self.app.run())
 
@@ -280,6 +282,7 @@ class Story:
         thoughts: Thoughts | None = None,
         mark: Path | None = None,
         once: str | None = None,
+        debug: bool = False,
         typed: str | None = None,
         components: Iterable[Declaration] = (),
     ) -> Story:
@@ -343,7 +346,8 @@ class Story:
         names the one in the person's.
 
         ``once`` is the one message a run sends in place of reading lines (``-p``), and ``None`` is the
-        ordinary run: a story about a script's shape says what it would say here.
+        ordinary run: a story about a script's shape says what it would say here. ``debug`` is the flag of
+        the same name: what a frontend says about a run instead of drawing it.
 
         ``typed`` is a line already in the queue when the program starts, which is a pipe written in one
         go: a person's first line arrives after the screen has said where the conversation stands, and a
@@ -413,6 +417,7 @@ class Story:
             choosing=choosing,
             interactive=interactive,
             once=once,
+            debug=debug,
         )
         # A line a pipe brought is in the queue before the program's first step — the race a line typed
         # at the prompt cannot show, because that one arrives after the screen has said where the
@@ -949,13 +954,14 @@ async def _client_leaves(client: KernelLink) -> None:
 class _Terminal(io.StringIO):
     """A screen a story can read: the buffer of one, the ``isatty`` of a terminal, and the grid behind it.
 
-    prompt_toolkit makes its own output out of whatever stream it is handed, and what it makes of this one
-    is the real vt100 writer — so the bytes a story reads here are the bytes a terminal would have
-    received: the rows, the cursor movements, and the erasures.
+    prompt_toolkit makes its own output out of whatever stream it is handed, and what it makes of this one is
+    the real vt100 writer — so the bytes a story reads here are the bytes a terminal would have received: the
+    rows, the cursor movements, and the erasures.
 
     Those bytes are not a picture: ``\\x1b[A`` moves up and leaves nothing in the stream to say so. So the
     same bytes are also replayed into a :class:`~tests.cli.screenbox.Grid`, and *that* is what a story about a
-    screen reads: the rows standing on it, which is what a person was looking at.
+    screen reads: the rows standing on it, which is what a person was looking at. A stream of text with a
+    prompt in it reads the same either way.
     """
 
     terminal: Grid

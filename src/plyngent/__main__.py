@@ -147,7 +147,7 @@ connection is made to something it has no tree to say about.
     "--debug",
     "debug",
     is_flag=True,
-    help="print the traceback behind a start-up failure, instead of one line about it",
+    help="say more about this run: the traceback behind a failure, and what a frontend noticed instead of drawing",
 )
 # The number is the installed distribution's own, read when the option is given: a constant here would be a
 # second copy of it, and the one a person is told has to be the one that was built. Being eager, the answer
@@ -207,6 +207,7 @@ def main(
                 once=once,
                 serve_at=serve_at,
                 connect_at=connect_at,
+                debug=debug,
                 components=components,
             )
         )
@@ -249,8 +250,10 @@ def _explained(exc: Exception, *, debug: bool) -> str:
     traceback is printed first, because a plugin that raised is somebody's code and the line it raised on
     is the only useful thing about it.
 
-    The flag is the command line's own and there is no variable behind it: a second place to read an
-    environment is a second answer to "why did this start differently".
+    This is one of the two things ``--debug`` does; the other is the client saying what it noticed instead
+    of drawing it (:class:`plyngent.cli.app.App`), and both are the same answer to the same question. The
+    flag is the command line's own and there is no variable behind it: a second place to read an
+    environment is a second answer to "why did this run differently".
     """
     lines = [str(exc)]
     for where, cause in getattr(exc, "causes", ()):
@@ -274,6 +277,7 @@ async def run(
     once: str | None = None,
     serve_at: Path | str | None = None,
     connect_at: Path | str | None = None,
+    debug: bool = False,
     components: tuple[Declaration, ...] = (),
 ) -> int:
     """Be this program in whichever of its three shapes it was asked for, and answer its exit code.
@@ -304,6 +308,7 @@ async def run(
         serve_at=serve_at,
         connect_at=connect_at,
         once=once,
+        debug=debug,
         components=components,
     )
 
@@ -319,6 +324,7 @@ async def _serve(
     serve_at: Path | str | None,
     connect_at: Path | str | None,
     once: str | None,
+    debug: bool,
     components: tuple[Declaration, ...] = (),
 ) -> int:
     """Be one of this program's three shapes, and take down whatever it started.
@@ -348,6 +354,7 @@ async def _serve(
             notify=settings.notify,
             thoughts=settings.display.thoughts,
             once=once,
+            debug=debug,
         )
     # The single run is the one shape whose tree is decided before there is a connection: "I am working
     # here" is what it is, so the directory this process was started in is the answer unless it was told.
@@ -366,6 +373,7 @@ async def _serve(
             notify=settings.notify,
             thoughts=settings.display.thoughts,
             once=once,
+            debug=debug,
         )
     finally:
         await installed.close()
@@ -382,6 +390,7 @@ async def _connected(
     notify: config.Notify,
     thoughts: Thoughts,
     once: str | None,
+    debug: bool,
 ) -> int:
     """Talk to a kernel somebody else is serving, over the one address they named (``--connect``).
 
@@ -407,6 +416,7 @@ async def _connected(
             notify=notify,
             thoughts=thoughts,
             once=once,
+            debug=debug,
         )
     finally:
         client.close()
@@ -515,6 +525,7 @@ async def _talk(
     notify: config.Notify,
     thoughts: Thoughts,
     once: str | None = None,
+    debug: bool = False,
 ) -> int:
     """Be this program in front of one connection: the loop, the editor, and the screen.
 
@@ -529,7 +540,8 @@ async def _talk(
     a question nobody answers at the prompt is put where the person may be, when this run has a terminal
     in front of it to have lost them from. ``thoughts`` is the ``[display]`` table, read here for the same
     reason: how much of what a model thought a screen draws is a fact about the screen in front of the
-    person.
+    person. ``debug`` is this run's whole answer to "say more about yourself", and it goes to the client
+    for the same reason: what there is to say is a fact about this frontend.
     """
     catalog = build(client.manifest, session=session)
     # A pipe has nobody to ask, and ``-p`` asked for one message and no questions: both are a run that
@@ -560,6 +572,7 @@ async def _talk(
         choosing=True,
         interactive=interactive,
         once=once,
+        debug=debug,
     )
     return await app.run()
 
