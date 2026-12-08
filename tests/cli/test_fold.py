@@ -1,4 +1,4 @@
-"""What a stream of events looks like as the lines and the window a person reads.
+"""What a stream of events looks like as the lines and the block a person reads.
 
 :func:`~plyngent.cli.render.render` is a pure function of one event; the fold is not, because "is this a
 line yet" is a question about what has already reached the screen. So it is tested for what it is: a
@@ -6,21 +6,54 @@ small machine that is handed events in order, and asked what went out between th
 
 The two lanes are the two halves of it. A lane that cannot move its cursor reads **lines** — a fragment
 waits for a newline, and a tail is committed by whatever goes on the screen next. A terminal reads
-**markdown** — a block is cut at a blank line, rendered once, and the block still being written is the
-window the screen redraws in place. What is asserted here is only what a story cannot see: the
-moments between two lines, which of the two messages the kernel sends for one answer is the one a person
-reads, and where a window becomes a line.
+**markdown** — a block is cut at a blank line, rendered once, and the block still being written is handed
+over as the block the screen draws again in place.
+
+The last section is about the screen, and it is where the inputs that once said an answer twice are kept.
+A fold's own answer is not a screen: an answer can be laid out once and drawn twice, and it can be laid
+out twice and drawn once. So those cases are played through a real terminal into
+:mod:`tests.cli.screenbox`, and what is asserted is the rows a person is left with — an answer on the
+screen once, in the order it was written.
 
 The second half of a streamed answer is what the model *thought*, and it is the third question this machine
-is asked: whether it draws one, in a viewport that scrolls, or keeps it as a block. The two settings that
-keep nothing are asserted for the screen they leave behind, because a frame is what "no line of it is on the
-screen" is a claim about.
+is asked: whether it draws one, in the region that is taken back, or keeps it as a block. The two settings
+that keep nothing are asserted for the screen they leave behind, because a frame is what "no row of it is on
+the screen" is a claim about.
 """
 
 from __future__ import annotations
 
-from plyngent.cli.render import Fold, Shown
-from plyngent.wire.event import AssistantDelta, AssistantText, AssistantThought, Batch, TurnFinished
+import asyncio
+from contextlib import asynccontextmanager
+from typing import TYPE_CHECKING
+
+import pytest
+
+from plyngent.cli import markdown
+from plyngent.cli.render import Fold, Shown, Thoughts
+from plyngent.cli.terminal import Terminal
+from plyngent.wire.event import (
+    AnyEvent,
+    AssistantDelta,
+    AssistantText,
+    AssistantThought,
+    Batch,
+    ToolCalled,
+    TurnFinished,
+)
+from tests.cli.screenbox import SUPPORTED, Screenbox
+
+if TYPE_CHECKING:
+    from collections.abc import AsyncGenerator, Iterable
+
+TERMINAL = pytest.mark.skipif(not SUPPORTED, reason="a pty is a POSIX device; Windows would need a broker for it")
+"""The screens below are drawn on a pty, because a pty is what a region is drawn on."""
+
+WIDTH = 20
+"""How wide those screens are: narrow enough that one paragraph of an answer is more than one row."""
+
+HEIGHT = 24
+"""How tall they are: a screen, and the depth at which the region starts dropping its front."""
 
 
 def _delta(text: str, *, turn: int = 1, session: str = "main") -> AssistantDelta:
@@ -31,6 +64,39 @@ def _delta(text: str, *, turn: int = 1, session: str = "main") -> AssistantDelta
 def _thought(text: str, *, turn: int = 1, session: str = "main") -> AssistantThought:
     """One fragment of what a turn's model thought, as the kernel says it."""
     return AssistantThought(session=session, turn=turn, text=text)
+
+
+def _said(text: str, *, turn: int = 1, session: str = "main") -> AssistantText:
+    """The whole message the fragments add up to, which the kernel says after them."""
+    return AssistantText(session=session, turn=turn, text=text)
+
+
+def _tool(call: str = "call-1", *, turn: int = 1, session: str = "main") -> ToolCalled:
+    """One call the model asked for, as the kernel says it: an event that is not a fragment."""
+    return ToolCalled(session=session, turn=turn, call=call, tool="execute")
+
+
+_BULLETS = (
+    "here is where it stands:\n\n"
+    " • HEAD: the newest commit\n\n"
+    " • the tree: nothing untracked\n\n"
+    "the first question, answered in a paragraph of its own\n\n"
+    "and the last one, which is a question right back\n"
+)
+
+_ARRIVING = (
+    "here is where it stands:\n\n",
+    " ",
+    "• HEAD: the newest commit\n\n ",
+    "• the tree: nothing untracked\n\n",
+    "the first question, answered in a paragraph of its own\n\n",
+    "and the last one, which is a question right back\n",
+)
+"""The same text as it reaches a screen: the space in front of a bullet is a fragment of its own.
+
+A stream does not split its text where markdown does. It hands over what it has when it has it, so a line
+that is about to be indented arrives as the indentation first.
+"""
 
 
 def test_a_line_goes_out_when_it_is_whole_and_not_before() -> None:
@@ -56,7 +122,7 @@ def test_the_message_the_fragments_add_up_to_is_not_said_twice() -> None:
 
     _ = fold.push(_delta("said once\n"))
 
-    assert fold.push(AssistantText(session="main", turn=1, text="said once\n")).lines == (), (
+    assert fold.push(_said("said once\n")).lines == (), (
         "the fragments already were the lines, so the whole message is dropped, not printed again"
     )
 
@@ -76,9 +142,9 @@ def test_a_second_turn_is_read_after_the_first_one_streamed() -> None:
     fold = Fold()
 
     _ = fold.push(_delta("one"))
-    _ = fold.push(AssistantText(session="main", turn=1, text="one"))
+    _ = fold.push(_said("one"))
 
-    assert fold.push(AssistantText(session="main", turn=2, text="two")).lines == (Shown("two", "assistant"),), (
+    assert fold.push(_said("two", turn=2)).lines == (Shown("two", "assistant"),), (
         "only the message that is the whole of what was already said is dropped, and that is per turn"
     )
 
@@ -113,23 +179,21 @@ def test_the_message_the_fragments_add_up_to_is_not_said_twice_on_a_screen_eithe
     fold = Fold(markdown=True)
 
     _ = fold.push(_delta("said once"))
-    drawn = fold.push(AssistantText(session="main", turn=1, text="said once"))
+    drawn = fold.push(_said("said once"))
 
     assert drawn.lines == (Shown("said once", "assistant"),), "the block became final when the turn said it"
     assert drawn.window == (), "and the answer is on the screen once, not once per event"
 
 
-def test_the_whole_message_is_the_corrected_rendering_of_the_pieces() -> None:
-    """The pieces are each laid out on a text that is still growing; the message is laid out once.
+def test_a_message_that_arrived_whole_is_laid_out_as_the_blocks_it_is() -> None:
+    """No fragment came before it, so nothing of it is on the screen yet and the whole of it is laid out.
 
-    So the message replaces what the window was drawn from rather than being added to it. A block whose
-    markdown only makes sense whole — a list, a fence, a table — is therefore right on the screen a person
-    is left with, and is on it once.
+    A block whose markdown only makes sense whole — a list, a fence, a table — is therefore right on the
+    screen a person is left with.
     """
     fold = Fold(markdown=True)
 
-    _ = fold.push(_delta("- one\n- two\n- three\n"))
-    drawn = fold.push(AssistantText(session="main", turn=1, text="- one\n- two\n- three\n"))
+    drawn = fold.push(_said("- one\n- two\n- three\n"))
 
     assert drawn.lines == (
         Shown(" • one", "assistant"),
@@ -151,19 +215,40 @@ def test_two_blocks_are_set_apart_the_way_the_blank_line_between_them_was() -> N
     ), "each block is rendered on its own, so the blank line between them is written here"
 
 
-def test_a_block_is_handed_over_whole_and_how_much_fits_is_the_screens_answer() -> None:
-    """Nothing here bounds a block: whatever it grew to is what goes to the terminal, on every frame."""
+def test_a_paragraph_already_on_the_screen_is_not_laid_out_again() -> None:
+    """The bug this catches: a two-paragraph answer read as four.
+
+    A block is final the moment a blank line closes it, and a terminal cannot take it back. So the whole
+    message that ends a streamed answer is not a fresh layout of the answer — it is the same text once more,
+    and what is already there is left alone.
+    """
     fold = Fold(markdown=True)
 
-    drawn = fold.push(_delta(" ".join(["word"] * 200)), width=40)
+    first = fold.push(_delta("first para\n\nsecond para"), width=80)
+    assert first.lines == (Shown("first para", "assistant"),), "the paragraph below the blank line is final"
+    drawn = fold.push(_said("first para\n\nsecond para"), width=80)
 
-    assert drawn.lines == (), "no block closed, so no row of history was written"
-    assert len(drawn.window) > 1, "the block as tall as it grew is the region, and the screen decides how much shows"
-    grown = fold.push(_delta(" more")).window
+    assert drawn.lines == (Shown("", "assistant"), Shown("second para", "assistant")), (
+        "the message writes the block still being held, and never the paragraph already on the screen"
+    )
+    assert drawn.window == (), "and the answer is final, once"
 
-    assert grown[-1].text.endswith("more"), "and the next fragment grows the same block, at the end a reader needs"
-    assert " ".join(row.text for row in grown).startswith(drawn.window[0].text.split(" ")[0]), (
-        "the block is one block: nothing was committed and started again"
+
+def test_the_front_of_a_message_already_on_the_screen_survives_a_prompt() -> None:
+    """A prompt draws its own row where the block stood, and the paragraphs above it are still final.
+
+    ``disown`` drops what is *being held*, and what was already written stays written: the block the prompt
+    interrupted is then not reachable at all, so the message that ends the answer writes nothing — and,
+    above all, does not put the first paragraph on the screen a second time.
+    """
+    fold = Fold(markdown=True)
+
+    _ = fold.push(_delta("first para\n\nsecond para"), width=80)
+    fold.disown()
+    drawn = fold.push(_said("first para\n\nsecond para"), width=80)
+
+    assert drawn.lines == (), (
+        "the text the prompt took away is not written again below it, and the front above it is not either"
     )
 
 
@@ -177,16 +262,15 @@ def test_the_width_a_block_is_laid_out_for_is_the_width_it_is_given() -> None:
 def test_a_block_is_laid_out_for_the_width_left_after_the_session_prefix() -> None:
     """A row of a named session fits the terminal, prefix and all: a row that ran over would wrap.
 
-    A row wider than the screen is wrapped by the terminal into more rows than the client counted, and the
-    window the screen takes back by counting its rows then erases fewer than it wrote. That residue is why
-    a streamed thought could be read two or three times over, so the prefix comes off the width first.
+    A row wider than the screen is wrapped by the terminal into more rows than the client drew, and a region
+    that is taken back by counting its own rows would then leave a residue behind.
     """
     width = 30
     fold = Fold(markdown=True, thoughts="full")
 
     drawn = fold.push(_thought("the model is thinking about a fairly long problem here"), focus="away", width=width)
 
-    assert drawn.window, "the thought is being drawn as the window a screen redraws in place"
+    assert drawn.window, "the thought is being drawn as the block a screen redraws in place"
     assert all(len(row.text) <= width for row in drawn.window), (
         f"every row fits the terminal width, prefix and all: {[row.text for row in drawn.window]}"
     )
@@ -195,32 +279,29 @@ def test_a_block_is_laid_out_for_the_width_left_after_the_session_prefix() -> No
 # -- the other half of a streamed answer: what the model thought ---------------------
 
 
-def test_a_thought_is_read_in_a_viewport_that_the_answer_takes_down() -> None:
+def test_a_thought_is_read_in_a_region_that_the_answer_takes_down() -> None:
     fold = Fold(markdown=True)
 
     drawn = fold.push(_thought("one\n\ntwo\n\nthree\n"))
-    assert drawn.lines == (), "nothing a viewport draws is a line: it is taken back on the next frame"
+    assert drawn.lines == (), "nothing a region draws is a line: it is taken back on the next frame"
     assert drawn.window == (Shown("one", "thought"), Shown("two", "thought"), Shown("three", "thought"))
 
     taken = fold.push(_delta("the answer"))
-    assert taken.lines == (), "no row of the viewport was ever committed"
+    assert taken.lines == (), "no row of the region was ever committed"
     assert taken.window == (Shown("the answer", "assistant"),), "and the answer is written where it stood"
 
 
-def test_a_thought_is_handed_over_whole_and_the_terminal_decides_how_much_shows() -> None:
-    """Nothing here bounds a thought: the region is the thinking as it stands, and the screen caps it."""
-    fold = Fold(markdown=True)
+def test_a_thought_is_handed_over_whole_and_lets_the_screen_decide_how_much_of_it_shows() -> None:
+    """The fold bounds no region: a block that does not fit is the terminal's own answer to give."""
+    drawn = Fold(markdown=True).push(_thought("one\n\ntwo\n\nthree\n\nfour\n\nfive\n\nsix\n"))
 
-    drawn = fold.push(_thought("one\n\ntwo\n\nthree\n\nfour\n\nfive\n\nsix\n"))
-
-    assert drawn.lines == (), "no row of the region was ever committed, however long the thinking got"
     assert [row.text for row in drawn.window] == ["one", "two", "three", "four", "five", "six"], (
-        "every block of it is the region, in the order it was thought"
+        "every row of the thinking is handed over, and the terminal keeps the end of what it cannot take"
     )
     assert all(one.role == "thought" for one in drawn.window), "each row is the half of the answer it is"
 
 
-def test_a_viewport_leaves_the_screen_what_hiding_the_thought_would() -> None:
+def test_a_region_leaves_the_screen_what_hiding_the_thought_would() -> None:
     """The acceptance: ``last5`` is a way to watch a thought, and never a way to keep one."""
     watched = Fold(markdown=True)
     hidden = Fold(markdown=True, thoughts="hide")
@@ -249,7 +330,7 @@ def test_full_keeps_a_thought_the_way_it_keeps_an_answer() -> None:
     fold = Fold(markdown=True, thoughts="full")
 
     _ = fold.push(_thought("looking\n"))
-    drawn = fold.push(AssistantText(session="main", turn=1, text="the answer"))
+    drawn = fold.push(_said("the answer"))
 
     assert drawn.lines == (Shown("looking", "thought"), Shown("the answer", "assistant")), (
         "a run that asked to read the thinking is given it, above the words it led to"
@@ -262,3 +343,179 @@ def test_a_pipe_is_told_the_thinking_only_when_this_run_asked_for_it() -> None:
     )
     assert Fold().push(_thought("looking\n")).lines == (), "and the default is not to write it there"
     assert Fold(thoughts="hide").push(_thought("looking\n")).lines == ()
+
+
+# -- the screen: what a person is left with -----------------------------------------
+
+
+@asynccontextmanager
+async def _watched() -> AsyncGenerator[tuple[Screenbox, Terminal]]:
+    """A terminal on a pty of the size above, and the box that says what it is showing."""
+    with Screenbox(width=WIDTH, height=HEIGHT) as box:
+        box.watch()
+        terminal = Terminal(box.stream, box.stream, markdown=True, keys=box.keys(), output=box.output())
+        drawing = asyncio.create_task(terminal.run())
+        await terminal.started()
+        await box.settle()
+        try:
+            yield box, terminal
+        finally:
+            terminal.close()
+            _ = await asyncio.gather(drawing, return_exceptions=True)
+
+
+async def _screened(events: Iterable[AnyEvent], *, thoughts: Thoughts = "last5") -> list[str]:
+    """The rows standing when these events have been played through a terminal, in one look."""
+    fold = Fold(markdown=True, thoughts=thoughts)
+    async with _watched() as (box, terminal):
+        for event in events:
+            await terminal.paint(fold.push(event, width=terminal.width))
+        await box.settle()
+        return box.standing()
+
+
+def _laid_out(text: str) -> list[str]:
+    """What that text looks like on a screen this wide, which is what an answer said once comes to."""
+    return list(markdown.lines(text, width=WIDTH))
+
+
+@TERMINAL
+async def test_a_thought_between_two_paragraphs_does_not_take_the_answer_with_it() -> None:
+    """The bug this catches: an answer read again from its front because the model thought in the middle.
+
+    A thought is not another turn: a model that thinks a line between two paragraphs has not taken back the
+    paragraph it already said, and clearing what had been said there laid the whole answer out again under
+    the front of it.
+    """
+    for thoughts in ("last5", "full"):
+        stood = await _screened(
+            (
+                _delta("alpha beta\n\ngamma "),
+                _thought("which way\n"),
+                _delta("delta epsilon\n\nzeta"),
+                _said("alpha beta\n\ngamma delta epsilon\n\nzeta"),
+            ),
+            thoughts=thoughts,
+        )
+        spoken = [row for row in stood if row != "which way"]
+        assert " ".join(spoken).split() == ["alpha", "beta", "gamma", "delta", "epsilon", "zeta"], (
+            f"({thoughts}) every word of the answer is on the screen once, in order: {stood}"
+        )
+
+
+@TERMINAL
+async def test_a_blank_line_that_arrives_alone_does_not_put_the_answer_on_the_screen_twice() -> None:
+    """The bug this catches: an answer read again from its front because a blank line was not counted.
+
+    A blank line closes a block and is not part of it. When it came in a fragment of its own, a record of
+    what had been said that skipped it stopped describing the message, and the message was then laid out
+    whole on top of the part already written. Two blank lines in a row are the same question asked plainly:
+    only the first of them closes anything.
+    """
+    for pieces in (("first para\n\n", "\n\n", "second para\n"), ("first para\n\n\n\nsecond para\n",)):
+        stood = await _screened((*(_delta(piece) for piece in pieces), _said("".join(pieces))))
+
+        assert stood == _laid_out("first para\n\nsecond para"), f"{pieces}: the answer once, laid out as it is"
+
+
+@TERMINAL
+async def test_a_bullet_whose_leading_space_arrived_alone_is_still_an_answer_said_once() -> None:
+    """The bug this catches: a whole answer read twice under the part already shown.
+
+    A stream hands over its text as it has it, so the space in front of ``" • HEAD"`` arrives as a fragment
+    of its own. Read as a blank line, it closed the first block and then left the bullet below a boundary
+    that had already been passed — and the message that ended the stream laid the whole answer out again.
+    """
+    stood = await _screened((*(_delta(piece) for piece in _ARRIVING), _said(_BULLETS)))
+
+    assert stood == _laid_out(_BULLETS), "every block is on the screen where it belongs, and none of them twice"
+
+
+@TERMINAL
+async def test_a_tail_a_tool_call_finished_is_not_said_again_by_the_whole_message() -> None:
+    """The bug this catches: the part of the answer a call committed, said twice.
+
+    A call cannot be drawn inside the block being written, so what is still being held is written as final
+    rows first — and those rows are as final as a block a blank line closed.
+    """
+    entire = "first para\n\nhalf of the second para"
+    stood = await _screened((_delta("first para\n\nhalf of the second"), _tool(), _delta(" para"), _said(entire)))
+
+    assert stood == ["first para", "", "half of the second", "Calling execute", "", "para"], (
+        "the block that closed, the call where it happened, and the words it interrupted as a block of "
+        "their own — the blank line between them is the one the call cut the paragraph at"
+    )
+
+
+@TERMINAL
+async def test_a_block_too_tall_for_the_screen_keeps_its_end_and_is_said_once() -> None:
+    """A block that outgrows the screen is still one block: the region drops its front, never its end.
+
+    Committing it instead would be a decision made without a screen, and the markdown open across that cut
+    would stay literal on rows a terminal cannot take back.
+    """
+    text = " ".join(f"w{number:03d}" for number in range(200))
+    stood = await _screened((*(_delta(text[index : index + 40]) for index in range(0, len(text), 40)), _said(text)))
+
+    laid = _laid_out(text)
+    assert len(laid) > HEIGHT, "the block is taller than the screen, or this case is the easy one"
+    assert stood == laid[-len(stood) :], "what stands is the end of the block, in the order it was written"
+
+
+@TERMINAL
+async def test_a_thought_longer_than_the_screen_keeps_its_end_while_it_is_being_thought() -> None:
+    """``last5`` on a screen too small for it: the end of the thinking is what a person needs to see."""
+    fold = Fold(markdown=True)
+    async with _watched() as (box, terminal):
+        for number in range(HEIGHT + 6):
+            await terminal.paint(fold.push(_thought(f"thought {number}\n\n"), width=terminal.width))
+        await box.settle()
+
+        stood = box.standing()
+        assert f"thought {HEIGHT + 5}" in stood, "the newest line of the thinking is on the screen"
+        assert "thought 0" not in stood, "and the front is what the region dropped"
+
+
+_MIDWAY = (
+    "自上次查看以来有两个新提交。我来读一下它们。\n\n"
+    "这两个提交都在修同一类 bug：答案的第二份被输出到屏幕上。\n\n"
+    " • HEAD：4d38ef38 cli: a block let go for being too tall counts as read\n\n"
+    " • 工作树：仅一个未跟踪文件 tmp-plyngent-trajectory-konsole-plaincopy.txt（临时产物）\n"
+)
+
+_MIDWAY_ARRIVING = (
+    "自上次查看以来有两个新提交。我来读一下",
+    "它们。\n\n这两个提交都在修同一类 bug：",
+    "答案的第二份被输出到屏幕上。\n\n • HEAD：4d38ef38 cli: a block",
+    " let go for being too tall counts as read\n\n • 工作树：",
+    "仅一个未跟踪文件 tmp-plyngent-trajectory-konsole-plaincopy.txt",
+    "（临时产物）\n",
+)
+"""One answer that took a call in the middle of its first sentence, as it reached the screen.
+
+A model says half a sentence, calls a tool, and then finishes it — so the front of the answer becomes final
+when the call arrives and the rest of it at the end, and the message that closes it has both. It is a real
+turn, kept as it arrived, because the bug it caught had several entrances and every one of them was a shape
+a hand-written fragment would have missed.
+"""
+
+
+@TERMINAL
+async def test_the_answer_of_a_turn_that_called_a_tool_midway_is_on_the_screen_once() -> None:
+    """The acceptance, end to end: one answer, one screen, and the call where it happened."""
+    events: list[AnyEvent] = []
+    pieces = iter(_MIDWAY_ARRIVING)
+    events.append(_delta(next(pieces)))
+    events.append(_tool())
+    events.extend(_delta(piece) for piece in pieces)
+    events.append(_said(_MIDWAY))
+
+    stood = await _screened(events)
+
+    assert stood.count("Calling execute") == 1, f"the call is said once, where it happened: {stood}"
+    # The tail the call finished is final, so the screen is not row for row the screen a whole message
+    # leaves — the sentence it cut is laid out in two pieces. What must hold is the words.
+    said = "".join(row for row in stood if row != "Calling execute")
+    assert "".join(said.split()) == "".join(_MIDWAY.split()), (
+        f"every word of the answer reaches the screen once, in the order it was written: {stood}"
+    )

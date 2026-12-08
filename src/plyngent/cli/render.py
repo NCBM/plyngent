@@ -9,7 +9,7 @@ The kernel says what happened; this module decides how it looks. :func:`render` 
 an event to the lines it produces, which is what lets a test compare the screen without a terminal and
 what keeps the loop (:mod:`plyngent.cli.app`) from growing opinions about wording. :class:`Fold` is the
 one stateful thing here, for the one case where an event does not have a line in it yet: an answer
-arriving in pieces — as lines on a stream, or as markdown blocks and a region on a screen.
+arriving in pieces — as lines on a stream, or as markdown blocks and a window on a screen.
 
 Three rules shape it:
 
@@ -136,7 +136,7 @@ type Thoughts = Literal["hide", "last5", "full"]
 """How much of what a model thought this run draws while it is thinking.
 
 ``hide`` draws none of it: a person who wants the conversation is not shown what led to it. ``last5``
-draws it in the region that scrolls as the thinking goes on, and takes the region down when the answer
+draws the end of the thinking in a region the terminal bounds, and takes the region down when the answer
 begins — so the screen it leaves behind is the one ``hide`` leaves, and the reason to choose it is
 watching a slow model work. ``full`` draws every row of it and keeps it, the way an answer is kept.
 
@@ -334,16 +334,17 @@ class Fold:
       rows and nothing here bounds a block: how much of one fits is the screen's own answer
       (:attr:`plyngent.cli.terminal.Terminal.cap`), and a block that does not fit keeps its *end*.
 
-    The whole message that follows the fragments is not said again in either lane: the turn says it so the
-    history has it, and what a person read was the pieces. Whether a message was said in pieces is
+    The whole message that follows the fragments is not laid out again: the pieces already were the answer,
+    and what a person read stands as the blocks they closed. Whether a message was said in pieces is
     therefore this object's own bookkeeping — a frontend's picture is not part of the transcript, so the
-    kernel is never asked.
+    kernel is never asked. A message that was *not* said in pieces has nothing on the screen yet, and is
+    laid out here.
 
     The other half of a streamed answer is what the model *thought*, and it is the second thing this class
     is told at birth (:data:`Thoughts`): it is not the conversation, so a screen may be told to keep none
-    of it, to watch it in a region that scrolls, or to read it as the block of markdown it is. ``full``
-    is the only one of the three that borrows the rules above; the other two draw no line at all, and
-    differ in what stands on the screen while the thinking goes on.
+    of it, to watch it in the region that is taken back on every frame, or to read it as the block of
+    markdown it is. ``full`` is the only one of the three that borrows the rules above; ``hide`` draws no
+    line at all, and ``last5`` draws the thought and lets it go when the answer begins.
 
     It is the loop's, one per client (:func:`render` stays a function of one event). A tail nobody
     finished is committed by the next event that has to go on the screen, so nothing stays unsaid behind
@@ -353,11 +354,13 @@ class Fold:
     _markdown: bool
     _thoughts: Thoughts
     _text: str
-    """The block being written, in the model's own words."""
+    """The block being written, in the model's own words, and of one half of the answer."""
     _window: tuple[Shown, ...]
     """The rows that block was drawn as on the last fragment — the region, and never a line of history."""
     _tail: tuple[Shown, ...]
-    """The end of a thought the scrolling region has drawn, and never a line of the transcript."""
+    """The rows a thought has already been drawn as, kept only so a long one is not laid out again.
+    No row of this is history: it goes with the thinking it was showing (:meth:`_closed`).
+    """
     _wrote: bool
     """Whether anything has been written, so that a block knows whether a blank line comes before it."""
     _who: str
@@ -370,8 +373,7 @@ class Fold:
     said. It is a pair and not a flag because the mark has to outlive a *block*: an answer whose blank
     line closed a block is still a turn whose message arrives as the whole of those fragments. It is read
     and cleared by the message it suppresses, so the next round of the same turn — a message of its own,
-    which may arrive whole — is laid out. Only a fragment of the *answer* sets it: a thought is never said
-    again as a whole, so it must not make the words that come after it disappear.
+    which may arrive whole — is laid out.
     """
     _part: Role
     """Which half of the answer the text being held belongs to, so it is closed as what it was."""
@@ -420,13 +422,9 @@ class Fold:
         not laid out again — what is still being written is finished, and that is the whole of it. Whether
         an answer came in pieces is what :attr:`_spoke` remembers, and it is read and cleared here: the next
         round of the same turn is a message of its own, and may arrive whole.
-
-        A lane with no cursor already wrote these pieces as they arrived and cannot take one back, so there
-        the whole message is dropped too. On a screen the message is laid out as the blocks it is, which is
-        what a route that does not stream has and no other lane needs.
         """
-        if self._said_in_pieces(event):
-            self._spoke = None
+        spoke, self._spoke = self._spoke == (event.session, event.turn), None
+        if spoke:
             return self._closed(focus, width)
         if not self._markdown:
             closed = self._closed(focus, width)
@@ -442,19 +440,13 @@ class Fold:
         """
         return self._closed(focus, width)
 
-    def _said_in_pieces(self, event: AssistantText) -> bool:
-        """Whether this message is the whole of one already arriving in pieces, from this very turn."""
-        return self._spoke == (event.session, event.turn)
-
     def disown(self) -> None:
-        """Drop what is being held without saying it again: somebody else has drawn a row under it.
+        """Drop what is being held, without saying it again: somebody else has drawn a row under it.
 
         A prompt draws the whole terminal itself and the region comes down with it, so the words that were
         standing there have been read and are not history. Writing them again below the prompt would say the
         same sentence twice, so the text goes. What the prompt did *not* do is take back the blocks a blank
-        line closed — those are rows of the transcript, and they stay. The end of a thought a region was
-        showing goes with it, for the same reason. What stays is every piece of *bookkeeping*: a turn whose
-        words arrived in pieces is still a turn whose message must not be said again whole.
+        line closed — those are rows of the transcript, and they stay.
 
         A lane with no region has written nothing yet, so there it is nothing at all: the line is still owed
         to the file or the pipe it is going to.
@@ -472,9 +464,13 @@ class Fold:
         """
         # Another turn talking before this one closed: nothing can be held from two turns at once, because
         # the screen is one column and only one of them can be the open one. A new turn also starts its own
-        # spacing — the blank line a block is set apart with belongs to the message it is in. The same goes
-        # for the other half of the answer: a thought finishes when the words begin.
-        if (self._who, self._turn) != (event.session, event.turn) or self._part != part:
+        # spacing — the blank line a block is set apart with belongs to the message it is in — and its own
+        # answer, so an answer this turn read in pieces is not one the next turn has read (:attr:`_spoke` is
+        # a pair, and another turn's pair does not match). The same goes for the other half of the answer,
+        # whose block is finished when the half changes: a thought finishes when the words begin, and the
+        # words finish when a thought begins.
+        new_turn = (self._who, self._turn) != (event.session, event.turn)
+        if new_turn or self._part != part:
             started = self._closed(focus, width).lines
             self._wrote = False
         else:
@@ -498,9 +494,9 @@ class Fold:
         """One fragment of what the model is thinking, drawn the way this run asked for it.
 
         ``full`` is the machinery above, because a thought a run asked to read is kept the way an answer
-        is. The other two draw no line: ``hide`` finishes it the moment it arrives, and what is still
-        being held is finished first — a round that has begun thinking is a round whose words, if there
-        were any, are over.
+        is. ``hide`` draws no line and finishes what is still being held first — a round that has begun
+        thinking is a round whose words, if there were any, are over. ``last5`` draws the thought and lets
+        it go.
         """
         if self._thoughts == "full":
             return self._gathered(event, "thought", focus, width)
@@ -515,12 +511,9 @@ class Fold:
         back on every frame. That is the whole difference from ``full``, and it is why no row of this
         reaches the transcript — a run that chose ``last5`` is left with the screen ``hide`` leaves.
 
-        Nothing here bounds the block either: how much of it fits is the terminal's own answer, and the end
-        is the part a reader of a thought needs (:attr:`plyngent.cli.terminal.Terminal.cap`).
-
-        The two rules of the answer are here for the answer's reasons: nothing is held across a turn or
-        across the other half of the answer, and a *closed* block is laid out once and kept in the tail, so
-        what one fragment costs is a frame's rendering of the block still being written.
+        A *closed* block is laid out once and kept (:attr:`_tail`), so what one fragment costs is a frame's
+        rendering of the block still being written. How much of all of it the screen shows is the
+        terminal's own answer, and the end is the part it keeps.
         """
         lines: tuple[Shown, ...] = ()
         if (self._who, self._turn) != (event.session, event.turn) or self._part != "thought":
@@ -548,8 +541,7 @@ class Fold:
 
         The same two steps the stream takes, run on a text that is already finished: cut it at the blank
         lines that close a block, and lay each block out. What is different is only that nothing is left
-        over — the last block is closed too, because there is no more to come — so no region is returned
-        and every row here is final.
+        over — the last block is closed too, because there is no more to come.
         """
         # Whether a blank line belongs in front of the first block. The streamed lane starts its own
         # spacing whenever the half of the answer changes, so a thought never opens a gap above the words
@@ -569,6 +561,7 @@ class Fold:
             spaced = True
         self._wrote = bool(lines)
         return lines
+
     def _closed(self, focus: str, width: int) -> Painted:
         """Everything still being held becomes final: a line in one lane, a block in the other.
 
@@ -607,10 +600,10 @@ class Fold:
     def _rows(self, text: str, part: Role, focus: str, width: int) -> tuple[Shown, ...]:
         """One piece of markdown as the rows it takes — a final block and a region are drawn alike.
 
-        The prefix a line may wear is taken off the width before the text is laid out, because the width
-        is the terminal's and the prefix is written into it: laid out for the whole width and prefixed
-        after, every row of a named session runs over the edge and the terminal wraps it into more rows
-        than were drawn.
+        The prefix a line may wear is taken off the width before the text is laid out, because the width is
+        the terminal's and the prefix is written into it: laid out for the whole width and prefixed after,
+        every row of a named session runs over the edge and the terminal wraps it into more rows than were
+        drawn.
         """
         if not text.strip():
             return ()
@@ -678,9 +671,9 @@ class Stage:
        be how long the *terminal* waited;
      * a **tally** where a turn ends: how many steps, how many calls, how many tokens.
 
-    ``decorated`` is whether this lane may draw: the same rows carry a box-drawing bar here and the word
-    that says the same thing on a stream that is not a terminal, which is the distinction
-    :class:`~plyngent.cli.terminal.Terminal` already makes for a block that grows in place.
+     ``decorated`` is whether this lane may draw: the same rows carry a box-drawing bar here and the word
+     that says the same thing on a stream that is not a terminal, which is the distinction
+     :class:`~plyngent.cli.terminal.Terminal` already makes for a block that grows in place.
     """
 
     _fold: Fold

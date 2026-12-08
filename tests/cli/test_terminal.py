@@ -166,12 +166,12 @@ async def test_a_notice_on_the_other_stream_takes_the_region_down_too() -> None:
 
 @TERMINAL
 async def test_a_viewport_is_let_go_and_leaves_nothing_behind() -> None:
-    """A block that is shown and then let go: what stood there is wiped rather than left standing."""
+    """``last5`` shows a thought and does not say it: what it showed is wiped rather than left standing."""
     with Screenbox(width=WIDTH, height=HEIGHT) as box:
         terminal, drawing = await _drawing(box)
-        await terminal.paint(Painted(window=(Shown("a viewport", "assistant"), Shown("and more", "assistant"))))
+        await terminal.paint(Painted(window=(Shown("a thought", "thought"), Shown("and more", "thought"))))
         await box.settle()
-        assert box.standing() == ["a viewport", "and more"]
+        assert box.standing() == ["a thought", "and more"]
 
         terminal.forget()
         await box.settle()
@@ -236,7 +236,7 @@ async def test_a_row_wider_than_the_screen_is_taken_back_as_every_row_it_took() 
         terminal, drawing = await _drawing(box)
         # Two cells a character, so this one line of forty characters is two rows of twenty.
         wide = "字" * WIDTH
-        await terminal.paint(Painted(window=(Shown(wide, "assistant"),)))
+        await terminal.paint(Painted(window=(Shown(wide, "thought"),)))
         await box.settle()
         assert box.standing() == ["字" * (WIDTH // 2), "字" * (WIDTH // 2)], "the terminal wrapped it onto two rows"
 
