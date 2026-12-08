@@ -7,20 +7,30 @@ codec's test; and only half of it is visible on a screen, so it is not yet a sto
 model and a server, and that is what these are: `Posted` asked directly, and a real HTTP server counting
 what arrived.
 
-The clock appears in exactly one place (:func:`test_a_server_that_never_answers_is_given_up_on`) and it is
-a route's own timeout, set to a hundredth of a second: a story about waiting should cost what the wait is
-made of.
+The clock appears in two places. One is a route's own timeout, set to a hundredth of a second
+(:func:`test_a_server_that_never_answers_is_given_up_on`): a story about waiting should cost what the wait
+is made of. The other is a server's, which holds its next frame until this side has read the one before it
+and gives up after ten seconds (:data:`PATIENCE`): an answer that arrives whole is told apart from one that
+arrives as it is written by *when* each frame was read, so the wait has to outlast the reading and still end.
 """
 
 from __future__ import annotations
+
+import json
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from typing import override
 
 import pytest
 
 from plyngent.kernel.failure import Failure
 from plyngent.kernel.lm import Caps, Route, Routes
 from plyngent.kernel.lm.route import Posted
-from plyngent.kernel.model import ModelFailed, Request, User
+from plyngent.kernel.model import Delta, ModelFailed, Request, User
 from tests.loopback import Answer, answered
+
+PATIENCE = 10.0
+"""How long a frame nobody read waits for the caller before the server gives up and says the next one."""
 
 
 def _request(route: str = "") -> Request:
@@ -146,3 +156,68 @@ def test_which_route_answers_is_the_sessions_own_or_the_hosts_default() -> None:
     assert table.caps("two").vision is True
     assert Routes().resolve("") is None
     assert Routes().caps("") == Caps(max_output=0)
+
+
+async def test_a_streamed_answer_is_read_as_it_arrives_and_not_when_it_is_over() -> None:
+    """Each frame reaches the turn when the endpoint writes it, which is the whole of what streaming is.
+
+    The server here writes one frame and then waits for this test to have *read* it before writing the
+    next, so an answer read to its end first never gets past the first: the wait would run out with the
+    conversation stuck where a person watching a thinking model sees it — on the first fragment.
+    """
+    read = threading.Event()
+    server = _Held(read)
+    try:
+        route = _route(server.base)
+        pieces: list[str] = []
+        async for piece in Posted(Routes([route])).stream(_request("local")):
+            if isinstance(piece, Delta):
+                pieces.append(piece.text)
+                read.set()
+    finally:
+        server.close()
+
+    assert pieces == ["one ", "two"], "both frames, in the order they were written"
+
+
+class _Held:
+    """A server that says one frame and holds the next until the caller has read the first."""
+
+    base: str
+    _server: ThreadingHTTPServer
+
+    def __init__(self, read: threading.Event) -> None:
+        class Handler(BaseHTTPRequestHandler):
+            protocol_version = "HTTP/1.1"
+
+            def do_POST(self) -> None:
+                length = int(self.headers.get("Content-Length") or 0)
+                _ = self.rfile.read(length)
+                self.send_response(200)
+                self.send_header("Content-Type", "text/event-stream")
+                self.send_header("Connection", "close")
+                self.end_headers()
+                self._frame("one ")
+                # The second frame is written only for a reader that has read the first: a reader that
+                # took the whole body in one piece is still waiting, and is told so by *when* it read it.
+                self._frame("two" if read.wait(timeout=PATIENCE) else "late")
+                self.wfile.write(b"data: [DONE]\n\n")
+                self.wfile.flush()
+
+            def _frame(self, said: str) -> None:
+                body = {"choices": [{"delta": {"content": said}, "index": 0}]}
+                self.wfile.write(b"data: " + json.dumps(body).encode() + b"\n\n")
+                self.wfile.flush()
+
+            @override
+            def log_message(self, format: str, *args: object) -> None:
+                del format, args
+
+        self._server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self._server.daemon_threads = True
+        self.base = f"http://127.0.0.1:{self._server.server_address[1]}"
+        threading.Thread(target=self._server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start()
+
+    def close(self) -> None:
+        self._server.shutdown()
+        self._server.server_close()

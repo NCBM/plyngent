@@ -26,7 +26,7 @@ from __future__ import annotations
 import asyncio
 import io
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, override
 
 from composat import Declaration, ServiceNotUpError
 
@@ -44,6 +44,7 @@ from plyngent.kernel.serving import Serving
 from plyngent.kernel.session import Session
 from plyngent.wire.command import Offer
 from plyngent.wire.manifest import KernelManifest, command_specs
+from tests.cli.screenbox import DEFAULT_COLUMNS, DEFAULT_ROWS, Grid
 from tests.stories.model import ScriptedModel
 
 if TYPE_CHECKING:
@@ -153,12 +154,16 @@ class Story:
         session: str,
         model: Model | None = None,
         tools: ClientTools = TERMINAL,
+        markdown: bool = False,
     ) -> None:
         self.kernel = kernel
         self.session = session
         self.catalog = build(kernel.client.manifest, session=session)
         self.model = model
-        self._out = io.StringIO()
+        # A story about a terminal reads what a terminal reads: the stream says it is a cursor, so lines
+        # are painted through it and the answer is laid out as markdown — and then grown in place, which
+        # a test can see as the escape codes of the window.
+        self._out = _Terminal() if markdown else io.StringIO()
         self._err = io.StringIO()
         self.editor = ScriptedHuman(focus=session, err=self._err)
         self._code = None
@@ -171,6 +176,7 @@ class Story:
             out=self._out,
             err=self._err,
             tools=tools,
+            markdown=markdown,
         )
         self._running = asyncio.create_task(self.app.run())
 
@@ -192,6 +198,7 @@ class Story:
         tools: ClientTools = TERMINAL,
         limits: Limits | None = None,
         deadline: float | None = None,
+        markdown: bool = False,
     ) -> Story:
         """Bring up a kernel in ``root`` and put a person in front of it.
 
@@ -231,6 +238,10 @@ class Story:
         the kernel is brought up by :func:`plyngent.config.install`, which is the same call ``__main__``
         makes. Everything the file decides is then the file's, so naming one of those here as well is
         refused rather than silently outvoted.
+
+        ``markdown`` says the screen is a terminal: the answer is laid out as the markdown it is and grown
+        in place while it arrives, which a story reads as the rows plus the cursor movements the screen
+        sent. It is off by default because a story that is not about that reads bytes.
         """
         root.mkdir(parents=True, exist_ok=True)
         settled: dict[str, bool] = {
@@ -264,7 +275,7 @@ class Story:
                 deadline=deadline,
             )
         )
-        story = cls(kernel, session=session, model=model, tools=tools)
+        story = cls(kernel, session=session, model=model, tools=tools, markdown=markdown)
         await story.opened()
         return story
 
@@ -313,7 +324,14 @@ class Story:
     # -- what the person sees ------------------------------------------------------
 
     def screen(self) -> tuple[str, ...]:
-        """The lines written to stdout so far: what the person read."""
+        """The lines a person read: the rows standing on the screen, for a story about a terminal.
+
+        A stream with no cursor has no screen to stand on, so what it wrote is the lines it wrote, and a
+        terminal's bytes are read back through the grid they were making. Either way this is one answer: the
+        rows a person would have been looking at.
+        """
+        if isinstance(self._out, _Terminal):
+            return self._out.rows()
         return _drawn(self._out.getvalue())
 
     def notices(self) -> tuple[str, ...]:
@@ -593,3 +611,39 @@ class Story:
 def _drawn(text: str) -> tuple[str, ...]:
     """Captured output as the lines a person read, with the trailing blank dropped."""
     return tuple(text.splitlines())
+
+
+class _Terminal(io.StringIO):
+    """A screen a story can read: the buffer of one, the ``isatty`` of a terminal, and the grid behind it.
+
+    prompt_toolkit makes its own output out of whatever stream it is handed, and what it makes of this one
+    is the real vt100 writer — so the bytes a story reads here are the bytes a terminal would have
+    received: the rows, the cursor movements, and the erasures.
+
+    Those bytes are not a picture: ``\\x1b[A`` moves up and leaves nothing in the stream to say so. So the
+    same bytes are also replayed into a :class:`~tests.cli.screenbox.Grid`, and *that* is what a story about a
+    screen reads: the rows standing on it, which is what a person was looking at.
+    """
+
+    terminal: Grid
+    """The screen these bytes are making."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.terminal = Grid(DEFAULT_COLUMNS, DEFAULT_ROWS)
+
+    @override
+    def isatty(self) -> bool:
+        return True
+
+    @override
+    def write(self, text: str) -> int:
+        # A buffer is not a device: a real one has a line discipline that turns a line feed into a carriage
+        # return and a line feed, which is why a program writes only ``\n``. There is no discipline here, so
+        # the rule is spelled out — the same rule, in one place, for the one reader that has no terminal.
+        self.terminal.feed(text.replace("\r\n", "\n").replace("\n", "\r\n"))
+        return super().write(text)
+
+    def rows(self) -> tuple[str, ...]:
+        """The rows standing on this screen, which is what a person would have been reading."""
+        return tuple(row for row in self.terminal.standing() if row)
