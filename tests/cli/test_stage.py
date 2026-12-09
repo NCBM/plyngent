@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from plyngent.cli.render import BAR, CORNER, DIFF_ROWS, Frame, Painted, Shown, Stage, render, workspace_label
 from plyngent.wire.event import (
+    AnswerCut,
     AssistantDelta,
     AssistantText,
     AssistantThought,
@@ -122,6 +123,44 @@ def test_a_call_costs_one_row_under_what_came_of_it() -> None:
     assert _lines(called)[-1] == "Calling write_file", "the call itself, and no row for a cost nobody knows yet"
     assert _lines(returned)[-2] == "write_file ok: wrote 2 chars", "the result stays exactly what the tool said"
     assert _lines(returned)[-1] == "Took 12 ms", "and the number under it is the kernel's own measurement"
+
+
+def test_a_call_is_not_held_behind_a_thought_the_screen_is_drawing() -> None:
+    """Under ``last5`` the region standing is the thinking's, and none of it reaches the transcript.
+
+    So a row written while it stands belongs where it is written. The guard is for an *answer*, whose rows
+    are still being written and would be laid out again under anything put beneath them; a thought's rows
+    are dropped when the thinking ends, so holding a call behind one delays it for nothing and lets it out
+    under some later answer, in the wrong place and all at once.
+    """
+    stage = Stage(session=SESSION, workspace=WORKSPACE, markdown=True, thoughts="last5")
+    _ = stage.push(AssistantThought(session=SESSION, turn=1, text="thinking about it"))
+
+    called = stage.push(ToolCalled(session=SESSION, turn=1, call="c1", tool="read_file"))
+    returned = stage.push(
+        ToolReturned(session=SESSION, turn=1, call="c1", tool="read_file", status="ok", summary="read it", elapsed_ms=3)
+    )
+
+    assert _lines(called) == ("Calling read_file",), "the call is written when it happens"
+    assert _lines(returned) == ("read_file ok: read it", "Took 3 ms"), "and what came of it is written under it"
+
+
+def test_a_cut_answer_is_landed_and_the_cut_is_written_under_it() -> None:
+    """Both of these say the answer is over, so neither may be the row that waits for it to end.
+
+    A row held for an answer that never resumes is a row nobody reads: the cut is the only sentence that
+    says why the answer stopped, and a turn's end is where the conversation stands afterwards.
+    """
+    stage = Stage(session=SESSION, workspace=WORKSPACE, markdown=True)
+    _ = stage.push(AssistantDelta(session=SESSION, turn=1, text="half a sentence"))
+
+    cut = stage.push(AnswerCut(session=SESSION, turn=1, reason="timeout"))
+    ended = stage.push(TurnFinished(session=SESSION, turn=1))
+
+    assert _lines(cut) == ("half a sentence", "Turn 1 answer stopped early (timeout)"), (
+        "what was written is final, and the kernel's own line comes under it"
+    )
+    assert _lines(ended) == ("Turn 1 finished",), "and the turn ends on the screen it ended on"
 
 
 def test_a_turn_ends_with_a_row_and_a_tally() -> None:

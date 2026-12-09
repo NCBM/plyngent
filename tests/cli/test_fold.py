@@ -30,7 +30,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 from plyngent.cli import markdown
-from plyngent.cli.render import THOUGHT_ROWS, Fold, Painted, Shown, Thoughts
+from plyngent.cli.render import THOUGHT_ROWS, Fold, Painted, Shown, Stage, Thoughts
 from plyngent.cli.terminal import Terminal
 from plyngent.wire.event import (
     AnyEvent,
@@ -39,6 +39,7 @@ from plyngent.wire.event import (
     AssistantThought,
     Batch,
     ToolCalled,
+    ToolReturned,
     TurnFinished,
 )
 from tests.cli.screenbox import SUPPORTED, Screenbox
@@ -498,6 +499,38 @@ async def _screened(events: Iterable[AnyEvent], *, thoughts: Thoughts = "last5")
             await terminal.paint(fold.push(event, width=terminal.width))
         await box.settle()
         return box.standing()
+
+
+@TERMINAL
+async def test_a_round_that_thought_then_called_is_read_in_the_order_it_happened() -> None:
+    """The calls of a round are written where they happen, and not let out under the answer that follows.
+
+    A thought keeps a region standing, and a row written under a region was once held for it: every call
+    of every such round waited, and what a person saw was the answer arrive and then a pile of calls come
+    up under it, in the wrong order. Under ``last5`` nothing of the thinking reaches the transcript, so
+    there is nothing for a call to be behind.
+    """
+    async with _watched() as (box, terminal):
+        stage = Stage(session="main", markdown=True, thoughts="last5")
+        for event in (
+            _thought("looking around"),
+            ToolCalled(session="main", turn=1, call="c1", tool="read"),
+            ToolReturned(session="main", turn=1, call="c1", tool="read", status="ok", summary="done"),
+            ToolCalled(session="main", turn=1, call="c2", tool="grep"),
+            _said("the answer", turn=2),
+        ):
+            frame = stage.push(event)
+            await terminal.paint(frame.said)
+            await box.settle()
+
+            stood = [row for row in box.standing() if row.strip()]
+            assert "the answer" not in stood[:-1], f"the answer is not written above what came before it: {stood}"
+        await box.settle()
+
+        stood = [row for row in box.standing() if row.strip()]
+        assert stood == ["Calling read", "read ok: done", "Took 0 ms", "Calling grep", "the answer"], (
+            f"the round as it happened: {stood}"
+        )
 
 
 def _laid_out(text: str) -> list[str]:

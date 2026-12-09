@@ -578,9 +578,15 @@ class Fold:
         """
         return window[-THOUGHT_ROWS:]
 
-    def standing(self) -> bool:
-        """Whether a block is on the screen as a region, still being drawn."""
-        return bool(self._window)
+    def answering(self) -> bool:
+        """Whether an answer is on the screen as a region, its rows not written out yet.
+
+        A thought's region is not one, even though it stands in the same place: nothing of it reaches the
+        transcript when it ends, so a row written under it is written where it belongs and is never said
+        again. That is the whole difference the caller needs, and it is why this is not "a region is
+        standing".
+        """
+        return self._part == "assistant" and bool(self._window)
 
     def _whole(self, event: AssistantText, focus: str, width: int) -> tuple[Shown, ...]:
         """A message that arrived all at once, as the blocks a streamed one would have made.
@@ -867,17 +873,22 @@ class Stage:
             # to. Everything else is one event with its rows in it, and this is what ``Fold``
             # would have done with it — with the one answer a stage has and a fold does not.
             said = self._fold.push(event, focus=self._session, width=width, draw=draw)
-            if not isinstance(event, AssistantText) or self._fold.standing():
+            if not isinstance(event, AssistantText) or self._fold.answering():
                 return said
             # The message that ended the answer: the rows that were waiting for it go out after it, which
             # is where they belong — the answer is whole, and what it cost is written under it.
             held, self._held = self._held, ()
             return Painted((*said.lines, *held), said.window)
-        if self._fold.standing():
-            # The answer is on the screen as a window, and a row written now would be drawn inside it and
-            # taken back with it on the next frame. Landing the window first is worse: the last of the
+        if self._fold.answering() and not isinstance(event, AnswerCut | TurnFinished):
+            # An answer is on the screen as a region, and a row written now would be drawn inside it and
+            # taken back with it on the next frame. Landing the region first is worse: the last of the
             # answer is still in there, and it would be written as final rows that the whole message then
-            # lays out again. So the row waits, and the frame that ends the window carries it out after.
+            # lays out again. So the row waits, and the frame that ends the region carries it out after.
+            #
+            # Two events end it themselves: a cut says the answer stopped where it stopped, and a turn's
+            # end says nothing more is coming for it at all. Neither can be waited for, since the row that
+            # says so would be the row that waits, and a sentence held for an answer that never resumes is
+            # a sentence nobody reads.
             self._held = (*self._held, *render(event, focus=self._session, diff=self._diff))
             return Painted()
         closed = self._fold.close(focus=self._session, width=width)
