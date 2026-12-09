@@ -28,7 +28,7 @@ Three rules shape it:
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal, assert_never
 
@@ -178,10 +178,17 @@ class Shown:
     ``text`` is what is written; ``role`` is *why* it is written. They are two decisions that must not
     be mixed — a line's words are the event's, its look is the terminal's — so this is the last place
     the two travel together before one layer writes the text and the next chooses how it looks.
+
+    ``spans`` is the one thing that is neither: an answer is markdown, and the parts of it that are bold or
+    that are code words are the *event's* words too, laid out by the renderer that reads them. They are
+    kept as the styles the answer was laid out with (:func:`styled` turns them into what a terminal
+    paints), and they take no part in saying whether two rows are the same row: a row's identity is its
+    words and its kind, and a frontend comparing two screens is comparing those.
     """
 
     text: str
     role: Role
+    spans: tuple[tuple[str, str], ...] = field(default=(), compare=False)
 
 
 type _Said = AssistantText | AssistantDelta | AssistantThought | ToolCalled | ToolReturned
@@ -660,7 +667,14 @@ class Fold:
         if not text.strip():
             return ()
         inner = width - len(_prefix(self._who, focus))
-        return tuple(_named(self._who, focus, Shown(row, part)) for row in markdown.lines(text, width=inner))
+        # An answer is a document and is written as one. A thought is not: it is the model's own working,
+        # drawn in a strip that is replaced on every frame, and a heading in it would be louder than the
+        # answer the thinking was for. So the runs are kept for the answer, and a thought is its role.
+        written = part == "assistant"
+        return tuple(
+            _named(self._who, focus, Shown(markdown.plain(row), part, spans=row if written else ()))
+            for row in markdown.runs(text, width=inner)
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -1695,6 +1709,18 @@ stream that is not a terminal never sees them, because the loop is told not to p
 """
 
 
+def styled(row: Shown) -> tuple[tuple[str, str], ...]:
+    """One row as the pieces a terminal paints, each with the style it is written in.
+
+    The role's style is the ground and a run's style stands on it, which is why the two are written one
+    after the other in the same string: of two colours named there, the one a reader sees is the last.
+    """
+    ground = STYLES[row.role]
+    if not row.spans:
+        return ((ground, row.text),)
+    return tuple((f"{ground} {style}".strip(), text) for style, text in row.spans)
+
+
 STYLING = Style(
     [
         # The library's own table leaves ``prompt`` with no style at all, so a prompt drawn with the
@@ -1766,8 +1792,18 @@ def _ended(text: str) -> tuple[tuple[str, ...], str]:
 
 
 def _named(session: str, focus: str, shown: Shown) -> Shown:
-    """One line with its session named the way every line of that event is named."""
-    return Shown(_joined(session, focus, shown.text), shown.role)
+    """One line with its session named the way every line of that event is named.
+
+    The name is a row of its own kind — the same grey the client says its own things in would do, but it is
+    written in the row's own role here — so it goes in front as a run with no style of its own, which is
+    what leaves it the role's colour and the answer's runs untouched.
+    """
+    prefix = _prefix(session, focus)
+    if not prefix:
+        return shown
+    if not shown.spans:
+        return Shown(prefix + shown.text, shown.role)
+    return Shown(prefix + shown.text, shown.role, spans=(("", prefix), *shown.spans))
 
 
 def _runs(items: Sequence[AnyEvent]) -> Iterator[AnyEvent]:

@@ -69,7 +69,7 @@ from prompt_toolkit.patch_stdout import patch_stdout
 from prompt_toolkit.utils import get_cwidth
 
 from plyngent.cli.menu import Menu
-from plyngent.cli.render import DEFAULT_WIDTH, STYLES, STYLING, Painted, Shown
+from plyngent.cli.render import DEFAULT_WIDTH, STYLING, Painted, Shown, styled
 
 if TYPE_CHECKING:
     from collections.abc import AsyncGenerator, Callable, Generator
@@ -181,6 +181,18 @@ def _one_device(left: TextIO, right: TextIO) -> bool:
     except AttributeError, OSError, ValueError:
         return False
     return (here.st_dev, here.st_ino) == (there.st_dev, there.st_ino)
+
+
+def _pieces(row: Shown, *, end: str) -> list[tuple[str, str]]:
+    """One row as the fragments a painted stream takes, with ``end`` written after its last piece.
+
+    A row is one fragment when nothing of it is styled further than its role, and one per run when an
+    answer was laid out as the markdown it is. Either way the words are the row's own: what a person
+    reads does not depend on how much of it is painted.
+    """
+    pieces = [list(piece) for piece in styled(row)]
+    pieces[-1][1] += end
+    return [(style, text) for style, text in pieces]
 
 
 class Terminal:
@@ -886,7 +898,8 @@ class Terminal:
             if output is None:
                 _ = stream.write(f"{line.text}\n")
             else:
-                print_formatted_text(FormattedText([(STYLES[line.role], f"{line.text}\n")]), output=output, end="")
+                written = FormattedText(_pieces(line, end="\n"))
+                print_formatted_text(written, output=output, end="")
         if output is None:
             _ = stream.flush()
         else:
@@ -905,14 +918,13 @@ class Terminal:
         return found
 
     def _drawn(self) -> FormattedText:
-        """The region as the rows it is: one styled fragment per line, and no newline after the last."""
+        """The region as the rows it is: their pieces, and a newline that is the screen's own line."""
         rows = self._rows
         if not rows:
             return FormattedText([])
         pieces: list[tuple[str, str]] = []
         for at, row in enumerate(rows):
-            last = at == len(rows) - 1
-            pieces.append((STYLES[row.role], row.text if last else f"{row.text}\n"))
+            pieces.extend(_pieces(row, end="" if at == len(rows) - 1 else "\n"))
         return FormattedText(pieces)
 
     def _lead(self, line_number: int, wrap_count: int) -> StyleAndTextTuples:

@@ -17,6 +17,7 @@ from plyngent.cli.render import (
     question,
     question_line,
     render,
+    styled,
     unfinished,
 )
 from plyngent.wire.ask import Confirmation, Severity
@@ -173,3 +174,27 @@ def test_a_question_about_code_shows_the_code_under_its_sentence() -> None:
     assert question_line(asked) == "run this program? [y/n]", (
         "a frontend with somewhere else to put the code asks the sentence alone"
     )
+
+
+def test_a_row_that_is_not_a_document_is_painted_as_one_piece() -> None:
+    assert styled(Shown("Calling read", "tool")) == (("ansicyan", "Calling read"),), (
+        "a line whose words are the kernel's is written in the one colour its kind asks for"
+    )
+
+
+def test_a_runs_style_stands_on_the_roles() -> None:
+    """The role is the ground, so a frontend that names a colour in a run is naming the one a reader sees."""
+    row = Shown("the answer", "notice", spans=(("", "the "), ("bold ansicyan", "answer")))
+
+    assert styled(row) == (("ansibrightblack", "the "), ("ansibrightblack bold ansicyan", "answer")), (
+        "the role first and the run after it, which is the order a terminal reads two colours in"
+    )
+
+
+def test_two_rows_are_the_same_row_whatever_they_are_written_in() -> None:
+    """A screen compares rows to know what changed, and a style is not something a row *says*."""
+    bare = Shown("the answer", "assistant")
+    styled_ = Shown("the answer", "assistant", spans=(("bold", "the answer"),))
+
+    assert bare == styled_, "the same words and the same kind, so the same row"
+    assert bare.text == "the answer", "and what a stream of text writes is still the row's words alone"

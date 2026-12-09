@@ -165,13 +165,13 @@ def test_the_pieces_of_one_answer_in_a_batch_are_laid_out_as_one_block(monkeypat
     a hundred layouts of a growing block is what made the client fall behind in the first place.
     """
     laid: list[int] = []
-    original = markdown.lines
+    original = markdown.runs
 
-    def counted(block: str, *, width: int) -> tuple[str, ...]:
+    def counted(block: str, *, width: int) -> tuple[markdown.Row, ...]:
         laid.append(len(block))
         return original(block, width=width)
 
-    monkeypatch.setattr(markdown, "lines", counted)
+    monkeypatch.setattr(markdown, "runs", counted)
     pieces = tuple(_delta(f"part{number} ") for number in range(40))
 
     batched = Fold(markdown=True).push(Batch(items=pieces), width=200)
@@ -186,6 +186,21 @@ def test_the_pieces_of_one_answer_in_a_batch_are_laid_out_as_one_block(monkeypat
     assert batched.window == drawn.window, "one block, and the same rows as the pieces laid out one at a time"
     assert layouts_in_one == 1, "one block laid out once, whatever it was carried in"
     assert len(laid) == len(pieces), "where the same pieces one at a time cost a layout each"
+
+
+def test_an_answer_is_kept_with_its_runs_and_a_thought_is_not() -> None:
+    """A thought is the model's working, drawn in a strip that is replaced on every frame.
+
+    So it is written in one colour, and the document underneath it — the answer — is the one written with
+    the structure a model spent its answer making.
+    """
+    answered = Fold(markdown=True).push(_delta("a **bold** word and `code`"))
+    thought = Fold(markdown=True).push(_thought("a **bold** word and `code`"))
+
+    assert [row.spans for row in answered.window] == [
+        (("", "a "), ("bold", "bold"), ("", " word and "), ("bold ansicyan", "code"))
+    ], "the answer's runs are the ones rich laid it out with"
+    assert all(not row.spans for row in thought.window), "and a thought is its role, in every row of it"
 
 
 def test_a_line_from_another_session_is_named_like_every_line_of_that_session() -> None:

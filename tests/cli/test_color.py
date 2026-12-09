@@ -47,6 +47,18 @@ async def test_painting_changes_the_style_and_never_the_text() -> None:
     )
 
 
+async def test_the_runs_of_an_answer_change_nothing_a_reader_is_written() -> None:
+    """An answer's own runs are how it looks, exactly as its role is: the words are written either way."""
+    plain, painted = io.StringIO(), io.StringIO()
+    runs = (("", "a "), ("bold", "bold"), ("", " word and "), ("bold ansicyan", "code"))
+
+    await Terminal(plain, io.StringIO()).say(Shown("a bold word and code", "assistant", spans=runs))
+    await Terminal(painted, io.StringIO(), color=True).say(Shown("a bold word and code", "assistant", spans=runs))
+
+    assert plain.getvalue() == _text(painted), "a styled row is the same row, and a stream reads the same words"
+    assert _text(painted) == "".join(text for _, text in runs) + "\n", "and the runs add up to the row's own text"
+
+
 def _text(sink: io.StringIO) -> str:
     """What a painted stream said, with the terminal's line ending read back as a newline."""
     return sink.getvalue().replace("\r\n", "\n")
