@@ -1,25 +1,29 @@
-"""The terminal this client holds: two streams on it, one region that may still change, and one owner.
+"""The terminal this client holds: one application, two streams, and the rows that may still change.
 
-A terminal has one cursor and this program writes on it from two sides: what the kernel said (events) and
-what this client has to say for itself (notices — a listing, a refusal, a line it could not parse). They are
-two streams, because a run whose events are going into a file still needs somewhere to put a complaint, but
-they are one *device* — and writing on a device while a prompt is standing there is what turns a screen into
-half a picture. So the two streams, the cursor they take turns on, and the region an answer grows in are all
-here, in one object whose lane is one fact.
+A terminal has one cursor and this program writes on it from three sides: what the kernel said (events),
+what this client has to say for itself (notices — a listing, a refusal, a line it could not parse), and
+what the person is typing. They are three because a run whose events are going into a file still needs
+somewhere to put a complaint and somewhere to put a prompt, but they are one *device* — and writing on a
+device while a prompt is standing there is what turns a screen into half a picture. So the two streams,
+the cursor they take turns on, the region an answer grows in, the line being typed and the menu a question
+is put as are all here, in one object whose lane is one fact.
 
 The cursor is held by the thing that already knows how: prompt_toolkit's own
-:class:`~prompt_toolkit.application.Application`. The shape is narrow on purpose, and every part of it was
-measured on a real pty before it was written here (the plan's §2.1):
+:class:`~prompt_toolkit.application.Application`, and there is exactly **one** of them for the whole run.
+That is not a detail of style. prompt_toolkit asks the terminal where its cursor is, and the answer comes
+back on the input that application reads — so two applications sharing a terminal means one of them asks a
+question it can never hear the answer to, and a region that cannot measure the room below the cursor is a
+region that clips the end of the answer it is drawing. The shape is narrow on purpose, and every part of it
+was measured on a real pty before it was written here (the plan's §2.1):
 
-* **one application owns the terminal for the whole run**;
-* **its layout holds only what may still change** — the block an answer is being written into — and never
-  more rows than are left on the screen;
+* **one application owns the terminal for the whole run**, and one input feeds it;
+* **its layout holds only what may still change** — the block an answer is being written into, the line
+  being typed, and a menu — and never more rows than the screen has actually left below the cursor;
 * **every final row leaves through the application's own hand-over**, into the terminal's history, where
   nothing is taken back: a row said is a row said, and the count of them is not this program's to keep;
-* **a prompt takes the terminal with the library's own hand-over**
-  (:func:`~prompt_toolkit.application.run_in_terminal.in_terminal`), so the region is erased and drawn again
-  around it and the two never interleave. A write of this client's own goes through the same hand-over, which
-  is how a row said while somebody is typing lands above the prompt instead of inside it.
+* **a prompt and a menu are rows of that same layout**, so the region goes when one of them stands and comes
+  back afterwards, and the two never interleave. A write of this client's own goes through the same
+  hand-over, which is how a row said while somebody is typing lands above the prompt instead of inside it.
 
 Why a region at all, and not just rows: an answer arrives in pieces, and a piece is not a row. A row written
 the moment its first fragment arrived would be a poem whose breaks are wherever the network split it. So the
@@ -40,38 +44,70 @@ import asyncio
 import os
 import sys
 from contextlib import asynccontextmanager, contextmanager
+from enum import StrEnum
 from typing import TYPE_CHECKING, cast
 
 from prompt_toolkit import print_formatted_text
 from prompt_toolkit.application import Application
-from prompt_toolkit.application.run_in_terminal import run_in_terminal
+from prompt_toolkit.application.run_in_terminal import in_terminal, run_in_terminal
+from prompt_toolkit.buffer import Buffer
+from prompt_toolkit.completion import DummyCompleter
+from prompt_toolkit.document import Document
+from prompt_toolkit.filters import Condition, has_focus
 from prompt_toolkit.formatted_text import FormattedText
-from prompt_toolkit.input import create_pipe_input
-from prompt_toolkit.layout import Layout
-from prompt_toolkit.layout.containers import Window
-from prompt_toolkit.layout.controls import FormattedTextControl
+from prompt_toolkit.history import InMemoryHistory
+from prompt_toolkit.key_binding import KeyBindings
+from prompt_toolkit.keys import Keys
+from prompt_toolkit.layout import CompletionsMenu, Float, FloatContainer, HSplit, Layout
+from prompt_toolkit.layout.containers import ConditionalContainer, Window
+from prompt_toolkit.layout.controls import BufferControl, FormattedTextControl
 from prompt_toolkit.layout.dimension import Dimension
+from prompt_toolkit.layout.processors import PasswordProcessor
 from prompt_toolkit.output import ColorDepth, create_output
 from prompt_toolkit.patch_stdout import patch_stdout
 from prompt_toolkit.renderer import HeightIsUnknownError
+from prompt_toolkit.utils import get_cwidth
 
-from plyngent.cli.render import DEFAULT_WIDTH, STYLES, STYLING, Painted
+from plyngent.cli.menu import Menu
+from plyngent.cli.render import DEFAULT_WIDTH, STYLES, STYLING, Painted, Shown
 
 if TYPE_CHECKING:
     from collections.abc import AsyncGenerator, Callable, Generator
-    from contextlib import AbstractContextManager
     from typing import TextIO
 
-    from prompt_toolkit.input import Input, PipeInput
+    from prompt_toolkit.completion import Completer
+    from prompt_toolkit.formatted_text import StyleAndTextTuples
+    from prompt_toolkit.history import History
+    from prompt_toolkit.input import Input
+    from prompt_toolkit.key_binding import KeyPressEvent
+    from prompt_toolkit.key_binding.key_bindings import KeyBindingsBase
+    from prompt_toolkit.key_binding.key_processor import KeyPress
+    from prompt_toolkit.layout.processors import Processor
     from prompt_toolkit.output import Output
-
-    from plyngent.cli.render import Shown
 
 
 FLOOR = 2
 """How few rows the region will hold even on a screen that has said nothing: a block must be readable while
 it is being written, and one row is not a block.
 """
+
+PLAIN: list[Processor] = []
+"""What a line is drawn through when it is read as it is typed."""
+SECRET: list[Processor] = [PasswordProcessor()]
+"""The one processor a secret gets: what is typed is drawn as marks, and the text never reaches the screen."""
+
+
+class Took(StrEnum):
+    """What one turn at the cursor came back with: a value, or one of the three ways a turn can end early.
+
+    ``TAKEN`` is the one that is not an end: a question arrived while a line was being typed, and what had
+    been typed comes back with it, so nothing a person wrote is lost to a question that went first.
+    """
+
+    SAID = "said"
+    TAKEN = "taken"
+    CANCELLED = "cancelled"
+    ENDED = "ended"
 
 
 def _believe_the_device(output: Output) -> None:
@@ -114,29 +150,50 @@ def _one_device(left: TextIO, right: TextIO) -> bool:
 
 
 class Terminal:
-    """One terminal this client holds: two streams on it, and the region that may still change.
+    """One terminal this client holds: two streams on it, the region that may still change, and the cursor.
 
     ``events`` and ``notices`` are the two streams and they stay two — a run whose events are going into a
     file still has somewhere to put a complaint — but the *device* is one, so the region is drawn once and
     both streams are written through the same hand-over.
 
-    One object for both lanes, because "which lane" is one fact: with no terminal to own — a pipe, a
-    redirected file, a test holding a buffer up to this — there is no region, a write is a write, and every
-    hand-over falls straight through. That is what keeps the plain lane's bytes the bytes they always were,
-    and it is why nothing above this has to ask which lane it is on.
+    One object for every side of that device, because "which lane" is one fact: with no terminal to own — a
+    pipe, a redirected file, a test holding a buffer up to this — there is no region, a write is a write,
+    every hand-over falls straight through, and nothing can be asked at a cursor. That is what keeps the
+    plain lane's bytes the bytes they always were, and it is why nothing above this has to ask which lane it
+    is on.
 
-    ``keys`` and ``output`` are the seam a test uses, the same one the line editor and the menu have: a
-    terminal is the process's own, and there is exactly one, except when a test holds a pty up to this.
+    ``keys`` is the terminal's own input, and handing it in is what makes this a terminal: an application
+    with no input can draw, but it cannot hear the terminal answer, and the first thing it needs to know is
+    how much room is left below the cursor. ``output`` is the same seam one step further out, and ``history``
+    is what the arrow keys reach back for.
     """
 
     _events: TextIO
     _notices: TextIO
+    _display: TextIO
+    _markdown: bool
     _color: bool
     _outs: dict[TextIO, Output]
     _device: Output | None
-    _quiet: AbstractContextManager[PipeInput] | None
     _app: Application[None] | None
     _rows: tuple[Shown, ...]
+    _line: Buffer
+    _editing: BufferControl
+    _asking: bool
+    _message: str
+    _menu: Menu | None
+    _answer: asyncio.Future[tuple[Took, object]] | None
+    _kept: list[KeyPress]
+    _stopped: bool
+    _answerable: bool
+    _drawing: asyncio.Task[None] | None
+    on_prompt: Callable[[], None] | None
+    """What to tell whoever is keeping a picture of the rows when a prompt takes the screen: the rows it was
+    holding have been read, and it may not draw them again afterwards."""
+    on_stop: Callable[[], None] | None
+    """What a key that asks for the whole turn to stop means. A key is this application's, so the key that
+    stops the work arrives here whether a prompt is up or not — and with one application holding the terminal
+    in raw mode, it is a key everywhere and no longer a signal."""
 
     def __init__(
         self,
@@ -145,43 +202,97 @@ class Terminal:
         *,
         color: bool = False,
         markdown: bool = False,
+        history: History | None = None,
+        completer: Completer | None = None,
         keys: Input | None = None,
         output: Output | None = None,
     ) -> None:
         self._events = events
         self._notices = notices
+        # The stream this application's screen is: what a prompt leaves behind is written here, so a run
+        # with its events going into a file does not grow the file a prompt at a time.
+        self._display = events if markdown else notices
+        self._markdown = markdown
         self._color = color
         self._outs = {}
         self._device = None
-        self._quiet = None
         self._app = None
         self._rows = ()
-        if not markdown:
+        self._asking = False
+        self._message = ""
+        self._menu = None
+        self._answer = None
+        self._kept = []
+        self._stopped = False
+        self._answerable = False
+        self._drawing = None
+        self.on_prompt = None
+        self.on_stop = None
+        if keys is None:
             # No cursor to own: the plain lane writes to its two streams and nothing is taken back.
+            self._line = Buffer()
+            self._editing = BufferControl(self._line)
             return
-        device = create_output(events) if output is None else output
+        device = (create_output(events) if markdown else create_output(notices)) if output is None else output
         _believe_the_device(device)
-        # The region takes no keys: every keystroke this program reads is the editor's, and an application
-        # that also read the terminal would be a second reader of one stream. So its input is a pipe nobody
-        # writes — it exists because an application must have one, and it stays quiet for the whole run.
-        self._quiet = create_pipe_input() if keys is None else None
-        held = self._quiet.__enter__() if self._quiet is not None else cast("Input", keys)
         self._device = device
+        # The line a person types is part of the same screen, so its buffer is this terminal's: the history
+        # behind it, the completer in front of it, and the text an answer is suggested from all arrive from
+        # the editor, which is the only object that knows what a question is.
+        self._line = Buffer(
+            multiline=True,
+            complete_while_typing=True,
+            history=history,
+            completer=completer,
+        )
+        self._editing = BufferControl(self._line)
         self._app = Application(
             layout=Layout(
-                Window(
-                    FormattedTextControl(self._drawn),
-                    # A row wider than the screen is several rows once the terminal has wrapped it, and the
-                    # region has to count them: without this the text runs past the edge and the row that
-                    # follows is drawn over its leftovers.
-                    wrap_lines=True,
-                    dont_extend_height=True,
-                    height=lambda: Dimension(min=0, max=self.cap),
+                FloatContainer(
+                    HSplit(
+                        [
+                            Window(
+                                FormattedTextControl(self._drawn),
+                                # A row wider than the screen is several rows once the terminal has wrapped
+                                # it, and the region has to count them: without this the text runs past the
+                                # edge and the row that follows is drawn over its leftovers.
+                                wrap_lines=True,
+                                dont_extend_height=True,
+                                height=lambda: Dimension(min=0, max=self.cap),
+                            ),
+                            ConditionalContainer(
+                                Window(
+                                    self._editing,
+                                    dont_extend_height=True,
+                                    height=Dimension(min=1),
+                                    get_line_prefix=self._lead,
+                                ),
+                                filter=Condition(lambda: self._asking),
+                            ),
+                            ConditionalContainer(
+                                Window(FormattedTextControl(self._choices), dont_extend_height=True),
+                                filter=Condition(lambda: self._menu is not None),
+                            ),
+                        ]
+                    ),
+                    floats=[
+                        Float(
+                            xcursor=True,
+                            ycursor=True,
+                            transparent=True,
+                            content=CompletionsMenu(
+                                max_height=8,
+                                scroll_offset=1,
+                                extra_filter=has_focus(self._line),
+                            ),
+                        )
+                    ],
                 )
             ),
             full_screen=False,
             output=device,
-            input=held,
+            input=keys,
+            key_bindings=self._keys(),
             style=STYLING,
             color_depth=None if color else ColorDepth.DEPTH_1_BIT,
         )
@@ -200,6 +311,8 @@ class Terminal:
         The number is the renderer's and not an estimate: it knows how many rows stand above the region, and
         the difference from the screen's height is what is left. A region taller than that is clipped at its
         *end* — the wrong end for an answer being written — so it is capped before it is ever handed over.
+        A terminal that will not say where its cursor is leaves this at what a whole screen would hold, which
+        is the most any screen can offer.
         """
         assert self._device is not None and self._app is not None, "the region is a terminal's, and there is none"
         height = self._device.get_size().rows
@@ -245,6 +358,14 @@ class Terminal:
         if self._app is not None and self._app.is_running:
             self._app.exit()
 
+    async def settled(self) -> None:
+        """Wait until this screen has stopped drawing: the last frame is written and the task is done."""
+        drawing, self._drawing = self._drawing, None
+        if drawing is None:
+            return
+        _ = drawing.cancel()
+        _ = await asyncio.gather(drawing, return_exceptions=True)
+
     @contextmanager
     def strays(self) -> Generator[None]:
         """Take in whatever writes to this process's streams without going through the two here.
@@ -266,6 +387,16 @@ class Terminal:
             yield
             return
         with patch_stdout():
+            yield
+
+    @asynccontextmanager
+    async def giving_way(self) -> AsyncGenerator[None]:
+        """Step out of the way of a program that wants the terminal to itself: an editor a person writes in.
+
+        The library's own hand-over, and the one place that uses it: nothing of this client's may be drawn
+        while somebody else has the terminal, and what was standing comes back afterwards.
+        """
+        async with in_terminal():
             yield
 
     # -- writing ---------------------------------------------------------------------
@@ -324,7 +455,7 @@ class Terminal:
         app = self._app
         if app is None or rows == self._rows:
             return
-        self._rows = rows[-self.cap :] if app.renderer.height_is_known else rows
+        self._rows = rows[-self.cap :]
         app.invalidate()
 
     def forget(self) -> None:
@@ -338,25 +469,313 @@ class Terminal:
         if self._app is not None:
             self._app.invalidate()
 
-    @asynccontextmanager
-    async def aside(self) -> AsyncGenerator[None]:
-        """Step out of the way: the region goes, and comes back when the prompt is done.
+    # -- the cursor: one line, or one list -------------------------------------------
 
-        A prompt draws the whole terminal itself, so nothing of this client's may be standing while it does —
-        and the region's rows are a thing being shown and not a thing being said, which is why they go rather
-        than being redrawn under the question.
+    async def _ensure_going(self) -> None:
+        """Make the screen run, if it is not running already: asking for a line is asking for the screen.
 
-        What this does **not** do is take the terminal with
-        :func:`~prompt_toolkit.application.run_in_terminal.in_terminal`. That hand-over is one call at a
-        time and chained: a prompt holds it for as long as somebody is typing, so a row arriving then would
-        wait behind it for a keystroke that may never come. Writing through
-        :meth:`hand_over` is what puts a row above a standing prompt — the same thing the library does for
-        anything printed while a prompt is up.
+        A client that owns a terminal runs it for the whole run (:meth:`run`), and a test or a script that
+        hands this a pipe for its keys has nothing that would — so the first thing that needs a row is what
+        starts drawing.
         """
-        self.forget()
-        yield
+        app = self._app
+        if app is None or app.is_running:
+            return
+        if self._drawing is None or self._drawing.done():
+            self._drawing = asyncio.create_task(self.run())
+        await self.started()
+
+    async def read(
+        self,
+        *,
+        message: str,
+        default: str = "",
+        secret: bool = False,
+        answering: bool = False,
+    ) -> tuple[Took, str]:
+        """Put one line up and come back with what was typed, or with why there is none.
+
+        A line is a row of this application like the region is, so it is drawn where the region stood and
+        the region comes back when it is done. What a question needs is one thing more than a line: the text
+        an answer may be suggested from, which is the caller's, and the caller is handed the truth about how
+        the read ended rather than an exception.
+
+        A line that was sent becomes a row of the terminal's own history in the same breath, so what a
+        person said is not a row that disappears once it has been read.
+
+        ``answering`` says this line belongs to a question, which is a difference only for
+        :meth:`withdraw`: a question may be taken down from outside, and a line a person is typing may not.
+        """
+        app = self._app
+        assert app is not None, "a line is a terminal's, and there is none"
+        await self._ensure_going()
+        self._line.reset(document=Document(default, len(default)))
+        await self._recalled()
+        self._editing.input_processors = SECRET if secret else PLAIN
+        self._message = message
+        self._answerable = answering
+        self._open()
+        taken: tuple[Took, object] = (Took.ENDED, "")
+        try:
+            taken = await self._taken()
+        finally:
+            spoken = self._spoken(message, str(taken[1])) if taken[0] == Took.SAID and not secret else ()
+            await self._close(accepted=spoken)
+        return cast("Took", taken[0]), cast("str", taken[1])
+
+    async def choose(
+        self,
+        *,
+        question: str,
+        options: tuple[str, ...],
+        multiple: bool,
+        default: str | None = None,
+    ) -> tuple[Took, str | tuple[str, ...] | None]:
+        """Put one list of choices up and come back with the choice, or with none and a reason.
+
+        The list is left standing once it is answered, the way it always has been: the question a person
+        answered and what they said to it are part of what the terminal says about the run.
+        """
+        app = self._app
+        assert app is not None, "a menu is a terminal's, and there is none"
+        await self._ensure_going()
+        menu = Menu(question=question, options=options, multiple=multiple, default=default)
+        self._menu = menu
+        self._open()
+        taken: tuple[Took, object] = (Took.ENDED, "")
+        try:
+            taken = await self._taken()
+        finally:
+            self._menu = None
+            await self._close(accepted=self._listed(menu) if taken[0] == Took.SAID else ())
+        return cast("Took", taken[0]), cast("str | tuple[str, ...] | None", taken[1])
+
+    def take_back(self) -> str:
+        """Take the line down, and give back what had been typed into it.
+
+        A question goes first: a person typing is a person who is here, but a question is a call waiting on
+        the kernel, and the row it needs is the row the line is using. What was typed is not lost — it comes
+        back to the caller, which puts it back in front of the next line.
+        """
+        if not self._asking:
+            return ""
+        typed = self._line.text
+        self._finish((Took.TAKEN, typed))
+        return typed
+
+    def withdraw(self) -> None:
+        """Take a question down, because it was answered somewhere else.
+
+        A line being typed at the prompt is not taken back: a person at the keyboard is not somebody to
+        interrupt, and :meth:`take_back` is the verb for the case where a question really does go first.
+        """
+        if not self._asking:
+            return
+        if self._menu is not None or self._answerable:
+            self._finish((Took.ENDED, ""))
+
+    def stopped(self) -> bool:
+        """Whether somebody asked for the whole turn to stop since this was last asked, and forget it."""
+        asked, self._stopped = self._stopped, False
+        return asked
+
+    def edit_with(self, *, history: History | None, completer: Completer | None) -> None:
+        """Say what the line recalls and what it completes.
+
+        The history is the editor's — what a person *said* is its own rule, and an answer is not one — and
+        the completer is the grammar's. Neither is a fact about a terminal, so neither is settled here.
+        """
+        self._line.history = history if history is not None else InMemoryHistory()
+        self._line.completer = completer if completer is not None else DummyCompleter()
 
     # -- the inside ------------------------------------------------------------------
+
+    def _keys(self) -> KeyBindingsBase:
+        """Every key this terminal answers to: the line's, the menu's, and the one that stops the work.
+
+        One table for one application, drawn from three that never work at the same time: what a key means
+        depends on what is standing and on nothing else, so each table says which rows it belongs to.
+        """
+        keys = KeyBindings()
+        self._stop_keys(keys)
+        self._line_keys(keys, asking=Condition(lambda: self._asking))
+        self._choice_keys(keys, choosing=Condition(lambda: self._menu is not None))
+        self._idle_keys(keys, idle=Condition(lambda: not self._asking and self._menu is None))
+        return keys
+
+    def _stop_keys(self, keys: KeyBindings) -> None:
+        """The two keys that ask for the work to stop, which mean the same thing whatever is standing."""
+
+        @keys.add("c-g")
+        def _stop(event: KeyPressEvent) -> None:
+            del event
+            self._stopped = True
+            if self._asking:
+                self._finish((Took.CANCELLED, ""))
+            if self.on_stop is not None:
+                self.on_stop()
+
+        @keys.add("c-c")
+        def _interrupt(event: KeyPressEvent) -> None:
+            del event
+            if self._asking:
+                # At a question this is an *answer* — a no — and at a line it is a line not sent. Both are
+                # the same cell, and the loop that asked reads it as the person's decision.
+                self._finish((Took.CANCELLED, ""))
+                return
+            if self.on_stop is not None:
+                self.on_stop()
+
+    def _line_keys(self, keys: KeyBindings, *, asking: Condition) -> None:
+        """The keys of a line being typed: enter sends it, and alt-enter starts another row."""
+
+        @keys.add("c-d", filter=asking)
+        def _given_up(event: KeyPressEvent) -> None:
+            del event
+            if self._line.text:
+                _ = self._line.delete()
+                return
+            self._finish((Took.ENDED, ""))
+
+        @keys.add("enter", filter=asking)
+        def _send(event: KeyPressEvent) -> None:
+            del event
+            self._finish((Took.SAID, self._line.text))
+
+        @keys.add("escape", "enter", filter=asking)
+        def _more(event: KeyPressEvent) -> None:
+            del event
+            self._line.insert_text("\n")
+
+    def _choice_keys(self, keys: KeyBindings, *, choosing: Condition) -> None:
+        """The keys of a menu: the arrows move the pointer, the space checks it, and enter takes it."""
+
+        @keys.add("enter", filter=choosing)
+        def _choose(event: KeyPressEvent) -> None:
+            del event
+            assert self._menu is not None
+            self._finish((Took.SAID, self._menu.picked()))
+
+        @keys.add("up", filter=choosing)
+        @keys.add("k", filter=choosing)
+        def _up(event: KeyPressEvent) -> None:
+            del event
+            assert self._menu is not None
+            self._menu.up()
+
+        @keys.add("down", filter=choosing)
+        @keys.add("j", filter=choosing)
+        def _down(event: KeyPressEvent) -> None:
+            del event
+            assert self._menu is not None
+            self._menu.down()
+
+        @keys.add("space", filter=choosing)
+        def _check(event: KeyPressEvent) -> None:
+            del event
+            assert self._menu is not None
+            self._menu.check()
+
+    def _idle_keys(self, keys: KeyBindings, *, idle: Condition) -> None:
+        """What a key means when nothing is standing: it is kept for the next prompt, and that is all.
+
+        The terminal is this application's for the whole run, and it is in raw mode for the whole run, so
+        a key pressed between two lines has nowhere else to go: the line discipline is not holding it, and
+        the library's own bindings for ``enter`` and the like have no buffer to act on. So every key is
+        taken here and put back into the key processor when the next prompt opens — which is what the
+        terminal itself would have done.
+
+        Two things are not kept. The terminal's answer about where its cursor is is what this application
+        asks for and must read, and the two keys that ask for the work to stop mean the same thing whether
+        a prompt is up or not: a stop kept for later is a stop nobody asked for.
+        """
+
+        @keys.add(Keys.CPRResponse, eager=True)
+        def _reported(event: KeyPressEvent) -> None:
+            row, _ = map(int, event.data[2:-1].split(";"))
+            event.app.renderer.report_absolute_cursor_row(row)
+
+        @keys.add(Keys.Any, filter=idle, eager=True)
+        def _kept(event: KeyPressEvent) -> None:
+            press = event.key_sequence[0]
+            if press.key in (Keys.ControlC, Keys.ControlG):
+                self._stopped = True
+                if self.on_stop is not None:
+                    self.on_stop()
+                return
+            self._kept.append(press)
+
+    def _open(self) -> None:
+        """Put whatever is about to be drawn up, and make the screen say so."""
+        app = self._app
+        assert app is not None
+        self._asking = True
+        # The rows a block was showing have been read: a prompt draws where they stood, and this client may
+        # not draw them again once something has been written below them.
+        self.forget()
+        if self.on_prompt is not None:
+            self.on_prompt()
+        self._answer = asyncio.get_running_loop().create_future()
+        if self._kept:
+            kept, self._kept = self._kept, []
+            app.key_processor.feed_multiple(kept, first=True)
+            app.key_processor.process_keys()
+        app.invalidate()
+
+    async def _close(self, *, accepted: tuple[Shown, ...] = ()) -> None:
+        """Take it all down, and make what was answered a row of the terminal's history on the way out.
+
+        The row is written with the prompt already gone from the layout, so the screen goes straight from
+        "a line being typed" to "a line that was said" without a frame showing both.
+        """
+        self._asking = False
+        self._answerable = False
+        self._answer = None
+        self._editing.input_processors = PLAIN
+        self._line.reset(document=Document())
+        app = self._app
+        if app is None:
+            return
+        if accepted:
+            await self.hand_over(lambda: self._write(self._display, accepted))
+        app.invalidate()
+
+    def _spoken(self, message: str, text: str) -> tuple[Shown, ...]:
+        """One line as the terminal's history reads it: the message, then what was typed under it."""
+        under = " " * get_cwidth(message)
+        return tuple(
+            Shown(f"{message if at == 0 else under}{row}", "assistant") for at, row in enumerate(text.split("\n"))
+        )
+
+    def _listed(self, menu: Menu) -> tuple[Shown, ...]:
+        """One list of choices as the terminal reads it afterwards: the question and the choices under it."""
+        return tuple(Shown(piece[1].removesuffix("\n"), "assistant") for piece in menu.draw())
+
+    async def _taken(self) -> tuple[Took, object]:
+        """Wait for one of the keys above to say how this turn at the cursor ended."""
+        assert self._answer is not None
+        return await self._answer
+
+    async def _recalled(self) -> None:
+        """Put what was said before into the line, and let it land: an arrow key may arrive the next tick.
+
+        The library fills this in from its own render callback, which is one turn of the loop too late
+        here — the keys of a read are already queued when the prompt opens, so a person's first ``up``
+        would find an empty working set and recall nothing. The task it starts is the library's own; this
+        waits for it to have run rather than taking the loading over.
+        """
+        self._line.load_history_if_not_yet_loaded()
+        for _ in range(3):
+            await asyncio.sleep(0)
+
+    def _finish(self, answer: tuple[Took, object]) -> None:
+        """Say how this turn ended — once: a second key on the same turn has nothing left to answer."""
+        if self._answer is not None and not self._answer.done():
+            if answer[0] == Took.SAID and self._menu is None:
+                self._line.append_to_history()
+            self._answer.set_result(answer)
+            if self._app is not None:
+                self._app.invalidate()
 
     def _write(self, stream: TextIO, lines: tuple[Shown, ...]) -> None:
         """Write whole rows to one stream and flush: a row is worth showing before the next one arrives.
@@ -398,3 +817,15 @@ class Terminal:
             last = at == len(rows) - 1
             pieces.append((STYLES[row.role], row.text if last else f"{row.text}\n"))
         return FormattedText(pieces)
+
+    def _lead(self, line_number: int, wrap_count: int) -> StyleAndTextTuples:
+        """What stands before each row of the line: the message on the first, and its width's worth of room
+        under it — a message of several rows is read as one message when the rows are indented alike."""
+        if line_number == 0 and wrap_count == 0:
+            return [("class:prompt", self._message)]
+        return [("class:prompt-continuation", " " * get_cwidth(self._message))]
+
+    def _choices(self) -> StyleAndTextTuples:
+        """The menu, when one is up, and nothing at all otherwise."""
+        menu = self._menu
+        return [] if menu is None else menu.draw()

@@ -23,11 +23,11 @@ from typing import TYPE_CHECKING
 
 import pytest
 from prompt_toolkit.input import create_pipe_input
-from prompt_toolkit.output.plain_text import PlainTextOutput
 
 from plyngent.cli import line
 from plyngent.cli.line import PromptEditor, Typed, history_path, mark_path
 from plyngent.wire.ask import By, FreeText, Secret, Written
+from tests.cli.console import console
 
 if TYPE_CHECKING:
     from prompt_toolkit.input import PipeInput
@@ -40,12 +40,19 @@ PATIENCE = 10.0
 
 def _editor(history: Path | None, keys: PipeInput, screen: io.StringIO, *, session: str = "main") -> PromptEditor:
     """A prompt over this pipe, drawing into this buffer, with this history file (or none)."""
-    return PromptEditor(session=session, history=history, keys=keys, output=PlainTextOutput(screen))
+    return PromptEditor(session=session, history=history, screen=console(keys, screen))
 
 
 async def _read(editor: PromptEditor) -> Line:
-    """One read of the prompt, with the keys already on their way."""
-    return await asyncio.wait_for(editor.read_line(), timeout=PATIENCE)
+    """One read of the prompt, with the keys already on their way, and the screen given back after it.
+
+    A console draws until it is told to stop, and a test that leaves one drawing is a second application
+    on the next test's terminal — so every read here ends the way a run does.
+    """
+    try:
+        return await asyncio.wait_for(editor.read_line(), timeout=PATIENCE)
+    finally:
+        await editor.close()
 
 
 def _text(screen: io.StringIO) -> str:

@@ -102,7 +102,7 @@ from plyngent.wire.query import (
 from plyngent.wire.scope import CancelReason
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncGenerator, Callable, Generator
+    from collections.abc import Callable, Generator
     from pathlib import Path
     from typing import TextIO
 
@@ -198,8 +198,9 @@ class App:
         session: str,
         catalog: Catalog,
         editor: LineEditor,
-        out: TextIO,
-        err: TextIO,
+        out: TextIO | None = None,
+        err: TextIO | None = None,
+        screen: Terminal | None = None,
         workspace: str = "",
         tools: ClientTools = TERMINAL,
         policy: Policy | None = None,
@@ -261,7 +262,13 @@ class App:
         # buffers — and who may write through them while a prompt stands is the terminal's.
         # Whether an answer may be laid out as markdown and grown in place is the caller's answer too, and
         # it is the same fact about the device that decided the lane.
-        self._terminal = Terminal(out, err, color=color, markdown=markdown)
+        # The screen is the caller's when this client is on a terminal, because the prompt is drawn on it
+        # too: one application owns the terminal, and the editor must be handed the same one.
+        if screen is not None:
+            self._terminal = screen
+        else:
+            assert out is not None and err is not None, "a client draws on a screen, or on its two streams"
+            self._terminal = Terminal(out, err, color=color, markdown=markdown)
         self._leaving = asyncio.Event()
         # The entry this client's conversation ends at, learned from each finished turn. Which branch a
         # frontend is looking at is the frontend's own state, so the kernel neither keeps it nor guesses
@@ -310,6 +317,13 @@ class App:
             thoughts=thoughts,
             debug=debug,
         )
+        # The screen's two answers, both of them this loop's. A prompt standing on the row an answer was
+        # growing in means those rows have been read, so the stage may not draw them again afterwards; and
+        # the key that stops the work is the loop's own command, which it now hears as a *key* rather than
+        # as a signal — one application holds the terminal in raw mode, so Ctrl+C is a keystroke everywhere
+        # and no longer an interruption.
+        self._terminal.on_prompt = self._stage.disown
+        self._terminal.on_stop = self._stopped_by_person
 
     async def run(self) -> int:
         """Serve the connection until somebody says goodbye, then say why before closing it.
@@ -558,24 +572,13 @@ class App:
             await self._terminal.tell(*frame.told)
 
     async def _at_the_cursor(self, question: AnyAsk) -> AnyAnswer:
-        """Put one question to the person at the prompt, with nothing of the answer held over its row."""
-        async with self._nothing_held_over_a_prompt():
-            return await self.editor.ask(question)
+        """Put one question to the person at the prompt, with nothing of the answer held over its row.
 
-    @contextlib.asynccontextmanager
-    async def _nothing_held_over_a_prompt(self) -> AsyncGenerator[None]:
-        """Say that a prompt owns the rows under whatever the answer was still saying.
-
-        A prompt draws the whole terminal itself, so the region this client grows an answer in has to come
-        down first and come back afterwards — and the fold's own picture of what it was holding goes with
-        it, because what stood there has been read (``Fold.disown``). The hand-over is the library's, and on
-        the plain lane it is nothing at all.
+        Nothing has to be taken down first: the prompt is a row of the same application the region is drawn
+        by, so the region goes when the prompt stands and comes back when it is done, and the fold is told
+        what it may no longer draw (``Stage.disown``) through the console's own hook.
         """
-        async with self._terminal.aside():
-            try:
-                yield
-            finally:
-                self._stage.disown()
+        return await self.editor.ask(question)
 
     async def _questions(self) -> None:
         """Answer what the kernel asks, one at a time, through the one cursor.
@@ -688,28 +691,27 @@ class App:
         announce = self.announce
         if announce is None or not self._speaks(announce, question):
             return await self._at_the_cursor(question)
-        async with self._nothing_held_over_a_prompt():
-            here = asyncio.create_task(self.editor.ask(question))
-            there = asyncio.create_task(self._elsewhere(announce, question))
-            try:
-                done, _ = await asyncio.wait({here, there}, return_when=asyncio.FIRST_COMPLETED)
-                if here in done:
-                    return here.result()
-                said = there.result()
-                if said is None:
-                    return await here
-                self.editor.let_go()
-                _ = await here
-                await self._terminal.tell(notice(self._notified(said)))
-                return said
-            finally:
-                # Taking back what is showing is the first thing done here, and the reason is the shape of a
-                # cancellation: a notice left up for a question that has been answered is worse than no notice
-                # at all, and this is the one step that must happen even when this call is being cancelled.
-                announce.surface.withdraw()
-                for task in (here, there):
-                    _ = task.cancel()
-                _ = await asyncio.gather(here, there, return_exceptions=True)
+        here = asyncio.create_task(self.editor.ask(question))
+        there = asyncio.create_task(self._elsewhere(announce, question))
+        try:
+            done, _ = await asyncio.wait({here, there}, return_when=asyncio.FIRST_COMPLETED)
+            if here in done:
+                return here.result()
+            said = there.result()
+            if said is None:
+                return await here
+            self.editor.let_go()
+            _ = await here
+            await self._terminal.tell(notice(self._notified(said)))
+            return said
+        finally:
+            # Taking back what is showing is the first thing done here, and the reason is the shape of a
+            # cancellation: a notice left up for a question that has been answered is worse than no notice
+            # at all, and this is the one step that must happen even when this call is being cancelled.
+            announce.surface.withdraw()
+            for task in (here, there):
+                _ = task.cancel()
+            _ = await asyncio.gather(here, there, return_exceptions=True)
 
     async def _elsewhere(self, announce: Announcements, question: AnyAsk) -> AnyAnswer | None:
         """Say the question out loud after the grace, and wait for a press when one can come back.
@@ -1244,18 +1246,21 @@ class App:
         return None
 
     async def _next_line(self) -> Line | None:
-        """One line, or ``None`` when the kernel left while the human was still typing."""
-        async with self._nothing_held_over_a_prompt():
-            reading = asyncio.create_task(self.editor.read_line())
-            left = asyncio.create_task(self._leaving.wait())
-            done, _ = await asyncio.wait({reading, left}, return_when=asyncio.FIRST_COMPLETED)
-            if reading in done:
-                _ = left.cancel()
-                _ = await asyncio.gather(left, return_exceptions=True)
-                return reading.result()
-            _ = reading.cancel()
-            _ = await asyncio.gather(reading, return_exceptions=True)
-            return None
+        """One line, or ``None`` when the kernel left while the human was still typing.
+
+        The line is drawn by the same application the events are, so a row arriving while this waits is
+        handed over the line rather than written into it, and nothing has to be taken down first.
+        """
+        reading = asyncio.create_task(self.editor.read_line())
+        left = asyncio.create_task(self._leaving.wait())
+        done, _ = await asyncio.wait({reading, left}, return_when=asyncio.FIRST_COMPLETED)
+        if reading in done:
+            _ = left.cancel()
+            _ = await asyncio.gather(left, return_exceptions=True)
+            return reading.result()
+        _ = reading.cancel()
+        _ = await asyncio.gather(reading, return_exceptions=True)
+        return None
 
     # -- what a message is sent as -------------------------------------------------
 

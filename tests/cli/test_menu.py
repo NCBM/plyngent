@@ -4,6 +4,10 @@ The keys come from a pipe and the screen is prompt_toolkit's own plain-text outp
 editor's tests hold a terminal up to the prompt: what a person would see and press is here, and the waits
 are bounded like every other wait in this tree. What a menu is answerable for is exactly two things — the
 choice the arrows and the enter land on, and the mark a space leaves — so those are what these check.
+
+There is no menu *application* to drive any more: a terminal has one application for the whole run, and a
+menu is three kinds of row in it (:class:`plyngent.cli.terminal.Terminal`). What these tests hold up to it
+is therefore the console, with a pipe for its input and a buffer for its screen.
 """
 
 from __future__ import annotations
@@ -15,7 +19,7 @@ from typing import TYPE_CHECKING
 from prompt_toolkit.input import create_pipe_input
 from prompt_toolkit.output.plain_text import PlainTextOutput
 
-from plyngent.cli.menu import Menu
+from plyngent.cli.terminal import Terminal, Took
 
 if TYPE_CHECKING:
     from prompt_toolkit.input import PipeInput
@@ -38,19 +42,27 @@ async def _picked(
     multiple: bool,
     default: str | None = None,
 ) -> object:
-    """Put one menu up over the pipe, send the presses, and come back with what it answered."""
-    menu = Menu(
-        question="which?",
-        options=options,
-        multiple=multiple,
-        default=default,
+    """Put one menu up on a console over the pipe, send the presses, and come back with what it answered."""
+    terminal = Terminal(
+        io.StringIO(),
+        io.StringIO(),
+        markdown=False,
         keys=keys,
         output=PlainTextOutput(screen),
     )
-    task = asyncio.create_task(menu.run())
-    await asyncio.sleep(0.05)
-    keys.send_text(presses)
-    return await asyncio.wait_for(task, timeout=PATIENCE)
+    drawing = asyncio.create_task(terminal.run())
+    await terminal.started()
+    try:
+        asked = asyncio.create_task(
+            terminal.choose(question="which?", options=options, multiple=multiple, default=default)
+        )
+        await asyncio.sleep(0.05)
+        keys.send_text(presses)
+        took, picked = await asyncio.wait_for(asked, timeout=PATIENCE)
+    finally:
+        terminal.close()
+        _ = await asyncio.gather(drawing, return_exceptions=True)
+    return picked if took == Took.SAID else None
 
 
 async def test_enter_takes_the_highlighted_choice() -> None:

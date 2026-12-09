@@ -11,7 +11,7 @@ Nothing here asserts a byte. Every expectation is a list of rows that were stand
 :mod:`tests.cli.screenbox` from the bytes a pty was sent — because a byte is not a row, and a plain-text copy
 of a trajectory, where the escape sequences did nothing, is what once made one answer look written twice.
 
-The first four tests are about *order*: what a write does on either side of the prompt it steps aside for.
+The first four tests are about *order*: what a write does on either side of the line that takes the screen.
 The plain lane's tests are the guard on "a pipe's bytes do not change", and the last of them is the guard on
 the guard: a redirected stream is still its own stream under the proxy. The rest are the region: a block that
 grows, a block let go, a block replaced, and one text grown two ways.
@@ -26,11 +26,10 @@ from pathlib import Path
 from typing import override
 
 import pytest
-from prompt_toolkit import PromptSession
 
 from plyngent.cli import markdown
 from plyngent.cli.render import Painted, Shown
-from plyngent.cli.terminal import Terminal
+from plyngent.cli.terminal import Terminal, Took
 from tests.cli.screenbox import SUPPORTED, Grid, Screenbox
 
 PATIENCE = 10.0
@@ -185,23 +184,21 @@ async def test_a_viewport_is_let_go_and_leaves_nothing_behind() -> None:
 
 @TERMINAL
 async def test_a_block_written_after_a_prompt_starts_below_it() -> None:
-    """A prompt draws the whole terminal, so the region is let go and comes back under what the prompt left."""
+    """A prompt is a row of the same screen, so the region goes while it stands and comes back under it."""
     with Screenbox(width=WIDTH, height=HEIGHT) as box:
         terminal, drawing = await _drawing(box)
         await terminal.paint(Painted(window=(Shown("half a sentence", "assistant"),)))
         await box.settle()
 
-        async def answer() -> str:
-            session = PromptSession[str](message=PROMPT, input=box.keys(), output=box.output())
+        async def answer() -> tuple[Took, str]:
             typing = asyncio.create_task(_later(box, "hello\r"))
-            async with terminal.aside():
-                said = await asyncio.wait_for(session.prompt_async(), timeout=PATIENCE)
+            said = await asyncio.wait_for(terminal.read(message=PROMPT), timeout=PATIENCE)
             _ = await asyncio.gather(typing, return_exceptions=True)
             return said
 
-        assert await answer() == "hello"
+        assert await answer() == (Took.SAID, "hello")
         await box.settle()
-        assert box.standing() == [f"{PROMPT}hello"], "the block came down and the prompt took the terminal"
+        assert box.standing() == [f"{PROMPT}hello"], "the block came down and the line took the terminal"
 
         await terminal.paint(Painted(window=(Shown("after the prompt", "assistant"),)))
         await box.settle()
@@ -314,12 +311,24 @@ async def test_a_line_this_client_did_not_write_lands_above_the_region(monkeypat
         monkeypatch.setattr(sys, "stderr", box.stream)
         with terminal.strays():
             _ = sys.stderr.write("a line from somewhere else\n")
-            await box.settle()
+            # The library's proxy has a writer thread of its own, so the line is handed over a moment
+            # after it was written and not on the write itself.
+            await _shows(box, "a line from somewhere else")
 
         assert box.standing() == ["a line from somewhere else", "half a sentence"], (
             "the stray line is whole and above the block, and the block is still the block"
         )
         await _done(terminal, drawing)
+
+
+async def _shows(box: Screenbox, row: str) -> None:
+    """Wait until this row is on the screen, and refuse to wait forever."""
+    deadline = asyncio.get_running_loop().time() + PATIENCE
+    while row not in box.standing():
+        if asyncio.get_running_loop().time() > deadline:
+            msg = f"{row!r} never reached the screen; it showed {box.standing()!r}"
+            raise AssertionError(msg)
+        await box.settle()
 
 
 @TERMINAL

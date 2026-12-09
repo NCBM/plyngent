@@ -53,25 +53,18 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Protocol, assert_never, override
 
 from platformdirs import user_data_path
-from prompt_toolkit import PromptSession
 from prompt_toolkit.history import FileHistory, History
-from prompt_toolkit.key_binding import KeyBindings, merge_key_bindings
-from prompt_toolkit.output import create_output
+from prompt_toolkit.input import create_input
 
 from plyngent.cli.grammar import SlashCompleter
-from plyngent.cli.menu import Menu
-from plyngent.cli.render import DEFAULT_FOCUS, STYLING, code_block, question_line
+from plyngent.cli.render import DEFAULT_FOCUS, Shown, code_block, question_line
 from plyngent.cli.render import question as question_text
+from plyngent.cli.terminal import Terminal, Took
 from plyngent.wire.ask import Agreed, By, Confirmation, FreeText, Picked, Secret, Selection, Written, unanswered
 
 if TYPE_CHECKING:
     from collections.abc import Generator, Iterable
     from typing import TextIO
-
-    from prompt_toolkit.application import Application
-    from prompt_toolkit.input import Input
-    from prompt_toolkit.key_binding import KeyPressEvent
-    from prompt_toolkit.output import Output
 
     from plyngent.cli.grammar import Catalog
     from plyngent.wire.ask import AnyAnswer, AnyAsk
@@ -328,136 +321,96 @@ class _Spoken(History):
             super().append_string(string)
 
 
-KEYS = KeyBindings()
-"""The keys this lane adds to prompt_toolkit's: ``Enter`` sends, **Alt+Enter** starts another line, and
-**Ctrl+G** stops the work in front of the person.
+def _turned(took: Took, text: str) -> Line:
+    """What one turn at the cursor was, in the four cells this file's callers read.
 
-``multiline`` is on as well, so a message being typed is *drawn* as the several lines it is instead
-of one row that scrolls sideways — the buffer would hold the newline either way, but only the
-several-row layout shows the person what they are about to send.
-"""
-
-
-@KEYS.add("enter")
-def _sent(event: KeyPressEvent) -> None:
-    """Send the line, however many lines it turned out to have."""
-    event.current_buffer.validate_and_handle()
-
-
-@KEYS.add("escape", "enter")
-def _more(event: KeyPressEvent) -> None:
-    """Start another line of the same message."""
-    event.current_buffer.insert_text("\n")
+    The console answers in one vocabulary because one screen has one set of ways to end a turn; this is
+    where that vocabulary becomes the line's own, so nothing above has to know which widget drew it.
+    """
+    match took:
+        case Took.SAID:
+            return Typed(text)
+        case Took.TAKEN:
+            return Preempted(text)
+        case Took.CANCELLED:
+            return Cancelled()
+        case Took.ENDED:
+            return EndOfInput()
 
 
-STOP_KEY = "c-g"
-"""The key that stops the work in front of the person, whatever is holding the cursor.
+def _own_terminal() -> Terminal:
+    """The console a prompt draws on when nobody handed it one: this process's own terminal.
 
-Ctrl+C is an *answer* — at a question it is a no, written down as one — so it cannot also mean "stop
-this turn". Ctrl+G is readline's abort: it answers nothing, and there is no reading of it that could be
-mistaken for something the person said. Esc is not it, because Esc is a meta prefix and a lone one can
-only be recognized by waiting.
-"""
+    A script holding a program up to a pty has no client around to run a screen, so the prompt is the
+    thing that says which terminal it is on — and asking for a line is what starts it drawing.
+    """
+    return Terminal(sys.stdout, sys.stderr, markdown=False, keys=create_input(sys.stdin))
 
 
 class PromptEditor:
-    """The cursor on a real terminal, over prompt_toolkit.
+    """The cursor on a real terminal, drawn by the one application that owns it.
 
     Four rules are deliberate:
+    Four rules are deliberate:
 
-    * **Prompts go to stderr.** Events own stdout, so the line a person is typing and the question that
-      interrupted it cannot be confused with what the kernel said.
-    * **A question goes first.** It preempts a line by cancelling the prompt *task* and keeping the
-      buffer, and the line loop gets :class:`Preempted` — so nothing typed is lost, and a line read
-      that starts afterwards waits for the question to finish, and never races it for the cursor.
+    * **A prompt is a row of the terminal, like the region is.** Events may own a file — a run with
+      ``1>answer`` is a run whose transcript is that file — but there is one cursor, and it belongs to the
+      console (:class:`plyngent.cli.terminal.Terminal`), which is where an answer grows too.
+    * **A question goes first.** It preempts a line by taking the line down and keeping what was typed,
+      and the line loop gets :class:`Preempted` — so nothing typed is lost, and a line read that starts
+      afterwards waits for the question to finish, and never races it for the cursor.
     * **A composed message comes back through the same four cells.** ``/submit`` opens the human's own
       editor; an empty or aborted draft is the same thing as an interrupted line.
     * **Only what was said is remembered.** The line loop's own lines go into this session's history
       file; a question's answer does not, and a secret never does (:class:`_Spoken`).
 
-    The two streams are found, and never handed in — a terminal is the process's own, and there is
-    exactly one — except when they are handed in, which is how a test holds a screen up to this without
-    a terminal at all (the same seam the plain lane has, and the reason ``keys`` and ``output`` exist).
-
-    What is *not* here yet: redrawing over an event that arrives mid-line. Until then an event line
-    and a prompt may interleave on screen — the stream is right, the picture is not.
+    What is *here* is the policy and none of the drawing: which line answers which question, what to
+    suggest, what a menu's answer is worth as a line, and when the cursor may be taken. The rows, the
+    keys and the one application are the console's, because a terminal has exactly one of each.
     """
 
-    _prompt: PromptSession[str]
     _focus: str
     _history: _Spoken
+    _screen: Terminal
     _cursor: asyncio.Lock
     _wanted: int
     _free: asyncio.Event
-    _drawing: asyncio.Task[object] | None
-    _gone: asyncio.Event | None
-    _taken: bool
-    _asking: bool
-    _menu_open: Application[str | tuple[str, ...] | None] | None
-    _buffer: str
-    _restore: str
-    _stop_asked: bool
-    _stopping: KeyBindings
+    _resume: str
 
     def __init__(
         self,
         *,
         session: str,
+        screen: Terminal | None = None,
         catalog: Catalog | None = None,
         history: Path | None = None,
         root: Path | None = None,
-        keys: Input | None = None,
-        output: Output | None = None,
     ) -> None:
         self._focus = session
         self._history = _Spoken(history)
+        # A prompt with no screen handed in draws on this process's own terminal, which is what a script
+        # holding a program up to a pty gets for free. A client that owns the terminal hands its console
+        # over instead: one application per terminal, and the editor must not be a second one.
+        self._screen = screen if screen is not None else _own_terminal()
         self._cursor = asyncio.Lock()
         self._wanted = 0
         self._free = asyncio.Event()
         self._free.set()
-        self._drawing = None
-        self._gone = None
-        self._taken = False
-        self._asking = False
-        self._menu_open = None
-        self._buffer = ""
-        self._restore = ""
-        self._stop_asked = False
-        self._stopping = self._stop_bindings()
-        self._prompt = PromptSession[str](
-            message=self._message(),
-            completer=SlashCompleter(catalog, root) if catalog is not None else None,
+        self._resume = ""
+        # What the line recalls and what it completes is this editor's answer; the row it is drawn on is
+        # the console's. A history of what was said, and the words a slash command may become.
+        self._screen.edit_with(
             history=self._history,
-            key_bindings=merge_key_bindings([KEYS, self._stopping]),
-            multiline=True,
-            style=STYLING,
-            input=keys,
-            output=create_output(sys.stderr) if output is None else output,
+            completer=SlashCompleter(catalog, root) if catalog is not None else None,
         )
 
     async def read_line(self) -> Line:
         """Read what was typed — one line, or several — or say what took the cursor away from it."""
         await self._free_cursor()
         async with self._cursor:
-            self._taken = False
-            self._gone = asyncio.Event()
-            self._drawing = asyncio.current_task()
-            try:
-                text = await self._prompt.prompt_async(message=self._message(), default=self._restore)
-            except KeyboardInterrupt:
-                return Cancelled()
-            except EOFError:
-                return EndOfInput()
-            except asyncio.CancelledError:
-                if not self._taken:
-                    raise
-                return Preempted(self._buffer)
-            finally:
-                self._drawing = None
-                self._restore = ""
-                gone, self._gone = self._gone, None
-                gone.set()
-            return Typed(text)
+            resume, self._resume = self._resume, ""
+            took, text = await self._screen.read(message=self._message(), default=resume)
+            return _turned(took, text)
 
     async def ask(self, question: AnyAsk) -> AnyAnswer:
         """Take the cursor, ask, and ask again while the line does not answer the question."""
@@ -465,7 +418,7 @@ class PromptEditor:
         self._free.clear()
         taken = ""
         try:
-            taken = await self._take()
+            taken = self._screen.take_back()
             async with self._cursor:
                 while True:
                     line = await self._read_answer(question, taken)
@@ -473,7 +426,7 @@ class PromptEditor:
                     if answer is not None:
                         return answer
         finally:
-            self._restore = taken
+            self._resume = taken
             self._wanted -= 1
             if not self._wanted:
                 _ = self._free.set()
@@ -497,61 +450,24 @@ class PromptEditor:
                 _ = self._free.set()
 
     def let_go(self) -> None:
-        """Take the question down, through the way out prompt_toolkit keeps for one.
+        """Take the question down, because it has been answered somewhere else.
 
-        The prompt leaves by its own exit, so the row it drew is the library's to finish: a read cancelled
-        from outside leaves that row standing, and the next thing written lands inside it. What comes back
-        is the answer a question gets when nobody was there to read it, and a caller that asked somewhere
-        else throws that answer away.
-
-        A menu is a second application, and the one that is up is the one to take down: a choice being put
-        is not a prompt, so the prompt's own exit would leave it standing and never come back at all.
-
-        Only a question is ever taken back. A line being typed is not one — a person typing is a person
-        who is here — and the check is the flag below.
+        What comes back is the answer a question gets when nobody was there to read it, and a caller that
+        asked somewhere else throws that answer away. Only a question is ever taken back: a line being
+        typed is not one — a person typing is a person who is here — and the console keeps that rule.
         """
-        if not self._asking:
-            return
-        menu = self._menu_open
-        if menu is not None and menu.is_running:
-            menu.exit(exception=EOFError())
-            return
-        if self._prompt.app.is_running:
-            self._prompt.app.exit(exception=EOFError())
+        self._screen.withdraw()
 
-    # -- taking the cursor ---------------------------------------------------------
-
-    def _stop_bindings(self) -> KeyBindings:
-        """The one key that stops the work, bound where every prompt and menu of this editor reads it.
-
-        It answers whatever is holding the cursor the way an interruption answers a question — a person
-        who presses it has decided — and it remembers that they meant the whole turn. Which is why the
-        answer alone will not do: `y`/`n` refuse one call, and this refuses the turn.
-        """
-        bindings = KeyBindings()
-
-        @bindings.add(STOP_KEY)
-        def _stop(event: KeyPressEvent) -> None:
-            self._stop_asked = True
-            event.app.exit(exception=KeyboardInterrupt())
-
-        return bindings
+    async def close(self) -> None:
+        """Give the terminal back, for a caller that made a screen of its own to draw on."""
+        self._screen.close()
+        await self._screen.settled()
 
     def stopped(self) -> bool:
         """Whether somebody pressed the stop key since this was last asked, and forget it."""
-        asked, self._stop_asked = self._stop_asked, False
-        return asked
+        return self._screen.stopped()
 
-    async def _take(self) -> str:
-        """Take the cursor from the line being typed, keeping what had been typed."""
-        drawing, gone = self._drawing, self._gone
-        if drawing is None or gone is None:
-            return ""
-        self._buffer = self._prompt.default_buffer.text
-        self._taken = True
-        _ = drawing.cancel()
-        _ = await gone.wait()
-        return self._buffer
+    # -- taking the cursor ---------------------------------------------------------
 
     async def _free_cursor(self) -> None:
         """Wait while a question wants the cursor: one cursor, and a question goes first."""
@@ -564,32 +480,25 @@ class PromptEditor:
         Nothing read here is remembered: an answer is not something this person said, and the one kind
         of answer that must never be written down is the one nobody can see being typed.
 
-        A menu is put with :class:`~plyngent.cli.menu.Menu` — the pointer moves with the arrows, Enter
-        takes the highlighted one and, when several are wanted, Space checks them — because a row of
-        choices drawn inside a one-line prompt runs off the edge of a narrow terminal and is then drawn
-        as nothing at all. Every other question is a line, and a question that is about code has it
-        printed above the prompt first: the block goes straight to the same stream, because code that
+        A menu is a several-row widget (:class:`~plyngent.cli.menu.Menu`) — the pointer moves with the
+        arrows, Enter takes the highlighted one and, when several are wanted, Space checks them — because a
+        row of choices drawn inside a one-line prompt runs off the edge of a narrow terminal and is then
+        written as nothing at all. Every other question is a line, and a question that is about code has it
+        written above the prompt first: the block goes straight to the same stream, because code that
         happens to look like markup is not markup and must not be read as any.
         """
         if isinstance(question, Selection):
             return await self._menu(question)
         default, secret = _offer(question, taken)
-        self._said(code_block(question))
-        self._asking = True
-        try:
-            with self._not_remembered():
-                text = await self._prompt.prompt_async(
-                    message=question_line(question, focus=self._focus),
-                    default=default,
-                    is_password=secret,
-                )
-        except KeyboardInterrupt:
-            return Cancelled()
-        except EOFError:
-            return EndOfInput()
-        finally:
-            self._asking = False
-        return Typed(text)
+        await self._said(code_block(question))
+        with self._not_remembered():
+            took, text = await self._screen.read(
+                message=question_line(question, focus=self._focus),
+                default=default,
+                secret=secret,
+                answering=True,
+            )
+        return _turned(took, text)
 
     async def _menu(self, question: Selection) -> Line:
         """One choice from a menu, by moving a pointer — several of them, by checking them.
@@ -598,29 +507,19 @@ class PromptEditor:
         the same texts joined by commas for several, so nothing past this point has to know a menu drew
         it. A menu left without a pick is a cancelled question, which is what closing any other prompt is.
         """
-        self._asking = True
-        menu = Menu(
+        took, picked = await self._screen.choose(
             question=question_line(question, focus=self._focus),
             options=question.options,
             multiple=question.multiple,
             default=question.default,
-            keys=self._prompt.input,
-            output=self._prompt.app.output,
-            stop=self._stopping,
         )
-        self._menu_open = menu.application
-        try:
-            picked = await menu.run()
-        except EOFError:
-            # Taken down from outside, the way a prompt is: the library's own exit lands here as the end
-            # of input, and a caller that put the question somewhere else throws this answer away.
-            return EndOfInput()
-        finally:
-            self._menu_open = None
-            self._asking = False
-        if picked is None:
-            return Cancelled()
-        return Typed(",".join(picked) if isinstance(picked, tuple) else picked)
+        match took:
+            case Took.SAID:
+                return Typed(",".join(picked) if isinstance(picked, tuple) else str(picked))
+            case Took.TAKEN | Took.ENDED:
+                return EndOfInput()
+            case Took.CANCELLED:
+                return Cancelled()
 
     @contextmanager
     def _not_remembered(self) -> Generator[None]:
@@ -631,17 +530,15 @@ class PromptEditor:
         finally:
             self._history.quiet = False
 
-    def _said(self, text: str) -> None:
-        """Lines put above the prompt, through the stream the prompt itself draws on.
+    async def _said(self, text: str) -> None:
+        """Lines put above the prompt, on the stream the prompt itself draws on.
 
-        Written: the prompt is not running when this is called, so there is no row to take
-        over, and what arrives is exactly those characters — the same bytes the person is agreeing to.
+        Written: the prompt is not up when this is called, so there is no row to take over, and what
+        arrives is exactly those characters — the same bytes the person is agreeing to. A block of code is
+        not one of this frontend's kinds of line, so it is written as the plainest one it has.
         """
-        if not text:
-            return
-        output = self._prompt.app.output
-        _ = output.write(f"{text}\n")
-        _ = output.flush()
+        if text:
+            await self._screen.tell(*(Shown(line, "assistant") for line in text.splitlines()))
 
     async def _composed(self) -> Line:
         """Run the human's editor on a scratch draft and read it back."""
@@ -651,7 +548,8 @@ class PromptEditor:
             return Cancelled()
         with tempfile.NamedTemporaryFile("w+", suffix=".md", delete=False, encoding="utf-8") as draft:
             path = Path(draft.name)
-        text = await asyncio.to_thread(_edited, editor, path)
+        async with self._screen.giving_way():
+            text = await asyncio.to_thread(_edited, editor, path)
         return Typed(text) if text else Cancelled()
 
     def _message(self) -> str:

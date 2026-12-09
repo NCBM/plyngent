@@ -16,10 +16,10 @@ import io
 from typing import TYPE_CHECKING
 
 from prompt_toolkit.input import create_pipe_input
-from prompt_toolkit.output.plain_text import PlainTextOutput
 
 from plyngent.cli.line import PromptEditor, Typed
 from plyngent.wire.ask import Agreed, By, Confirmation, FreeText, Picked, Selection
+from tests.cli.console import console
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -32,7 +32,7 @@ PATIENCE = 10.0
 
 def _editor(keys: PipeInput, screen: io.StringIO) -> PromptEditor:
     """A prompt over this pipe, drawing into this buffer, under a name the drawing shows."""
-    return PromptEditor(session="work", keys=keys, output=PlainTextOutput(screen))
+    return PromptEditor(session="work", screen=console(keys, screen))
 
 
 async def _until(ready: Callable[[], bool]) -> None:

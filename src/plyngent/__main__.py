@@ -33,6 +33,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 import click
+from prompt_toolkit.input import create_input
 
 from plyngent import boot, config, plugins
 from plyngent.cli.announce import Announcements, Desktop, available
@@ -42,6 +43,7 @@ from plyngent.cli.line import PlainEditor, PromptEditor, history_path, mark_path
 from plyngent.cli.policy import Policy
 from plyngent.cli.profile import default_path as profile_path
 from plyngent.cli.render import Thoughts, workspace_label
+from plyngent.cli.terminal import Terminal
 from plyngent.kernel import space
 from plyngent.wire.bind import Bind
 
@@ -553,18 +555,25 @@ async def _talk(
     # to come from somewhere, and a program that waited for them would wait for ever. So this is where
     # the away policy is installed, and it is this frontend's own decision — the kernel asks and is
     # answered either way, and what it records is that a policy answered.
+    markdown = _markdown(reading=sys.stdin, written=sys.stdout)
+    screen = _screen(color=_color(asked=no_color, stream=sys.stdout), markdown=markdown)
     app = App(
         client,
         session=session,
         catalog=catalog,
-        editor=_editor(session=session, catalog=catalog, history=history_path(session), root=workspace),
-        out=sys.stdout,
-        err=sys.stderr,
+        editor=_editor(
+            session=session,
+            catalog=catalog,
+            screen=screen,
+            history=history_path(session),
+            root=workspace,
+        ),
+        screen=screen,
         workspace=workspace_label(str(workspace)),
         policy=policy if interactive else policy.away(),
         announce=_announcements(notify) if interactive else None,
         color=_color(asked=no_color, stream=sys.stdout),
-        markdown=_markdown(reading=sys.stdin, written=sys.stdout),
+        markdown=markdown,
         thoughts=thoughts,
         diff=not no_diff,
         mark=mark_path(session, address=address, workspace=str(workspace)),
@@ -663,6 +672,7 @@ def _editor(
     *,
     session: str,
     catalog: Catalog,
+    screen: Terminal | None = None,
     stream: TextIO | None = None,
     history: Path | None = None,
     root: Path | None = None,
@@ -675,11 +685,27 @@ def _editor(
     parameter so the choice can be tested without a terminal, and
     ``history`` is where the prompt remembers the session's lines between runs — a terminal's own
     convenience, so the plain lane is handed nothing.
+
+    ``screen`` is the one application this run draws on, and the terminal lane hands it over rather than
+    growing a second one: the prompt is a row of the same screen the answer is drawn on, and asking a
+    terminal where its cursor is can only be heard by the application that reads it.
     """
     reading = sys.stdin if stream is None else stream
     if _plain(reading):
         return PlainEditor(session=session, stream=reading, err=sys.stderr)
-    return PromptEditor(session=session, catalog=catalog, history=history, root=root)
+    return PromptEditor(session=session, screen=screen, catalog=catalog, history=history, root=root)
+
+
+def _screen(*, color: bool, markdown: bool) -> Terminal:
+    """The one application this run draws on, or one that has no cursor to draw with.
+
+    A run with a keyboard in front of it owns its terminal: one application holds it for the whole run,
+    draws the answer as it grows, the line being typed, and the list a question is put as. A run reading a
+    pipe has none of the three, and :class:`~plyngent.cli.terminal.Terminal` is then a value with two
+    streams in it and nothing to draw on.
+    """
+    keys = None if _plain(sys.stdin) else create_input(sys.stdin)
+    return Terminal(sys.stdout, sys.stderr, color=color, markdown=markdown, keys=keys)
 
 
 def _plain(stream: TextIO) -> bool:
