@@ -66,7 +66,6 @@ from prompt_toolkit.layout.dimension import Dimension
 from prompt_toolkit.layout.processors import PasswordProcessor
 from prompt_toolkit.output import ColorDepth, create_output
 from prompt_toolkit.patch_stdout import patch_stdout
-from prompt_toolkit.renderer import HeightIsUnknownError
 from prompt_toolkit.utils import get_cwidth
 
 from plyngent.cli.menu import Menu
@@ -90,6 +89,22 @@ if TYPE_CHECKING:
 FLOOR = 2
 """How few rows the region will hold even on a screen that has said nothing: a block must be readable while
 it is being written, and one row is not a block.
+"""
+
+PROMPT_ROWS = 1
+"""How many rows under the region are not the region's: the line a person types on.
+
+The prompt is drawn below the block, and a block that took this row would push the line it is being written
+for off the screen.
+"""
+
+COMPLETION_ROWS = 8
+"""How many rows a completion menu may open in, and the room the layout keeps for it while one is showing.
+
+A float is drawn *inside* the layout, so a menu's rows are rows the layout was given and never rows it can
+ask for. Nothing else in this layout is as tall as a menu, so one opened in what the block and the prompt
+left — and while nothing stands in the region, that is one row. The room is therefore claimed by a window
+of the layout itself, for as long as there is a completion to show (:meth:`_room_for_completions`).
 """
 
 FRAME = 0.05
@@ -303,6 +318,11 @@ class Terminal:
                                 Window(FormattedTextControl(self._choices), dont_extend_height=True),
                                 filter=Condition(lambda: self._menu is not None),
                             ),
+                            # The room a completion menu opens in. A float is drawn *inside* the layout, so
+                            # this is not decoration: the rows a menu has are rows the layout was given,
+                            # and without this one it has none of its own to draw in
+                            # (:data:`COMPLETION_ROWS`).
+                            Window(height=self._room_for_completions),
                         ]
                     ),
                     floats=[
@@ -311,7 +331,7 @@ class Terminal:
                             ycursor=True,
                             transparent=True,
                             content=CompletionsMenu(
-                                max_height=8,
+                                max_height=COMPLETION_ROWS,
                                 scroll_offset=1,
                                 extra_filter=has_focus(self._line),
                             ),
@@ -336,23 +356,33 @@ class Terminal:
 
     @property
     def cap(self) -> int:
-        """How many rows the region may take: what is left of the screen below what has been said.
+        """How many rows the region may take: the screen's own height, less the row the prompt stands on.
 
-        The number is the renderer's and not an estimate: it knows how many rows stand above the region, and
-        the difference from the screen's height is what is left. A region taller than that is clipped at its
-        *end* — the wrong end for an answer being written — so it is capped before it is ever handed over.
-        A terminal that will not say where its cursor is leaves this at what a whole screen would hold, which
-        is the most any screen can offer.
+        Ask the terminal how tall it is. What must not be asked is the renderer: it reports the rows
+        *above* the layout, and the layout's height is what this number is deciding — read it back and the
+        answer is simply the frame before this one, so the first frame drawn with a short block in it pins
+        the region at :data:`FLOOR` for the rest of the run. That one number was three faults at once: an
+        answer grew in two rows and was written out in full the moment a blank line closed it, a thought
+        showed two rows of the five its region opens, and the completion menu had two rows to open in.
+
+        A region taller than this is clipped at its *end* — the wrong end for an answer being written — so
+        it is capped before it is ever handed over.
         """
         assert self._device is not None and self._app is not None, "the region is a terminal's, and there is none"
-        height = self._device.get_size().rows
-        above = 0
-        if self._app.renderer.height_is_known:
-            try:
-                above = self._app.renderer.rows_above_layout
-            except HeightIsUnknownError:
-                above = 0
-        return max(FLOOR, height - above - 1)
+        return max(FLOOR, self._device.get_size().rows - PROMPT_ROWS - self._room_for_completions())
+
+    def _room_for_completions(self) -> int:
+        """The rows a completion menu is given, and none of them unless one is showing.
+
+        A float is drawn inside the layout, so the rows a menu has are rows the layout asked for; a menu
+        that asked for none of its own opened in whatever the block and the prompt left, which is one row
+        while nothing stands in the region. Nothing is asked for when nothing is being completed, because
+        a screen would otherwise keep that room out of the region for the whole run.
+        """
+        if not self._asking or not self._line.complete_state:
+            return 0
+        completions = self._line.complete_state.completions
+        return min(COMPLETION_ROWS, max(0, len(completions)))
 
     def due(self) -> bool:
         """Whether this screen is ready to lay out another frame.

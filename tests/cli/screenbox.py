@@ -93,6 +93,15 @@ class Grid:
         self._rows = [[" "] * width for _ in range(height)]
         self._wrap = False
 
+    def caret_at_the_bottom(self) -> None:
+        """Put the cursor where a shell leaves it: on the last row, which is where a run begins.
+
+        This is the position a terminal answers "one row below the cursor" from, and it is not a fact
+        about this program at all — it is the screen the program was started on. What stands above is
+        everything the person was doing before, and none of it is this client's to draw over.
+        """
+        self.row, self.col, self._wrap = self.height - 1, 0, False
+
     def feed(self, text: str) -> None:
         """Put one stretch of what a terminal was sent onto the screen."""
         at = 0
@@ -254,6 +263,11 @@ class Screenbox:
         """Start answering cursor-position requests, from a reader of this terminal's own."""
         if self._grid is not None:
             self._reading = asyncio.create_task(self._answer())
+
+    def started_where_a_shell_leaves_the_cursor(self) -> None:
+        """Say that this screen already holds what was said before the run, and the cursor is at its end."""
+        assert self._grid is not None
+        self._grid.caret_at_the_bottom()
 
     def output(self) -> Vt100_Output:
         """The output the display draws through: the size it reads is the size the grid has."""

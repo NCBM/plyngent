@@ -26,6 +26,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, override
 
 import pytest
+from prompt_toolkit.completion import WordCompleter
 from prompt_toolkit.input import create_pipe_input
 from prompt_toolkit.output.plain_text import PlainTextOutput
 
@@ -245,6 +246,64 @@ async def test_a_row_wider_than_the_screen_is_taken_back_as_every_row_it_took() 
         await terminal.paint(Painted(window=(Shown("later", "assistant"),)))
         await box.settle()
         assert box.standing() == ["later"], "both rows came back, and neither is left standing"
+        await _done(terminal, drawing)
+
+
+@TERMINAL
+async def test_a_block_gets_the_room_the_screen_has_and_not_the_rows_it_had_last_frame() -> None:
+    """The region's height is the screen's answer, and never a read-back of the frame before it.
+
+    A block shorter than the screen belongs on it whole. The height used to come from the renderer's
+    "rows above the layout", and the layout's height is what this number is deciding — so the answer fed
+    itself, and the first frame drawn with a short block in it pinned the region at
+    :data:`plyngent.cli.terminal.FLOOR` for the rest of the run. That one number is three faults at once:
+    an answer grows in two rows and is written out in full when its blank line closes it, the thinking
+    shows two rows of the five its region opens, and the completion menu has two rows to open in.
+    """
+    with Screenbox(width=WIDTH, height=HEIGHT) as box:
+        box.started_where_a_shell_leaves_the_cursor()
+        terminal, drawing = await _drawing(box)
+        rows = tuple(Shown(f"row {n}", "assistant") for n in range(HEIGHT - 4))
+
+        await terminal.paint(Painted(window=rows))
+        await box.settle()
+
+        stood = [row for row in box.standing() if row.strip()]
+        assert stood == [row.text for row in rows], (
+            f"a block of {len(rows)} rows stands whole on a screen of {HEIGHT}, in the rows left over "
+            f"from before: {stood}"
+        )
+        await _done(terminal, drawing)
+
+
+@TERMINAL
+async def test_the_completion_menu_opens_in_the_room_the_region_leaves_it() -> None:
+    """A menu is drawn *inside* the layout, so the rows it opens in are the rows the region leaves.
+
+    Nothing is standing in the region while a line is being typed, so the layout is as tall as the
+    region's cap plus the prompt row — and a cap read back from the frame before it made that three rows,
+    of which one row of prompt and one row of the menu's own offset left the menu a single row to open in.
+    The menu was not at fault: it was drawing in the room it was given.
+    """
+    offered = WordCompleter([f"/word{number}" for number in range(6)])
+    with Screenbox(width=WIDTH, height=HEIGHT) as box:
+        box.started_where_a_shell_leaves_the_cursor()
+        box.watch()
+        terminal = Terminal(
+            box.stream, box.stream, markdown=True, keys=box.keys(), output=box.output(), completer=offered
+        )
+        drawing = asyncio.create_task(terminal.run())
+        await terminal.started()
+
+        typing = asyncio.create_task(terminal.read(message=PROMPT))
+        await box.settle()
+        box.type("/")
+        await box.settle()
+
+        stood = [row for row in box.standing() if row.strip()]
+        assert len(stood) >= 4, f"the menu opened in the rows the screen leaves it: {stood}"
+        terminal.take_back()
+        _ = await asyncio.gather(typing, return_exceptions=True)
         await _done(terminal, drawing)
 
 
