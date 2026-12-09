@@ -8,7 +8,9 @@ an argument.
 
 from __future__ import annotations
 
-from plyngent.cli.markdown import chunks, lines
+from prompt_toolkit.styles import Style
+
+from plyngent.cli.markdown import chunks, lines, plain, runs
 
 
 def test_a_blank_line_is_where_a_block_stops() -> None:
@@ -94,3 +96,52 @@ def test_a_row_is_laid_out_in_cells_and_not_in_characters() -> None:
 
 def test_markdown_that_was_never_closed_is_read_as_the_text_it_is() -> None:
     assert lines("**open bold", width=40) == ("**open bold",), "half a marker is not a marker, and nothing is guessed"
+
+
+def test_a_row_keeps_what_is_bold_and_what_is_a_code_word() -> None:
+    """The runs are the same rows said in pieces, so the words are the words of :func:`lines` either way."""
+    (row,) = runs("a **bold** word and `code`", width=60)
+
+    assert plain(row) == lines("a **bold** word and `code`", width=60)[0], "a run is how it looks, not what it says"
+    assert ("bold", "bold") in row, "what the model wrote as bold arrives as a bold run"
+    assert ("bold ansicyan", "code") in row, "and an inline code word is bold in cyan, with no slab under it"
+
+
+def test_a_code_block_is_written_in_the_terminals_own_colours() -> None:
+    """A fence arrives with a background of rich's choosing, and a slab of it fights every terminal theme."""
+    rows = runs("```python\nx = 1\n```", width=40)
+
+    assert all("bg" not in style and "on " not in style for row in rows for style, _ in row), (
+        "no run names a background, whichever way a style spells one"
+    )
+    assert any(style.startswith("#") for row in rows for style, _ in row), (
+        "and a highlighter's own colour is the hex it is, since there is no palette name for it"
+    )
+
+
+def test_a_link_is_an_underline_and_not_its_url() -> None:
+    (row,) = runs("see [the docs](https://example.test/page)", width=60)
+
+    assert ("underline ansiblue", "the docs") in row, "the words a person reads are what a link looks like"
+    assert "example.test" not in plain(row), "a URL nobody is going to click is not part of the row"
+
+
+def test_every_style_a_row_carries_is_one_a_terminal_can_take() -> None:
+    """rich spells a style its own way, and a word prompt_toolkit cannot read is an answer lost to an error.
+
+    The two spellings differ in exactly the places that raise: rich writes a background as ``on #272822``
+    and a refusal as ``not bold``, and prompt_toolkit's grammar has neither.
+    """
+    document = (
+        "# Title\n\n## Sub\n\n> quoted\n\nA **bold**, *italic* and `code` word, a [link](https://x.test).\n\n"
+        "```python\ndef f():\n    return 1\n```\n\n---\n\n- one\n- two\n"
+    )
+    parser = Style.from_dict({"probe": ""})
+
+    styles = [style for row in runs(document, width=60) for style, _ in row]
+    assert any(style for style in styles), "the document is one that carries styles, or this asserts nothing"
+    for style in styles:
+        _ = parser.get_attrs_for_style_str(style)
+    assert any(parser.get_attrs_for_style_str(style).color for style in styles), (
+        "and the colours survive: a style this frontend keeps and a parser throws away is a plain word"
+    )

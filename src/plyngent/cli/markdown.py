@@ -21,14 +21,29 @@ used for what it alone knows how to do, which is lay markdown out.
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
+from rich.color import Color, ColorType
 from rich.console import Console
 from rich.markdown import Markdown
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+
+    from rich.segment import Segment
+    from rich.style import Style
 
 FENCES = ("```", "~~~")
 """The two ways a fence opens, and the only lines that can close one — a fence's own marker, again."""
 
 MIN_WIDTH = 20
 """The narrowest screen this will lay out for: a terminal that reports nothing is not a zero-wide one."""
+
+type Styled = tuple[str, str]
+"""One run of a row: the style it is written in, and the text it stands over."""
+
+type Row = tuple[Styled, ...]
+"""One row as a terminal takes it: the runs it is made of, in the order they are written."""
 
 
 def chunks(text: str) -> tuple[tuple[str, ...], str]:
@@ -69,6 +84,27 @@ def chunks(text: str) -> tuple[tuple[str, ...], str]:
     return tuple(block for block in blocks if block.strip()), "".join(kept)
 
 
+def runs(block: str, *, width: int) -> tuple[Row, ...]:
+    """One block as the rows it takes, each with the styles rich laid it out with.
+
+    The layout is rich's own, so what this adds is the decision about how much of it a terminal is to be
+    told: a segment's style survives as the run it stands over, and rich's padding does not, because these
+    rows are written to a stream whose own line endings and blank lines are the screen's business.
+    """
+    rendered = _console(max(width, MIN_WIDTH)).render_lines(Markdown(block), pad=False)
+    rows = [_row(segments) for segments in rendered]
+    while rows and not rows[0]:
+        _ = rows.pop(0)
+    while rows and not rows[-1]:
+        _ = rows.pop()
+    return tuple(rows)
+
+
+def plain(row: Row) -> str:
+    """What a row says, and nothing about how it is written."""
+    return "".join(text for _, text in row)
+
+
 def lines(block: str, *, width: int) -> tuple[str, ...]:
     """One block as the rows it takes on a screen that wide, without the padding and the margins.
 
@@ -76,14 +112,93 @@ def lines(block: str, *, width: int) -> tuple[str, ...]:
     neither survives here, because these rows are written to a stream whose own line endings and whose
     own blank lines are the screen's business. What survives is the layout: the bullets, the indentation,
     the wrapping, and the removal of the markers a person was never meant to read.
+
+    The same rows as :func:`runs`, said as text: a lane that cannot paint has no use for the runs, and a
+    row's words are the row's words whether or not anybody is going to colour them.
     """
-    rendered = _console(max(width, MIN_WIDTH)).render_lines(Markdown(block), pad=False)
-    rows = ["".join(segment.text for segment in row).rstrip() for row in rendered]
-    while rows and not rows[0]:
-        _ = rows.pop(0)
-    while rows and not rows[-1]:
-        _ = rows.pop()
-    return tuple(rows)
+    return tuple(plain(row) for row in runs(block, width=width))
+
+
+def _row(segments: Sequence[Segment]) -> Row:
+    """One row of rich's layout: its padding taken off the end, and equal neighbours written as one run."""
+    kept: list[Styled] = []
+    for segment in segments:
+        if not segment.text:
+            continue
+        style = _style(segment.style)
+        if kept and kept[-1][0] == style:
+            kept[-1] = (style, kept[-1][1] + segment.text)
+        else:
+            kept.append((style, segment.text))
+    while kept and not kept[-1][1].rstrip():
+        _ = kept.pop()
+    if kept:
+        style, text = kept[-1]
+        kept[-1] = (style, text.rstrip())
+    return tuple(kept)
+
+
+_WORDS = ("bold", "dim", "italic", "underline", "blink", "reverse", "strike")
+"""The ways of writing a word that both rich and prompt_toolkit have, spelled the same on both sides.
+
+What is missing from this list is deliberate: rich can conceal an underline, encircle a word and frame a
+row, and a terminal that was told to do either of those to an answer would be shouting.
+"""
+
+_PALETTE = (
+    "ansiblack",
+    "ansired",
+    "ansigreen",
+    "ansiyellow",
+    "ansiblue",
+    "ansimagenta",
+    "ansicyan",
+    "ansiwhite",
+    "ansibrightblack",
+    "ansibrightred",
+    "ansibrightgreen",
+    "ansibrightyellow",
+    "ansibrightblue",
+    "ansibrightmagenta",
+    "ansibrightcyan",
+    "ansiwhite",
+)
+"""rich's sixteen standard colours as prompt_toolkit names them, in the order they are numbered.
+
+The last is ``ansiwhite`` a second time because prompt_toolkit's table has no *bright* white, and the
+colour a terminal calls its own foreground is the closest thing there is to one.
+"""
+
+
+def _style(style: Style | None) -> str:
+    """One of rich's styles as the style string a fragment on a terminal carries.
+
+    A background is dropped. An answer's code block arrives with a colour pair of its own, chosen for a
+    background nobody here can see, and a slab of it that fights every terminal theme is worse than the
+    same words in the terminal's own colours. What is kept is the shape: which words are bold, which are
+    italic, and which of the sixteen colours a token is written in.
+    """
+    if style is None:
+        return ""
+    words = [name for name in _WORDS if getattr(style, name, False) is True]
+    colour = _colour(style.color)
+    if colour:
+        words.append(colour)
+    return " ".join(words)
+
+
+def _colour(colour: Color | None) -> str:
+    """One of rich's colours as a palette name or a hex triple, and nothing at all for none."""
+    if colour is None or colour.type is ColorType.DEFAULT:
+        return ""
+    if (
+        colour.number is not None
+        and colour.type in {ColorType.STANDARD, ColorType.EIGHT_BIT}
+        and colour.number < len(_PALETTE)
+    ):
+        return _PALETTE[colour.number]
+    red, green, blue = colour.get_truecolor()
+    return f"#{red:02x}{green:02x}{blue:02x}"
 
 
 def _console(width: int) -> Console:
