@@ -30,7 +30,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 from plyngent.cli import markdown
-from plyngent.cli.render import Fold, Painted, Shown, Thoughts
+from plyngent.cli.render import THOUGHT_ROWS, Fold, Painted, Shown, Thoughts
 from plyngent.cli.terminal import Terminal
 from plyngent.wire.event import (
     AnyEvent,
@@ -233,7 +233,7 @@ def test_a_thought_the_screen_is_not_drawing_is_drawn_whole_by_the_next_frame() 
 
     assert waiting.window == drawn.window, "a thought the region is not drawing is not drawn anywhere else"
     later = fold.push(_thought(" still"), width=80)
-    assert [row.text for row in later.window] == ["thinking about it still"], "and its text was not lost"
+    assert later.window[-1] == Shown("thinking about it still", "thought"), "and its text was not lost"
 
 
 def test_a_row_that_is_final_does_not_wait_for_the_screen_to_be_ready() -> None:
@@ -363,21 +363,68 @@ def test_a_thought_is_read_in_a_region_that_the_answer_takes_down() -> None:
 
     drawn = fold.push(_thought("one\n\ntwo\n\nthree\n"))
     assert drawn.lines == (), "nothing a region draws is a line: it is taken back on the next frame"
-    assert drawn.window == (Shown("one", "thought"), Shown("two", "thought"), Shown("three", "thought"))
+    assert drawn.window == (
+        Shown("one", "thought"),
+        Shown("two", "thought"),
+        Shown("three", "thought"),
+    ), "the rows the thought takes, and no room held open under them"
 
     taken = fold.push(_delta("the answer"))
     assert taken.lines == (), "no row of the region was ever committed"
     assert taken.window == (Shown("the answer", "assistant"),), "and the answer is written where it stood"
 
 
-def test_a_thought_is_handed_over_whole_and_lets_the_screen_decide_how_much_of_it_shows() -> None:
-    """The fold bounds no region: a block that does not fit is the terminal's own answer to give."""
-    drawn = Fold(markdown=True).push(_thought("one\n\ntwo\n\nthree\n\nfour\n\nfive\n\nsix\n"))
+def test_a_thought_is_as_tall_as_it_is_and_no_taller_than_the_room() -> None:
+    """A thought one row long is one row: the room (:data:`THOUGHT_ROWS`) is a ceiling, not a floor.
 
-    assert [row.text for row in drawn.window] == ["one", "two", "three", "four", "five", "six"], (
-        "every row of the thinking is handed over, and the terminal keeps the end of what it cannot take"
+    Holding the room open under a short thought costs the conversation the rows nobody reads, so the
+    region takes the shape of what is in it and grows as the words arrive.
+    """
+    fold = Fold(markdown=True)
+
+    first = fold.push(_thought("one"), width=80)
+    assert first.window == (Shown("one", "thought"),), "one row of thinking, and one row of the region"
+
+    second = fold.push(_thought(" and two"), width=80)
+    assert second.window == (Shown("one and two", "thought"),), "and it grows into the room it needs"
+
+    crowded = fold.push(_thought("\n\nsix\n\nseven\n\neight\n\nnine\n\nten"), width=80)
+    assert [row.text for row in crowded.window] == ["six", "seven", "eight", "nine", "ten"], (
+        "and a thought that outgrows the room is the room: its last rows"
     )
-    assert all(one.role == "thought" for one in drawn.window), "each row is the half of the answer it is"
+
+
+def test_a_thought_is_at_most_five_rows_however_much_of_it_is_said() -> None:
+    """``last5`` is never more than five rows: what a reader of a thought needs is the end of it.
+
+    The room is a ceiling, so the thinking is cut where it stops fitting and keeps where it was going.
+    """
+    fold = Fold(markdown=True)
+
+    drawn = fold.push(_thought("one\n\ntwo\n\nthree\n\nfour\n\nfive\n\nsix\n"))
+
+    assert drawn.lines == (), "a thought draws no line of the transcript, however much of it is said"
+    assert [row.text for row in drawn.window] == ["two", "three", "four", "five", "six"], (
+        "the last five rows of it, and the first is the one the room cannot hold"
+    )
+    assert all(row.role == "thought" for row in drawn.window), "each row is the half of the answer it is"
+
+
+def test_a_thought_kept_in_full_is_handed_over_whole_and_the_screen_bounds_it() -> None:
+    """``full`` bounds no region: a block that does not fit is the terminal's own answer to give.
+
+    The two settings differ here and nowhere else. ``last5`` is at most five rows because that is what a
+    person watching asked for, and ``full`` is every row of the thinking because that is what a person
+    keeping it asked for — so the rows leave the fold whole and the screen keeps the end of what it cannot
+    take.
+    """
+    drawn = Fold(markdown=True, thoughts="full").push(_thought("one\n\ntwo\n\nthree\n\nfour\n\nfive\n\nsix\n"))
+
+    rows = (*drawn.lines, *drawn.window)
+    assert [text for text in (row.text for row in rows) if text] == ["one", "two", "three", "four", "five", "six"], (
+        "every row of the thinking is handed over, and none of them was bounded on the way"
+    )
+    assert all(row.role == "thought" for row in rows), "each row is the half of the answer it is"
 
 
 def test_a_region_leaves_the_screen_what_hiding_the_thought_would() -> None:
@@ -543,7 +590,11 @@ async def test_a_block_too_tall_for_the_screen_keeps_its_end_and_is_said_once() 
 
 @TERMINAL
 async def test_a_thought_longer_than_the_screen_keeps_its_end_while_it_is_being_thought() -> None:
-    """``last5`` on a screen too small for it: the end of the thinking is what a person needs to see."""
+    """``last5`` on a screen too small for it: the end of the thinking is what a person needs to see.
+
+    The region is at most five rows (:data:`plyngent.cli.render.THOUGHT_ROWS`) whatever the screen could
+    hold, so what stands is the end of the thinking and no more of it.
+    """
     fold = Fold(markdown=True)
     async with _watched() as (box, terminal):
         for number in range(HEIGHT + 6):
@@ -551,8 +602,26 @@ async def test_a_thought_longer_than_the_screen_keeps_its_end_while_it_is_being_
         await box.settle()
 
         stood = box.standing()
-        assert f"thought {HEIGHT + 5}" in stood, "the newest line of the thinking is on the screen"
-        assert "thought 0" not in stood, "and the front is what the region dropped"
+        assert len(stood) == THOUGHT_ROWS, f"five rows stand, and not one more: {stood}"
+        assert stood == [f"thought {number}" for number in range(HEIGHT + 1, HEIGHT + 6)], (
+            "and they are the newest five lines of the thinking"
+        )
+
+
+@TERMINAL
+async def test_a_thought_that_grows_takes_the_rows_it_needs_and_no_more() -> None:
+    """The region is the thinking, so the rows it does not use stay with the conversation above it."""
+    fold = Fold(markdown=True)
+    async with _watched() as (box, terminal):
+        await terminal.paint(fold.push(_thought("one"), width=terminal.width))
+        await box.settle()
+        assert [row for row in box.standing() if row.strip()] == ["one"], "one row of thinking, one row of screen"
+
+        await terminal.paint(fold.push(_thought("\n\ntwo"), width=terminal.width))
+        await box.settle()
+        assert [row for row in box.standing() if row.strip()] == ["one", "two"], (
+            "and the row it needs is the row it takes, with nothing of the first frame left behind"
+        )
 
 
 _MIDWAY = (

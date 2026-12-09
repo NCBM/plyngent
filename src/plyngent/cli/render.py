@@ -122,6 +122,14 @@ DEFAULT_FOCUS = "main"
 
 CODE_INDENT = "  "
 
+THOUGHT_ROWS = 5
+"""The most rows a thought is drawn in: the room a region gives it, and the whole of it, however much is said.
+
+A thought that outgrows the room keeps its *end*, which is where it was going rather than where it began.
+The room is not held open for a thought that does not fill it: what a region does not use is a row of the
+conversation under it, and a thought one row long has nothing to put in the other four.
+"""
+
 DEFAULT_WIDTH = 80
 """How wide a screen is taken to be when nobody says: the classic terminal, and what a lane with no
 screen to ask reads. A terminal passes its own every frame (:meth:`plyngent.cli.terminal.Terminal.width`).
@@ -140,9 +148,10 @@ type Thoughts = Literal["hide", "last5", "full"]
 """How much of what a model thought this run draws while it is thinking.
 
 ``hide`` draws none of it: a person who wants the conversation is not shown what led to it. ``last5``
-draws the end of the thinking in a region the terminal bounds, and takes the region down when the answer
-begins — so the screen it leaves behind is the one ``hide`` leaves, and the reason to choose it is
-watching a slow model work. ``full`` draws every row of it and keeps it, the way an answer is kept.
+draws the end of the thinking, in at most the five rows a region gives it (:data:`THOUGHT_ROWS`), and
+takes the region down when the answer begins — so the screen it leaves behind is the one ``hide`` leaves,
+and the reason to choose it is watching a slow model work. ``full`` draws every row of it and keeps it,
+the way an answer is kept.
 
 The words are declared here because they are three branches of :class:`Fold`; the file that sets one
 names this type and never spells it again (:class:`plyngent.config.DisplayFile`).
@@ -556,9 +565,18 @@ class Fold:
         blocks, self._text = markdown.chunks(self._text)
         for block in blocks:
             self._tail += self._rows(block, "thought", focus, width)
-        window = (*self._tail, *self._rows(self._text, "thought", focus, width))
+        window = self._room((*self._tail, *self._rows(self._text, "thought", focus, width)))
         self._window = window
         return Painted(lines, window)
+
+    def _room(self, window: tuple[Shown, ...]) -> tuple[Shown, ...]:
+        """One thought's rows, as many as it has and never more than the room it is given.
+
+        A thought that outgrows the room (:data:`THOUGHT_ROWS`) keeps the *end*, which is what a reader of
+        one needs. What it does not do is hold the room open: a thought one row long is one row, because
+        the rows a region does not use are rows the conversation under it does not get back.
+        """
+        return window[-THOUGHT_ROWS:]
 
     def standing(self) -> bool:
         """Whether a block is on the screen as a region, still being drawn."""
