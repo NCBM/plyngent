@@ -23,14 +23,19 @@ import asyncio
 import io
 import sys
 from pathlib import Path
-from typing import override
+from typing import TYPE_CHECKING, override
 
 import pytest
+from prompt_toolkit.input import create_pipe_input
+from prompt_toolkit.output.plain_text import PlainTextOutput
 
 from plyngent.cli import markdown
 from plyngent.cli.render import Painted, Shown
-from plyngent.cli.terminal import Terminal, Took
+from plyngent.cli.terminal import COST, FRAME, PRICED, Terminal, Took
 from tests.cli.screenbox import SUPPORTED, Grid, Screenbox
+
+if TYPE_CHECKING:
+    from prompt_toolkit.input import PipeInput
 
 PATIENCE = 10.0
 """How long a prompt may take to draw or to come back before the test calls it a hang."""
@@ -378,3 +383,126 @@ def test_the_replay_moves_and_erases_the_way_a_terminal_does() -> None:
 async def _later(box: Screenbox, text: str) -> None:
     await asyncio.sleep(0.3)
     box.type(text)
+
+
+class _Clock:
+    """A clock a test moves itself: how often a screen draws is a question about time, and a test waiting
+    for real seconds would be measuring the machine it runs on.
+    """
+
+    now: float
+
+    def __init__(self) -> None:
+        self.now = 0.0
+
+    def __call__(self) -> float:
+        return self.now
+
+    def advance(self, seconds: float) -> None:
+        self.now += seconds
+
+
+def _timed(keys: PipeInput, clock: _Clock) -> Terminal:
+    """A terminal with a screen behind it and no task drawing it: what these tests read is the cadence."""
+    stream = io.StringIO()
+    return Terminal(stream, stream, markdown=True, keys=keys, output=PlainTextOutput(stream), clock=clock)
+
+
+def test_a_frame_is_asked_for_at_a_rate_and_not_per_fragment() -> None:
+    """A stream arrives in far more fragments than a person reads screens, and laying a frame out is what
+    the loop pays for: a screen is asked for one at a time, and no oftener than it is read.
+    """
+    with create_pipe_input() as keys:
+        clock = _Clock()
+        terminal = _timed(keys, clock)
+
+        assert terminal.due(), "the first frame is asked for at once"
+        terminal.spent(0.002)
+        assert not terminal.due(), "and the next waits, however many fragments arrive meanwhile"
+
+        clock.advance(FRAME)
+        assert terminal.due(), "and is asked for once the time a frame is worth has gone by"
+
+
+def test_a_frame_that_costs_more_than_that_is_asked_for_less_often() -> None:
+    """A screen drawing twenty frames a second at 400ms each would spend the whole loop drawing, and the
+    loop is what reads the kernel: so a frame's price is what decides how soon the next one is asked for.
+    """
+    with create_pipe_input() as keys:
+        clock = _Clock()
+        terminal = _timed(keys, clock)
+
+        terminal.spent(0.4)
+        clock.advance(FRAME)
+        assert not terminal.due(), "a frame that cost 400ms is not asked for again after 50"
+
+        clock.advance(0.4 * COST)
+        assert terminal.due(), "and is asked for again once it has been paid for that many times over"
+
+
+def test_one_slow_frame_does_not_set_the_pace_of_the_ones_after_it() -> None:
+    """A frame is a measurement and a rate is a mean: the price is averaged over the last few frames.
+
+    One frame that landed on a garbage collection, or on the fragment that closed a block and wrote it
+    out, says nothing about the next — and a screen that decided from that single number would go quiet
+    for a second after every such fragment.
+    """
+    with create_pipe_input() as keys:
+        clock = _Clock()
+        terminal = _timed(keys, clock)
+        for _ in range(PRICED):
+            terminal.spent(0.001)
+            clock.advance(FRAME)
+
+        terminal.spent(0.4)
+        clock.advance(FRAME)
+        assert not terminal.due(), "the slow frame is part of the average, so the next one does wait a little"
+
+        clock.advance(0.4 * COST / PRICED)
+        assert terminal.due(), "and not the whole of its own price: among eight frames it counts an eighth"
+
+
+def test_a_lane_with_no_screen_has_every_frame_due() -> None:
+    """A stream has no block standing anywhere, so there is nothing to hold back from it: its bytes go out
+    as they are said, whatever a screen would have decided about the frame they are in.
+    """
+    terminal = Terminal(io.StringIO(), io.StringIO())
+
+    terminal.spent(0.4)
+
+    assert terminal.due(), "nothing here is laid out, so nothing here waits to be"
+
+
+@TERMINAL
+async def test_a_frame_that_says_what_the_screen_already_says_draws_nothing() -> None:
+    """A fragment the screen was not ready for arrives with the block exactly as the last frame left it.
+
+    Taking the region down and putting the same rows back is a frame of work for a screen that would say
+    the same thing afterwards — and there are hundreds of such fragments between two frames.
+    """
+    with Screenbox(width=WIDTH, height=HEIGHT) as box:
+        terminal, drawing = await _drawing(box)
+        await terminal.paint(Painted(window=(Shown("thinking", "thought"),)))
+        await box.settle()
+
+        before = len(box.raw())
+        await terminal.paint(Painted(window=(Shown("thinking", "thought"),)))
+        await box.settle()
+
+        assert box.raw()[before:] == "", "the same rows are not written again"
+        assert box.standing() == ["thinking"], "and the region is exactly where it was"
+        await _done(terminal, drawing)
+
+
+@TERMINAL
+async def test_a_frame_that_changes_one_row_draws_that_row() -> None:
+    with Screenbox(width=WIDTH, height=HEIGHT) as box:
+        terminal, drawing = await _drawing(box)
+        await terminal.paint(Painted(window=(Shown("thinking", "thought"),)))
+        await box.settle()
+
+        await terminal.paint(Painted(window=(Shown("thinking harder", "thought"),)))
+        await box.settle()
+
+        assert box.standing() == ["thinking harder"], "a block that grew is a frame that is drawn"
+        await _done(terminal, drawing)

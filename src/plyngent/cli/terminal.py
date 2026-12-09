@@ -43,6 +43,7 @@ from __future__ import annotations
 import asyncio
 import os
 import sys
+import time
 from contextlib import asynccontextmanager, contextmanager
 from enum import StrEnum
 from typing import TYPE_CHECKING, cast
@@ -89,6 +90,24 @@ if TYPE_CHECKING:
 FLOOR = 2
 """How few rows the region will hold even on a screen that has said nothing: a block must be readable while
 it is being written, and one row is not a block.
+"""
+
+FRAME = 0.05
+"""How long this screen leaves between two frames it lays out: twenty a second, which is more than a person
+reads, and the same answer whatever a fragment's own rate is.
+"""
+
+COST = 4
+"""How many times over a frame must be paid for before the next is asked for: a screen whose frame costs a
+quarter of a second waits a second, so that drawing at all never becomes the work this client is doing.
+"""
+
+PRICED = 8
+"""How many frames a frame's price is averaged over: one frame is a measurement, and a rate is a mean.
+
+A frame costs what the block is long, so the price rises as an answer grows — and the one fragment that
+closes a block writes it out as rows, which is a second kind of work in the same count. A pace taken from
+either alone is a pace taken from an outlier.
 """
 
 PLAIN: list[Processor] = []
@@ -187,6 +206,10 @@ class Terminal:
     _stopped: bool
     _answerable: bool
     _drawing: asyncio.Task[None] | None
+    _clock: Callable[[], float]
+    _framed_at: float
+    _pause: float
+    _costs: tuple[float, ...]
     on_prompt: Callable[[], None] | None
     """What to tell whoever is keeping a picture of the rows when a prompt takes the screen: the rows it was
     holding have been read, and it may not draw them again afterwards."""
@@ -206,6 +229,7 @@ class Terminal:
         completer: Completer | None = None,
         keys: Input | None = None,
         output: Output | None = None,
+        clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self._events = events
         self._notices = notices
@@ -214,6 +238,12 @@ class Terminal:
         self._display = events if markdown else notices
         self._markdown = markdown
         self._color = color
+        # How often a frame may be laid out, and what the last one cost: a screen whose frames are read as
+        # they are drawn is asked for one by the loop, so when it may be drawn belongs to the screen.
+        self._clock = clock
+        self._framed_at = 0.0
+        self._pause = 0.0
+        self._costs = ()
         self._outs = {}
         self._device = None
         self._app = None
@@ -324,6 +354,36 @@ class Terminal:
                 above = 0
         return max(FLOOR, height - above - 1)
 
+    def due(self) -> bool:
+        """Whether this screen is ready to lay out another frame.
+
+        A block being written is laid out again on every fragment that reaches it, and laying one out costs
+        what the block is long — a stream that arrives in hundreds of fragments an answer a few rows at a
+        time is thousands of layouts of the whole of it, and the loop that reads the kernel is the one
+        paying for them. What a person sees, though, is one screen of it, and a person does not read twenty
+        screens a second. So a frame is asked for at a rate and not per fragment (:data:`FRAME`), and a
+        screen whose frame turns out to cost more than that is asked for one less often than that — as
+        often as it can afford and not as often as fragments arrive (:data:`COST`). What arrives in between
+        is not dropped: the text is gathered and laid out, whole, by the next frame that is drawn.
+
+        A lane with no screen to own has nothing to lay out, so everything is due.
+        """
+        return self._app is None or self._clock() - self._framed_at >= self._pause
+
+    def spent(self, seconds: float) -> None:
+        """Say how long laying out the frame just asked for took, so the next one waits its own price.
+
+        The price is averaged over the last few frames (:data:`PRICED`), because one frame is not a rate: a
+        frame that happened to land on a garbage collection, or on the one fragment that closed a block and
+        wrote it out, says nothing about the next one — and a screen that decided its whole pace from that
+        single number would go quiet for a second after every such fragment and never come back.
+        """
+        if self._app is None:
+            return
+        self._framed_at = self._clock()
+        self._costs = (*self._costs[-PRICED:], seconds)
+        self._pause = max(FRAME, sum(self._costs) / len(self._costs) * COST)
+
     # -- living and dying ------------------------------------------------------------
 
     async def run(self) -> None:
@@ -419,9 +479,16 @@ class Terminal:
 
         The region goes *before* the rows are written: a frame is one statement about the screen, and what
         the block held has been decided by it — either committed, or replaced by what follows.
+
+        A frame that changes nothing on the screen is not drawn at all. That is the difference between a
+        fragment and a *drawn* fragment: a fragment the screen was not ready for arrives with the block
+        exactly as the last frame left it (:meth:`plyngent.cli.render.Fold.push`), and taking the region
+        down and putting the same rows back would be a frame of work for a screen that says the same thing.
         """
         if self._app is None:
             self._write(self._events, (*painted.lines, *painted.window))
+            return
+        if not painted.lines and painted.window[-self.cap :] == self._rows:
             return
         await self.show(())
         if painted.lines:

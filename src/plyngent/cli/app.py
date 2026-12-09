@@ -564,8 +564,17 @@ class App:
         The two streams are written apart for the reason they exist: what the kernel said goes where the
         conversation goes, and where this client thinks it is goes to the notices, so nothing a frontend
         worked out by itself lands among the kernel's own words.
+
+        Whether this frame is one the screen draws is the screen's own answer (:meth:`Terminal.due`), and
+        what the one that is drawn cost is said back to it (:meth:`Terminal.spent`). A fragment that arrives
+        before the screen is ready is still read — the fold gathers its text, and the frame after it lays the
+        block out whole — so holding a frame back is never a word lost.
         """
-        frame = self._stage.push(event, width=self._terminal.width)
+        draw = self._terminal.due()
+        begin = time.monotonic()
+        frame = self._stage.push(event, width=self._terminal.width, draw=draw)
+        if draw:
+            self._terminal.spent(time.monotonic() - begin)
         if frame.said.lines or frame.said.window:
             await self._terminal.paint(frame.said)
         if frame.told:

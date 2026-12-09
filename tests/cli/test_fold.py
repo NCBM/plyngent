@@ -175,6 +175,55 @@ def test_a_block_that_closed_is_final_and_the_one_being_written_is_the_window() 
     assert closed.window == (Shown("and a second", "assistant"),), "the next block is the new window"
 
 
+def test_a_fragment_the_screen_is_not_drawing_is_gathered_and_not_laid_out() -> None:
+    """A frame nobody draws leaves the block standing where the last one drew it.
+
+    Laying a block out costs what the block is long and not what the fragment was, and a stream is
+    hundreds of fragments a second — so the text of the ones between two frames waits for the frame that
+    is drawn, which lays out all of it. Nothing may be dropped on the way: what a person reads next is the
+    whole of what was said, not the part of it that arrived after the last frame.
+    """
+    fold = Fold(markdown=True)
+
+    drawn = fold.push(_delta("first "), width=80)
+    waiting = fold.push(_delta("second"), width=80, draw=False)
+
+    assert waiting.window == drawn.window, "the block is where it stands, and the frame draws nothing again"
+    later = fold.push(_delta(" third"), width=80)
+    assert later.window == (Shown("first second third", "assistant"),), (
+        "and the frame that is drawn lays out everything that arrived in between"
+    )
+
+
+def test_a_thought_the_screen_is_not_drawing_is_drawn_whole_by_the_next_frame() -> None:
+    fold = Fold(markdown=True)
+
+    drawn = fold.push(_thought("thinking "), width=80)
+    waiting = fold.push(_thought("about it"), width=80, draw=False)
+
+    assert waiting.window == drawn.window, "a thought the region is not drawing is not drawn anywhere else"
+    later = fold.push(_thought(" still"), width=80)
+    assert [row.text for row in later.window] == ["thinking about it still"], "and its text was not lost"
+
+
+def test_a_row_that_is_final_does_not_wait_for_the_screen_to_be_ready() -> None:
+    """A call is a row of its own, and a frame that is not drawn is about the block being written only.
+
+    Laying one row out costs one row, and a person watching a run sees a call when it happened — so what a
+    fragment held back did not hold back is the block it was in, which becomes final as it always did.
+    """
+    fold = Fold(markdown=True)
+
+    _ = fold.push(_delta("half a sentence"), width=80)
+    quiet = fold.push(_delta(" and more"), width=80, draw=False)
+
+    assert quiet.lines == (), "a fragment is not a row, so it settles nothing"
+    assert fold.push(_tool()).lines == (
+        Shown("half a sentence and more", "assistant"),
+        Shown("Calling execute", "tool"),
+    ), "the block the call interrupted became final, and the call is written under it"
+
+
 def test_the_message_the_fragments_add_up_to_is_not_said_twice_on_a_screen_either() -> None:
     fold = Fold(markdown=True)
 

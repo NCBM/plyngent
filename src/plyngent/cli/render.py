@@ -390,7 +390,9 @@ class Fold:
         self._spoke = None
         self._part = "assistant"
 
-    def push(self, event: AnyEvent, *, focus: str = DEFAULT_FOCUS, width: int = DEFAULT_WIDTH) -> Painted:
+    def push(
+        self, event: AnyEvent, *, focus: str = DEFAULT_FOCUS, width: int = DEFAULT_WIDTH, draw: bool = True
+    ) -> Painted:
         """What this event puts on the screen, in the order it is written.
 
         Only the two kinds of message that arrive in pieces are read here; everything else is one event
@@ -399,16 +401,21 @@ class Fold:
 
         A ``Batch`` is unfolded first, for the reason the renderer unfolds one: coalescing is a transport
         fact, and a fragment inside a batch is a fragment all the same.
+
+        ``draw`` is whether this frame is one a screen is going to show. A fragment that arrives between two
+        frames is still *gathered* — the text is the block's, and nothing may be dropped — but the block is
+        not laid out again until a frame that is drawn asks for it, because laying out a block costs what
+        the block is long and not what the row added to it was (see :meth:`plyngent.cli.terminal.Terminal.due`).
         """
         if isinstance(event, Batch):
             lines: tuple[Shown, ...] = ()
             for item in event.items:
-                lines += self.push(item, focus=focus, width=width).lines
+                lines += self.push(item, focus=focus, width=width, draw=draw).lines
             return Painted(lines, self._window)
         if isinstance(event, AssistantDelta):
-            return self._gathered(event, "assistant", focus, width)
+            return self._gathered(event, "assistant", focus, width, draw=draw)
         if isinstance(event, AssistantThought):
-            return self._thinking(event, focus, width)
+            return self._thinking(event, focus, width, draw=draw)
         if isinstance(event, AssistantText):
             return self._answered(event, focus, width)
         closed = self._closed(focus, width)
@@ -455,12 +462,23 @@ class Fold:
             return
         self._text, self._window, self._tail = "", (), ()
 
-    def _gathered(self, event: AssistantDelta | AssistantThought, part: Role, focus: str, width: int) -> Painted:
+    def _gathered(
+        self,
+        event: AssistantDelta | AssistantThought,
+        part: Role,
+        focus: str,
+        width: int,
+        *,
+        draw: bool = True,
+    ) -> Painted:
         """One fragment: whatever it finished becomes final, and the rest is the block still being written.
 
         ``part`` is which of the two a fragment belongs to, and it is the *closing* rule as well as the
         drawing one: a thought and the answer it led to are two blocks, so the thought is finished the
         moment the answer starts, and neither is held across the other.
+
+        A frame that is not drawn adds the text and nothing else: what it would have laid out is laid out
+        by the next frame that is, from the whole of what has been gathered by then.
         """
         # Another turn talking before this one closed: nothing can be held from two turns at once, because
         # the screen is one column and only one of them can be the open one. A new turn also starts its own
@@ -481,6 +499,8 @@ class Fold:
         if part == "assistant":
             self._spoke = (self._who, self._turn)
         self._text += event.text
+        if not draw:
+            return Painted(started, self._window)
         if not self._markdown:
             whole, self._text = _ended(self._text)
             return Painted(started + tuple(_named(event.session, focus, Shown(line, part)) for line in whole))
@@ -490,7 +510,7 @@ class Fold:
         self._window = window
         return Painted(lines, window)
 
-    def _thinking(self, event: AssistantThought, focus: str, width: int) -> Painted:
+    def _thinking(self, event: AssistantThought, focus: str, width: int, *, draw: bool = True) -> Painted:
         """One fragment of what the model is thinking, drawn the way this run asked for it.
 
         ``full`` is the machinery above, because a thought a run asked to read is kept the way an answer
@@ -499,12 +519,12 @@ class Fold:
         it go.
         """
         if self._thoughts == "full":
-            return self._gathered(event, "thought", focus, width)
+            return self._gathered(event, "thought", focus, width, draw=draw)
         if self._thoughts == "hide":
             return self._closed(focus, width)
-        return self._scrolled(event, focus, width)
+        return self._scrolled(event, focus, width, draw=draw)
 
-    def _scrolled(self, event: AssistantThought, focus: str, width: int) -> Painted:
+    def _scrolled(self, event: AssistantThought, focus: str, width: int, *, draw: bool = True) -> Painted:
         """One fragment of a thought, drawn in the region and nowhere else.
 
         Nothing here becomes a line: the rows are the block still being written, and the screen takes them
@@ -525,6 +545,8 @@ class Fold:
             # the setting that says the thinking itself belongs in the lane.
             return Painted(lines)
         self._text += event.text
+        if not draw:
+            return Painted(lines, self._window)
         blocks, self._text = markdown.chunks(self._text)
         for block in blocks:
             self._tail += self._rows(block, "thought", focus, width)
@@ -754,12 +776,17 @@ class Stage:
         """
         self._mode = mode
 
-    def push(self, event: AnyEvent, *, width: int = DEFAULT_WIDTH) -> Frame:
-        """What this event puts on the screen, as the conversation and as this client's own rows."""
+    def push(self, event: AnyEvent, *, width: int = DEFAULT_WIDTH, draw: bool = True) -> Frame:
+        """What this event puts on the screen, as the conversation and as this client's own rows.
+
+        ``draw`` is whether this frame is one the screen is going to show. What a fragment arriving between
+        two frames still does is gather its text — nothing is dropped for not being drawn — and the block it
+        belongs to is laid out by the next frame that is (:meth:`Fold.push`).
+        """
         if isinstance(event, Batch):
             frame = Frame()
             for item in event.items:
-                one = self.push(item, width=width)
+                one = self.push(item, width=width, draw=draw)
                 frame = Frame(Painted(frame.said.lines + one.said.lines, one.said.window), (*frame.told, *one.told))
             return frame
         if isinstance(event, AssistantText | AssistantDelta | AssistantThought):
@@ -768,12 +795,12 @@ class Stage:
                 # What a person was shown is the fold's answer; what a person was *sent* is this one, and
                 # it is the only half of the pair this client can vouch for (:meth:`_unthought`).
                 self._thought = True
-            return Frame(said=self._said(event, width))
+            return Frame(said=self._said(event, width, draw=draw))
         if isinstance(event, Routed):
             return self._routed(event, width)
         if isinstance(event, ModelSet):
             return self._modeled(event, width)
-        return Frame(said=self._said(event, width), told=self._noticed(event))
+        return Frame(said=self._said(event, width, draw=draw), told=self._noticed(event))
 
     def disown(self) -> None:
         """Drop what the answer is holding, for a prompt that is about to draw its row under it.
@@ -805,13 +832,13 @@ class Stage:
             return Frame()
         return Frame(said=self._fold.push(event, focus=self._session, width=width), told=(self._status(event.session),))
 
-    def _said(self, event: AnyEvent, width: int) -> Painted:
+    def _said(self, event: AnyEvent, width: int, *, draw: bool = True) -> Painted:
         """The conversation's own rows for one event, with this stage's row where it belongs."""
         if isinstance(event, AssistantText | AssistantDelta | AssistantThought):
             # Only a fragment needs the fold's own rules: what it is holding, and the message it adds up
             # to. Everything else is one event with its rows in it, and this is what ``Fold``
             # would have done with it — with the one answer a stage has and a fold does not.
-            said = self._fold.push(event, focus=self._session, width=width)
+            said = self._fold.push(event, focus=self._session, width=width, draw=draw)
             if not isinstance(event, AssistantText) or self._fold.standing():
                 return said
             # The message that ended the answer: the rows that were waiting for it go out after it, which

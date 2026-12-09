@@ -8,7 +8,7 @@ clock, so the duration it would read is whatever the machine happened to take.
 
 from __future__ import annotations
 
-from plyngent.cli.render import BAR, CORNER, DIFF_ROWS, Frame, Painted, Stage, render, workspace_label
+from plyngent.cli.render import BAR, CORNER, DIFF_ROWS, Frame, Painted, Shown, Stage, render, workspace_label
 from plyngent.wire.event import (
     AssistantDelta,
     AssistantText,
@@ -224,6 +224,22 @@ def test_a_batch_is_worth_the_same_screen() -> None:
     in_one = together.push(Batch(items=events))
 
     assert in_one == separately, "coalescing is a transport fact, so a person reads the same rows"
+
+
+def test_a_fragment_the_screen_is_not_drawing_is_drawn_whole_by_the_next_frame() -> None:
+    """A fragment is handed over one at a time and drawn at a rate: the frames in between keep the block
+    where it stands, and the one that is drawn lays out everything that arrived while they did not.
+    """
+    stage = Stage(session=SESSION, workspace=WORKSPACE, markdown=True)
+
+    _ = stage.push(AssistantDelta(session=SESSION, turn=1, text="half a "), width=80)
+    waiting = stage.push(AssistantDelta(session=SESSION, turn=1, text="sentence"), width=80, draw=False)
+
+    assert waiting.said.window == (Shown("half a", "assistant"),), "the block stands where it was last drawn"
+    drawn = stage.push(AssistantDelta(session=SESSION, turn=1, text=" whole"), width=80)
+    assert drawn.said.window == (Shown("half a sentence whole", "assistant"),), (
+        "and the frame that is drawn lays out the whole of it, not only what arrived after the last one"
+    )
 
 
 def test_a_change_is_said_without_its_difference_when_asked() -> None:
