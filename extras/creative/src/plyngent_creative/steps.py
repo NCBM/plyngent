@@ -230,7 +230,7 @@ def _sent(data: object, where: str) -> str | AnyCommand:
         return data
     held = _object(data, where)
     try:
-        return cast("AnyCommand", msgspec.json.decode(json.dumps(held), type=AnyCommand))
+        return msgspec.json.decode(json.dumps(held), type=AnyCommand)
     except msgspec.ValidationError as exc:
         msg = f"{where} sends a command the contract does not have: {exc}"
         raise ScriptError(msg) from exc
