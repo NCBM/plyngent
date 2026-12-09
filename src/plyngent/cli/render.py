@@ -32,6 +32,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal, assert_never
 
+from msgspec.structs import replace
 from prompt_toolkit.styles import Style
 
 from plyngent.cli import markdown
@@ -108,10 +109,13 @@ from plyngent.wire.query import (
 from plyngent.wire.scope import CancelReason
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Iterator, Mapping, Sequence
 
     from plyngent.wire.ask import AnyAsk
     from plyngent.wire.event import AnyEvent, ListedSession
+
+type _Fragment = AssistantDelta | AssistantThought
+"""One piece of one half of an answer, before the message it adds up to exists."""
 
 DEFAULT_FOCUS = "main"
 """The session a single-session run shows bare."""
@@ -400,7 +404,9 @@ class Fold:
         and no closed set to keep in step with :func:`render`'s.
 
         A ``Batch`` is unfolded first, for the reason the renderer unfolds one: coalescing is a transport
-        fact, and a fragment inside a batch is a fragment all the same.
+        fact, and a fragment inside a batch is a fragment all the same. What it is unfolded into is the
+        *runs* of fragments it holds (:func:`_runs`), so a message carrying a hundred pieces costs one block
+        laid out rather than a hundred.
 
         ``draw`` is whether this frame is one a screen is going to show. A fragment that arrives between two
         frames is still *gathered* — the text is the block's, and nothing may be dropped — but the block is
@@ -409,7 +415,7 @@ class Fold:
         """
         if isinstance(event, Batch):
             lines: tuple[Shown, ...] = ()
-            for item in event.items:
+            for item in _runs(event.items):
                 lines += self.push(item, focus=focus, width=width, draw=draw).lines
             return Painted(lines, self._window)
         if isinstance(event, AssistantDelta):
@@ -779,13 +785,17 @@ class Stage:
     def push(self, event: AnyEvent, *, width: int = DEFAULT_WIDTH, draw: bool = True) -> Frame:
         """What this event puts on the screen, as the conversation and as this client's own rows.
 
+        A ``Batch`` is read as the runs of fragments it is made of (:func:`_runs`): a hundred pieces of one
+        answer are one piece of it, so the message a client was sent for being behind costs one block laid
+        out.
+
         ``draw`` is whether this frame is one the screen is going to show. What a fragment arriving between
         two frames still does is gather its text — nothing is dropped for not being drawn — and the block it
         belongs to is laid out by the next frame that is (:meth:`Fold.push`).
         """
         if isinstance(event, Batch):
             frame = Frame()
-            for item in event.items:
+            for item in _runs(event.items):
                 one = self.push(item, width=width, draw=draw)
                 frame = Frame(Painted(frame.said.lines + one.said.lines, one.said.window), (*frame.told, *one.told))
             return frame
@@ -1729,3 +1739,36 @@ def _ended(text: str) -> tuple[tuple[str, ...], str]:
 def _named(session: str, focus: str, shown: Shown) -> Shown:
     """One line with its session named the way every line of that event is named."""
     return Shown(_joined(session, focus, shown.text), shown.role)
+
+
+def _runs(items: Sequence[AnyEvent]) -> Iterator[AnyEvent]:
+    """The items of a batch as the runs of one half of one turn that are in it.
+
+    A batch is what a client that fell behind is sent, so the work of reading one must not grow with how
+    many fragments it was made of: laying the block out once per fragment would make one batch cost a
+    hundred layouts of the whole of it, and the client that could not afford one is then asked for a
+    hundred. Consecutive pieces of one answer, of one turn, are therefore handed on as one fragment that
+    carries both, which is the same text in the same order. Everything else keeps its place, because the
+    order of a batch is the order it was said in.
+    """
+    run: list[_Fragment] = []
+    for item in items:
+        if isinstance(item, AssistantDelta | AssistantThought):
+            if run and (type(item) is not type(run[0]) or (item.session, item.turn) != (run[0].session, run[0].turn)):
+                yield _together(run)
+                run = []
+            run.append(item)
+            continue
+        if run:
+            yield _together(run)
+            run = []
+        yield item
+    if run:
+        yield _together(run)
+
+
+def _together(run: list[_Fragment]) -> AnyEvent:
+    """One fragment carrying the words of several, numbered as the first of them was."""
+    if len(run) == 1:
+        return run[0]
+    return replace(run[0], text="".join(piece.text for piece in run))

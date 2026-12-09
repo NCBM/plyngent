@@ -30,7 +30,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 from plyngent.cli import markdown
-from plyngent.cli.render import Fold, Shown, Thoughts
+from plyngent.cli.render import Fold, Painted, Shown, Thoughts
 from plyngent.cli.terminal import Terminal
 from plyngent.wire.event import (
     AnyEvent,
@@ -155,6 +155,36 @@ def test_a_batch_is_folded_the_way_its_items_would_have_been() -> None:
     assert fold.push(Batch(items=(_delta("one\n"), _delta("two")))).lines == (Shown("one", "assistant"),), (
         "coalescing is a transport fact: a fragment in a batch is held exactly like one on its own"
     )
+
+
+def test_the_pieces_of_one_answer_in_a_batch_are_laid_out_as_one_block(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A batch is what a client that fell behind is sent, so reading one may not cost one layout per piece.
+
+    The rows are the same either way — a batch is a transport fact — and what must differ is the *work*:
+    a hundred layouts of a growing block is what made the client fall behind in the first place.
+    """
+    laid: list[int] = []
+    original = markdown.lines
+
+    def counted(block: str, *, width: int) -> tuple[str, ...]:
+        laid.append(len(block))
+        return original(block, width=width)
+
+    monkeypatch.setattr(markdown, "lines", counted)
+    pieces = tuple(_delta(f"part{number} ") for number in range(40))
+
+    batched = Fold(markdown=True).push(Batch(items=pieces), width=200)
+    layouts_in_one = len(laid)
+    laid.clear()
+
+    separate = Fold(markdown=True)
+    drawn = Painted()
+    for one in pieces:
+        drawn = separate.push(one, width=200)
+
+    assert batched.window == drawn.window, "one block, and the same rows as the pieces laid out one at a time"
+    assert layouts_in_one == 1, "one block laid out once, whatever it was carried in"
+    assert len(laid) == len(pieces), "where the same pieces one at a time cost a layout each"
 
 
 def test_a_line_from_another_session_is_named_like_every_line_of_that_session() -> None:
