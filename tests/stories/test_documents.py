@@ -43,6 +43,11 @@ def _told_of(request: Request) -> str:
     return said.text
 
 
+def _results(request: Request) -> tuple[str, ...]:
+    """Every result the model had been given by the end of one round, oldest first."""
+    return tuple(message.text for message in request.messages if isinstance(message, Result))
+
+
 def _file(story: Story, name: str = "notes.txt", content: str = "hi") -> Path:
     """A file in the story's workspace, put there before the story says anything."""
     path = story.workspace / name
@@ -482,9 +487,9 @@ async def test_a_numbered_edit_refuses_an_edge_line_that_is_not_the_one_there(st
 
     said = (await _told(story)).splitlines()
     assert said == [
-        "notes.txt: the line before line 2 is not what this call says it is",
+        "notes.txt: line 1 does not end with what before gave",
         "hint: read(path=notes.txt, offset=0, limit=3, with_lineno=true) — read it before changing it",
-    ], "the refusal says which edge, and offers the read that would show it"
+    ], "the refusal says which edge and which way it disagrees, and offers the read that would show it"
     assert "one" not in said[0], "a sentence that quoted the line would let a caller read the file without reading it"
     assert note.read_text(encoding="utf-8") == "one\ntwo\nthree\n", "nothing was written"
 
@@ -516,6 +521,62 @@ async def test_an_anchor_shorter_than_its_line_is_the_arguments(story_with: Scri
         "notes.txt: after is 30 characters, and an anchor is the whole line or its first 50"
     ), "the rule is stated with the length the call gave, so the next call can meet it"
     assert note.read_text(encoding="utf-8") == f"one\nmid\n{long}\n", "an argument the tool cannot use changes nothing"
+
+
+async def test_an_anchor_that_disagrees_says_which_way(story_with: Scripted) -> None:
+    story = await story_with(
+        calling("read", {"path": "notes.txt", "with_lineno": True}),
+        calling(
+            "edit_lineno",
+            {
+                "path": "notes.txt",
+                "start_line": 2,
+                "end_line": 2,
+                "new_content": "TWO\n",
+                "before": "ono",
+                "after": "three",
+            },
+        ),
+        calling(
+            "edit_lineno",
+            {
+                "path": "notes.txt",
+                "start_line": 2,
+                "end_line": 2,
+                "new_content": "TWO\n",
+                "before": None,
+                "after": "three",
+            },
+        ),
+        calling(
+            "edit_lineno",
+            {
+                "path": "notes.txt",
+                "start_line": 2,
+                "end_line": 2,
+                "new_content": "TWO\n",
+                "before": "one",
+                "after": "there",
+            },
+        ),
+        text("done"),
+    )
+    note = _file(story, "notes.txt", "one\ntwo\nthree\n")
+
+    await story.type("say the wrong thing about each edge in turn")
+    await story.answer("y")
+    await story.finished()
+
+    said = tuple(result.splitlines()[0] for result in _results(story.requests()[-1])[1:])
+    assert said == (
+        "notes.txt: line 1 does not end with what before gave",
+        "notes.txt: there is a line above the range, so before has to repeat it",
+        "notes.txt: line 3 does not start with what after gave",
+    ), "each refusal names its edge and the one thing that disagreed, so the next call can pass"
+    assert all("hint: read(" in result for result in _results(story.requests()[-1])[1:]), (
+        "every one of them offers the read that shows the line it is about"
+    )
+    assert note.read_text(encoding="utf-8") == "one\ntwo\nthree\n", "no call was good enough to write"
 
 
 async def test_a_range_that_is_the_whole_file_names_the_tool_that_replaces_one(story_with: Scripted) -> None:
@@ -655,16 +716,29 @@ async def test_an_anchor_may_drop_the_spaces_at_the_end_of_its_line(story_with: 
                 "after": "three",
             },
         ),
+        calling("read", {"path": "notes.txt", "with_lineno": True}),
+        calling(
+            "edit_lineno",
+            {
+                "path": "notes.txt",
+                "start_line": 3,
+                "end_line": 3,
+                "new_content": "THREE\n",
+                "before": "TWO",
+                "after": "four",
+            },
+        ),
         text("done"),
     )
-    note = _file(story, "notes.txt", "one   \ntwo\nthree\n")
+    note = _file(story, "notes.txt", "one   \ntwo\nthree   \nfour   \n")
 
-    await story.type("change the middle line, copying the one above without its trailing spaces")
+    await story.type("change two lines in turn, copying each edge without its trailing spaces")
     await story.answer("y")
     await story.finished()
 
-    assert note.read_text(encoding="utf-8") == "one   \nTWO\nthree\n", (
-        "trailing spaces are invisible in a numbered read, so dropping them cannot be a refusal"
+    assert note.read_text(encoding="utf-8") == "one   \nTWO\nTHREE\nfour   \n", (
+        "trailing spaces are invisible in a numbered read, so dropping them cannot be a refusal on either"
+        " side of the range"
     )
 
 

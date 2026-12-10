@@ -708,11 +708,21 @@ class EditLinenoArgs(ToolArgs, kw_only=True):
 
     To append, use ``start_line = end_line = one past the last line``, with the last line already read.
 
-    ``before`` and ``after`` say what sits at the range's edges: ``before`` is the line above it and
-    ``after`` the line below it, each given as the whole of that line, or its last fifty characters
-    above the range and its first fifty below. ``null`` is that there is no such line, ``""`` is that
-    it is an empty one, so the empty string in ``new_content`` is an instruction to delete while the
-    empty string here is a fact about the file.
+    **A replace is taken back to nothing else.** A call that says "lines 40-42 hold this" and puts the
+    same words back below 42 grows a file by a paragraph, and nothing in the edit itself can tell that
+    from what was asked for. So ``before`` and ``after`` are what says the range is the one meant:
+    ``before`` repeats line ``start_line - 1`` and ``after`` repeats line ``end_line + 1``, the two lines
+    the edit leaves alone. Neither is written anywhere.
+
+    Each is that line's own text as the numbered read showed it, with the ``12|`` in front taken off —
+    an anchor carrying a line number is not the line, and does not match. Copying the whole line is
+    always enough, however long it is, and is the form to use: a line longer than fifty characters may
+    also be given by its tail above the range or its head below, and never by fewer than fifty.
+
+    ``null`` is that there is no such line, which is the top of the file for ``before`` and the bottom
+    for ``after``; ``""`` is that the line is blank. So an empty ``new_content`` is an instruction to
+    delete while an empty ``before`` is a fact about the file. Both edges are required, so a read whose
+    window stops at the range does not carry them: read one line either side before naming it.
     """
 
     path: str
@@ -777,16 +787,17 @@ def _unanchored(args: EditLinenoArgs, lines: list[str]) -> ToolResult | None:
 
     A numbered edit is the one edit that carries none of the text it replaces, so the call repeats
     what sits just outside the range: ``before`` is the line above it and ``after`` the line below,
-    with ``None`` saying there is no such line. Both are compared the way a reader copies them, so
-    the line above is taken by its end with its trailing spaces gone, and the line below from its
-    start, where the indentation is the evidence.
+    with ``None`` saying there is no such line. Both are compared the same way — the trailing whitespace
+    the numbered read added is gone from either side — and then by the end above the range and by the
+    start below, because those are the ends a reader copies: the one nearest the edit, and the one whose
+    indentation is the evidence.
 
     A range that reaches both ends of a file that has lines is a whole-file replacement: it has no
     edge to anchor on, and ``write_file`` is the tool that replaces a file.
     """
     count = len(lines)
     above = lines[args.start_line - 2].rstrip() if args.start_line > 1 else None
-    below = lines[args.end_line].rstrip("\r\n") if args.end_line < count else None
+    below = lines[args.end_line].rstrip() if args.end_line < count else None
     if above is None and below is None and count > 0:
         return ToolResult.of(
             Failure.ARGS,
@@ -794,8 +805,8 @@ def _unanchored(args: EditLinenoArgs, lines: list[str]) -> ToolResult | None:
             f"{WRITE_FILE.name} replaces a file",
         )
     for side, said, line, number, at_end in (
-        ("before", args.before, above, args.start_line, True),
-        ("after", args.after, below, args.end_line, False),
+        ("before", args.before, above, args.start_line - 1, True),
+        ("after", args.after, below, args.end_line + 1, False),
     ):
         unmet = _edge_problem(side, said, line, number=number, at_end=at_end)
         if unmet is None:
@@ -816,25 +827,39 @@ def _edge_problem(
 ) -> tuple[Failure, str] | None:
     """What is wrong with one edge's restatement: the shape of it, the line it names, or nothing.
 
-    The three states are told apart by the one sentence that says the edge is not what the call says
-    it is, and never by quoting the line: an answer that quoted it would let a caller learn the file
-    from a refusal and stop reading.
+    Three states are told apart, and each is a fact about the *call* rather than about the file: which
+    side has nothing there, an anchor longer than the line it names, and an anchor that is not that
+    line's tail or its head. The wording is the difference the model needs, and it costs no round trip
+    for a call that did read the line and copied it wrong; a sentence that said only "this is not the
+    line" left it unable to tell what to change.
+
+    What is never said is the line itself, or how much of its beginning happens to agree: an answer
+    that either of them carried would let a caller learn the file from a refusal and stop reading.
     """
     if line is None and said is None:
         return None
+    where = "above" if at_end else "below"
     if line is None or said is None:
-        return Failure.BLOCKED, f"the line {side} line {number} is not what this call says it is"
-    anchor = said.rstrip() if at_end else said
-    needed = min(_ANCHOR_CHARS, len(line.rstrip()))
+        unmet = (
+            f"there is no line {where} the range, so {side} has to be null"
+            if line is None
+            else f"there is a line {where} the range, so {side} has to repeat it"
+        )
+        return Failure.BLOCKED, unmet
+    anchor = said.rstrip()
+    needed = min(_ANCHOR_CHARS, len(line))
     if len(anchor) < needed:
         edge = "last" if at_end else "first"
         return (
             Failure.ARGS,
             f"{side} is {len(anchor)} characters, and an anchor is the whole line or its {edge} {_ANCHOR_CHARS}",
         )
+    if len(anchor) > len(line):
+        return Failure.BLOCKED, f"{side} is longer than the line {where} the range"
     agrees = line.endswith(anchor) if at_end else line.startswith(anchor)
     if not agrees:
-        return Failure.BLOCKED, f"the line {side} line {number} is not what this call says it is"
+        edge = "end" if at_end else "start"
+        return Failure.BLOCKED, f"line {number} does not {edge} with what {side} gave"
     return None
 
 
