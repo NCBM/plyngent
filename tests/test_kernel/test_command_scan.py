@@ -4,11 +4,13 @@ import base64
 
 from plyngent.kernel.command_scan import (
     Code,
+    Review,
     basename,
     code_of,
     escalators_in_chain,
     git_is_irreversible,
     is_interpreter,
+    reasons_for,
     unwrap_command,
 )
 
@@ -311,3 +313,41 @@ def test_is_interpreter_ignores_version_suffix() -> None:
     assert not is_interpreter("od")
     assert not is_interpreter("phpmyadmin")
     assert not is_interpreter("")
+
+
+def test_a_program_a_find_option_runs_is_read_out_of_the_arguments() -> None:
+    """The command is ``find``, and the program it runs is not named as the command."""
+    scan = unwrap_command(["find", ".", "-name", "*.pyc", "-exec", "rm", "{}", ";"])
+
+    assert scan.base == "find", "the command itself is still a find"
+    assert scan.nested == (("rm", "{}"),), "and what it runs is its own argv, terminator and all"
+
+
+def test_every_find_exec_option_and_both_terminators_are_read() -> None:
+    for option in ("-exec", "-execdir", "-ok", "-okdir"):
+        scan = unwrap_command(["find", ".", option, "rm", "{}", ";"])
+        assert scan.nested == (("rm", "{}"),), option
+    plus = unwrap_command(["find", ".", "-exec", "rm", "{}", "+"])
+
+    assert plus.nested == (("rm", "{}"),), "GNU's ``+`` ends one as surely as ``;`` does"
+    assert unwrap_command(["find", ".", "-name", "x"]).nested == (), "a find that runs nothing says so"
+    assert unwrap_command(["find", ".", "-exec", "rm"]).nested == (("rm",),), (
+        "a terminator nobody wrote is read as the end, so the judgement errs towards asking"
+    )
+    assert unwrap_command(["ls", "-exec", "rm"]).nested == (), "only find has this shape"
+
+
+def test_a_program_inside_a_find_argument_is_judged_as_a_command() -> None:
+    reasons = reasons_for(["find", ".", "-exec", "sudo", "id", ";"])
+
+    assert [reason.kind for reason in reasons] == [Review.ESCALATION], "the sudo is the thing to ask about"
+    assert reasons[0].detail == "sudo"
+
+
+def test_find_delete_cannot_be_undone() -> None:
+    """What the predicates matched is a rule this build never saw, which is why it is a reason."""
+    reasons = reasons_for(["find", ".", "-name", "*.pyc", "-delete"])
+
+    assert [reason.kind for reason in reasons] == [Review.IRREVERSIBLE]
+    assert reasons[0].detail == "find -delete"
+    assert reasons_for(["find", ".", "-name", "*.pyc"]) == (), "a find that only looks is a read"

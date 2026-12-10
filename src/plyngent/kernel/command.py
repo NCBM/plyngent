@@ -129,6 +129,11 @@ def match(argv: Sequence[str], denylist: frozenset[str]) -> tuple[DenylistHit, .
     wrapper chain; a subcommand entry matches only the program that runs, whose own arguments are
     searched for one of its words — so ``systemctl reboot`` and ``systemctl start reboot.target`` are
     blocked while ``systemctl status`` is not.
+
+    A program a command runs from inside its own arguments is matched as the same program, which is what
+    makes ``find … -exec rm {} ;`` a call the denylist has an opinion about. It is judged on its own
+    words, so ``find -exec systemctl status ;`` stays allowed while ``find -exec systemctl reboot ;``
+    does not.
     """
     scan = unwrap_command(argv)
     words = _argument_words(scan.command)
@@ -139,6 +144,14 @@ def match(argv: Sequence[str], denylist: frozenset[str]) -> tuple[DenylistHit, .
         if hit is not None and hit.program not in seen:
             seen.add(hit.program)
             hits.append(hit)
+    for nested in scan.nested:
+        inner = unwrap_command(nested)
+        own = _argument_words(inner.command)
+        for name in (*inner.wrappers, inner.base):
+            hit = _hit(name, base=inner.base, words=own, denylist=denylist)
+            if hit is not None and hit.program not in seen:
+                seen.add(hit.program)
+                hits.append(hit)
     return tuple(hits)
 
 

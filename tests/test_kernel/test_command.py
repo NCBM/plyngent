@@ -249,3 +249,20 @@ def test_every_reason_says_one_sentence_and_names_what_it_is_about() -> None:
 
     for kind, says in REVIEW_SAYS.items():
         assert "{about}" in says, f"{kind} does not say what it is about"
+
+
+def test_a_program_inside_a_find_argument_reaches_the_denylist() -> None:
+    """The command is ``find``; what it runs is judged as the program it names."""
+    policy = CommandPolicy()
+
+    assert _blocked(policy, ["find", ".", "-name", "*.pyc", "-exec", "rm", "{}", ";"]) == ("rm",), (
+        "a find that runs rm is a find that removes, and the yes is remembered by the program"
+    )
+    assert isinstance(policy.verdict(["find", ".", "-exec", "systemctl", "status", ";"]), Allowed), (
+        "the nested program is judged on its own words, so a read-only applet stays allowed"
+    )
+    nested = policy.verdict(["find", ".", "-exec", "systemctl", "reboot", ";"])
+
+    assert isinstance(nested, NeedsHuman) and nested.programs == ("systemctl",), (
+        "and a subcommand entry matches inside the arguments too"
+    )

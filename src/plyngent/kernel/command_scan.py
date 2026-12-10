@@ -417,6 +417,13 @@ class UnwrappedCommand:
     """The remote hop, when the command runs on another machine."""
     unparsed: str = ""
     """An option the wrapper's spec does not know: the program behind it is a guess."""
+    nested: tuple[tuple[str, ...], ...] = ()
+    """Programs this command runs from inside its own arguments, each as its own argv.
+
+    ``find . -name '*.pyc' -exec rm {} ;`` runs ``rm`` without ever naming it as the command, so a
+    judgement that read only :attr:`base` and :attr:`wrappers` would call that a plain ``find``. Empty
+    for every program that has no such option.
+    """
 
     @property
     def command(self) -> tuple[str, ...]:
@@ -573,7 +580,45 @@ def unwrap_command(argv: Sequence[str]) -> UnwrappedCommand:
         command_strings=tuple(command_strings),
         remote=remote,
         unparsed=unparsed,
+        nested=_exec_commands(base, parts[index:]),
     )
+
+
+_EXEC_OPTIONS: frozenset[str] = frozenset({"-exec", "-execdir", "-ok", "-okdir"})
+"""The ``find`` options that run a program of their own.
+
+Everything after one of these, up to the token that ends it, is another command — which is why a
+judgement that read only the command's first word would call ``find … -exec rm {} ;`` a plain ``find``. A
+shell hands that ``;`` over escaped, and what arrives in an argv is the one character it stands for.
+"""
+
+_TERMINATORS: frozenset[str] = frozenset({";", "+"})
+"""What ends one of those: ``;`` for one program per match, ``+`` for one program with all of them."""
+
+
+def _exec_commands(base: str, command: Sequence[str]) -> tuple[tuple[str, ...], ...]:
+    """The programs one command runs from inside its own arguments, each as its own argv.
+
+    Only ``find``'s family has this shape, so the name is the test. What is answered here is a *list*,
+    because ``find`` may carry several — and a terminator nobody wrote ends the program at the end of the
+    arguments, so the judgement errs towards asking about a command rather than missing one.
+    """
+    if base != "find":
+        return ()
+    found: list[tuple[str, ...]] = []
+    index = 0
+    while index < len(command):
+        if command[index] not in _EXEC_OPTIONS:
+            index += 1
+            continue
+        index += 1
+        start = index
+        while index < len(command) and command[index] not in _TERMINATORS:
+            index += 1
+        if index > start:
+            found.append(tuple(command[start:index]))
+        index += 1
+    return tuple(found)
 
 
 @dataclass(frozen=True)
@@ -814,10 +859,32 @@ def reasons_for(argv: Sequence[str]) -> tuple[Reason, ...]:
     elif remote is not None and remote.batch:
         reasons.append(Reason(Review.REMOTE_BATCH, f"{remote.wrapper} {remote.host}"))
     reasons.extend(Reason(Review.ESCALATION, name) for name in escalators_in_chain(argv))
+    for nested in scan.nested:
+        # A program ``find -exec`` runs is judged as the command it is, escalation and irreversibility
+        # alike, because those judgements are the same ones about a different argv.
+        reasons.extend(reasons_for(nested))
     irreversible = git_is_irreversible(scan.command)
     if irreversible is not None:
         reasons.append(irreversible)
+    deleted = find_deletes(scan)
+    if deleted is not None:
+        reasons.append(deleted)
     return tuple(dict.fromkeys(reasons))
+
+
+def find_deletes(scan: UnwrappedCommand) -> Reason | None:
+    """The reason a ``find`` cannot be answered for, or ``None`` when it only looks.
+
+    ``-delete`` takes away every file the predicates matched, and it matched them by a rule this build
+    never saw — which is the same thing ``git clean`` is refused for. Read off the scan rather than the
+    argv so that a ``find`` behind a wrapper is judged as the ``find`` it is.
+    """
+    if scan.base != "find":
+        return None
+    words = {basename(token) for token in scan.command[1:]}
+    if "-delete" not in words:
+        return None
+    return Reason(Review.IRREVERSIBLE, "find -delete")
 
 
 def git_is_irreversible(command: Sequence[str]) -> Reason | None:
