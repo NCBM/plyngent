@@ -27,7 +27,9 @@ from __future__ import annotations
 
 import asyncio
 from enum import StrEnum
+from time import monotonic
 from typing import TYPE_CHECKING, cast, override
+from urllib.parse import urlencode
 
 import msgspec
 import niquests
@@ -63,6 +65,14 @@ LISTED_TIMEOUT = 5.0
 """How long a *read* waits for an endpoint to say which ids it has. A listing is the one read that asks a
 machine, so it needs a bound of its own: a client asked for the ids and is waiting on the answer, and
 the route's own ``timeout`` (ten minutes, for a model thinking) is a turn's patience and not a read's.
+"""
+
+MAX_PAGES = 64
+"""How many pages one listing may ask for before this build says it cannot finish reading it.
+
+A catalogue is a few dozen ids and a page is twenty of them, so no endpoint has sixty-four pages: reaching
+the ceiling means the endpoint kept saying there was more, which is a document this build will not present
+as a whole catalogue.
 """
 
 
@@ -229,32 +239,78 @@ class Route(Struct, frozen=True, kw_only=True):
 
         ``timeout`` is how long this asking gets, and the caller owns it: a write-back is a person waiting
         for a file and a read is a client waiting for an answer, and the route's own ``timeout`` is the
-        patience of a model thinking — a different question with a much larger number.
+        patience of a model thinking — a different question with a much larger number. It bounds the whole
+        read, so an endpoint that answers in pages gets one deadline between all of them.
 
         The shape is OpenAI's, and it is the one every compatible gateway answers: ``{"data": [{"id": …}]}``.
         A body that is not that is a ``PROTOCOL`` failure rather than an empty list, because "this
         endpoint has no models" and "this endpoint did not answer the question I asked" are different
         facts, and only one of them means a person should type an id themselves.
+
+        **One page is one answer to that question, and a catalogue may take several.** ``has_more`` and
+        ``last_id`` are the endpoint saying "ask about the ids after this one", so the cursor is followed
+        until the answer says there is no more. A gateway with one page says nothing about either and is
+        read in one request, exactly as before. What this build will not do is hand back a part of a
+        catalogue as if it were the whole one: an endpoint that asks to be followed past
+        :data:`MAX_PAGES`, and one that answers the cursor with a page it has already given, are both
+        ``PROTOCOL``.
         """
+        seconds = self.timeout if timeout is None else timeout
+        deadline = monotonic() + seconds
         url = self.base.rstrip("/") + MODELS_PATH
+        ids: list[str] = []
+        seen: set[str] = set()
+        after: str | None = None
         async with niquests.AsyncSession() as session:
-            try:
-                response = await session.request(
-                    "GET",
-                    url,
-                    headers=self.wired(),
-                    timeout=self.timeout if timeout is None else timeout,
-                    allow_redirects=False,
-                )
-            except niquests.RequestException as exc:
-                raise _trouble(exc, url=url, seconds=self.timeout if timeout is None else timeout) from exc
-            status = int(getattr(response, "status_code", 0) or 0)
-            payload = await _content(response)
-            if status >= FAILURE_STATUS:
-                said = payload.decode("utf-8", "replace").strip()
-                msg = f"{self.name} answered {status}" + (f": {said}" if said else "")
-                raise ModelFailed(of_status(status), msg)
-            return _ids(payload, where=self.name)
+            for _ in range(MAX_PAGES):
+                left = deadline - monotonic()
+                if left <= 0:
+                    raise _too_slow(url=url, seconds=seconds)
+                cursor = after
+                page, after = await self._read_page(session, url=url, after=cursor, seconds=left)
+                fresh = [one for one in page if one not in seen]
+                if cursor is not None and not fresh:
+                    msg = f"{self.name} answered the page after {cursor!r} with ids it had already given"
+                    raise ModelFailed(Failure.PROTOCOL, msg)
+                ids.extend(fresh)
+                seen.update(fresh)
+                if after is None:
+                    return tuple(ids)
+        msg = f"{self.name} was still saying it had more after {MAX_PAGES} pages"
+        raise ModelFailed(Failure.PROTOCOL, msg)
+
+    async def _read_page(
+        self,
+        session: niquests.AsyncSession,
+        *,
+        url: str,
+        after: str | None,
+        seconds: float,
+    ) -> tuple[tuple[str, ...], str | None]:
+        """One page of the listing: the ids it carried, and where the next page starts.
+
+        ``after`` is the cursor the previous page ended on, and it is a query parameter rather than a path,
+        so every compatible gateway still reads the same one path. The rest is the one request a listing
+        has always been, with the time the caller has left rather than the time it started with.
+        """
+        asked = url if after is None else f"{url}?{urlencode({'after_id': after})}"
+        try:
+            response = await session.request(
+                "GET",
+                asked,
+                headers=self.wired(),
+                timeout=seconds,
+                allow_redirects=False,
+            )
+        except niquests.RequestException as exc:
+            raise _trouble(exc, url=asked, seconds=seconds) from exc
+        status = int(getattr(response, "status_code", 0) or 0)
+        payload = await _content(response)
+        if status >= FAILURE_STATUS:
+            said = payload.decode("utf-8", "replace").strip()
+            msg = f"{self.name} answered {status}" + (f": {said}" if said else "")
+            raise ModelFailed(of_status(status), msg)
+        return _page(payload, where=self.name)
 
 
 class Routes:
@@ -504,8 +560,12 @@ class Posted(Model):
                 raise _trouble(exc, url=url, seconds=route.timeout) from exc
 
 
-def _ids(payload: bytes, *, where: str) -> tuple[str, ...]:
-    """The ids one listing answered, in order, with anything that is not one left out.
+def _page(payload: bytes, *, where: str) -> tuple[tuple[str, ...], str | None]:
+    """One page of a listing: the ids it carried in order, and the id the next page starts after.
+
+    ``None`` for the cursor is the answer saying this was the last page, which is also what a gateway with
+    one page says by saying nothing: ``has_more`` is the only word about a next page, and a document
+    without it is a whole catalogue.
 
     The shape is read rather than trusted — ``{"data": [{"id": …}]}`` — because it is somebody else's
     document: a gateway that answered ``{"models": …}`` or one that put the ids in a bare list is a
@@ -517,7 +577,10 @@ def _ids(payload: bytes, *, where: str) -> tuple[str, ...]:
     if not rows:
         msg = f"{where} listed no models, and a listing without `data` is not one this build reads"
         raise ModelFailed(Failure.PROTOCOL, msg)
-    return tuple(name for name in (as_text(as_dict(row).get("id")) for row in rows) if name)
+    ids = tuple(name for name in (as_text(as_dict(row).get("id")) for row in rows) if name)
+    if not listed.get("has_more"):
+        return ids, None
+    return ids, as_text(listed.get("last_id")) or (ids[-1] if ids else None)
 
 
 async def _chunks(response: Any) -> AsyncIterator[bytes]:
@@ -553,6 +616,11 @@ async def _content(response: Any) -> bytes:
     return found if isinstance(found, bytes) else b""
 
 
+def _too_slow(*, url: str, seconds: float) -> ModelFailed:
+    """A read that had no time left, worded the way a client's own timeout is: one sentence, two numbers."""
+    return ModelFailed(Failure.TIMEOUT, f"{seconds} seconds passed and {url} had not answered")
+
+
 def _trouble(exc: niquests.RequestException, *, url: str, seconds: float) -> ModelFailed:
     """One transport failure as the kind of trouble it is, worded the same way a web tool's is.
 
@@ -560,5 +628,5 @@ def _trouble(exc: niquests.RequestException, *, url: str, seconds: float) -> Mod
     ``PROTOCOL`` and reported as the client said it, which is the wording nobody has to guess at.
     """
     if isinstance(exc, niquests.Timeout):
-        return ModelFailed(Failure.TIMEOUT, f"{seconds} seconds passed and {url} had not answered")
+        return _too_slow(url=url, seconds=seconds)
     return ModelFailed(Failure.PROTOCOL, f"{url} could not be reached: {exc}")

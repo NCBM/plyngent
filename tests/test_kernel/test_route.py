@@ -257,6 +257,46 @@ async def test_a_listing_this_build_cannot_read_is_a_failure_and_not_an_empty_ta
     assert "data" in told.value.says
 
 
+async def test_a_listing_that_says_there_is_more_is_followed_to_its_last_page(serve) -> None:
+    """One catalogue in two answers: ``has_more`` and ``last_id`` say where the next page starts.
+
+    The cursor is a query on the one path, so a gateway still reads ``/models``; and the ids come back in
+    the order the pages gave them, which is the order a write-back writes them down in.
+    """
+    site = serve()
+    base = site.says(listed("alpha", "beta", more="beta"), listed("gamma"))
+    route = Route(name="local", dialect="chat-completions", base=base)
+
+    assert await route.listed() == ("alpha", "beta", "gamma")
+    assert site.asked == ["/models", "/models?after_id=beta"]
+
+
+async def test_a_page_with_no_last_id_is_followed_from_the_last_id_it_did_give(serve) -> None:
+    """``has_more`` is the word about a next page, and the last id on the page is the cursor it implies."""
+    site = serve()
+    said = {"data": [{"id": "alpha"}, {"id": "beta"}], "has_more": True}
+    base = site.says(Answer(body=json.dumps(said).encode()), listed("gamma"))
+
+    assert await Route(name="local", dialect="chat-completions", base=base).listed() == (
+        "alpha",
+        "beta",
+        "gamma",
+    )
+    assert site.asked[-1] == "/models?after_id=beta"
+
+
+async def test_a_cursor_answered_with_the_page_it_already_gave_is_a_failure(serve) -> None:
+    """A gateway that ignores the cursor would otherwise be written back as the whole catalogue."""
+    site = serve()
+    base = site.says(listed("alpha", "beta", more="beta"), listed("alpha", "beta", more="beta"))
+
+    with pytest.raises(ModelFailed) as told:
+        _ = await Route(name="local", dialect="chat-completions", base=base).listed()
+
+    assert told.value.failure is Failure.PROTOCOL
+    assert "already given" in told.value.says
+
+
 def test_a_written_table_keeps_what_the_file_chose_and_adds_what_the_endpoint_listed() -> None:
     """Two facts from two places: which ids exist is the endpoint's, and their room is the file's.
 

@@ -145,7 +145,14 @@ def answered(body: dict[str, object], *, say: str = "hello") -> Answer:
     return Answer(body=json.dumps(said).encode(), status=200)
 
 
-def listed(*ids: str) -> Answer:
-    """What an endpoint answers a listing with: the ids it has, and nothing about any of them."""
-    said = {"data": [{"id": name, "object": "model"} for name in ids]}
+def listed(*ids: str, more: str | None = None) -> Answer:
+    """What an endpoint answers a listing with: the ids it has, and where the next page starts.
+
+    ``more`` is the cursor a paged endpoint names, said with the two words it says it with: ``has_more``
+    and ``last_id``. An endpoint with one page says neither, which is the shape every gateway answers.
+    """
+    said: dict[str, object] = {"data": [{"id": name, "object": "model"} for name in ids]}
+    if more is not None:
+        said["has_more"] = True
+        said["last_id"] = more
     return Answer(body=json.dumps(said).encode(), status=200, streamable=False)
