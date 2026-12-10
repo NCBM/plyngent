@@ -13,6 +13,7 @@ through ``Host.human``, and reports the answer in its own result.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from enum import StrEnum
 from typing import TYPE_CHECKING
 
 from plyngent.kernel.command_scan import Reason, basename, reasons_for, unwrap_command
@@ -62,6 +63,18 @@ DEFAULT_COMMAND_DENYLIST: frozenset[str] = frozenset(
 
 # How long a human has to answer a denylist question before the answer is no.
 DEFAULT_CONFIRM_TIMEOUT_SECONDS = 30.0
+
+
+class Nudge(StrEnum):
+    """Whether a command this program already has a tool for is worth a sentence.
+
+    Two values and not three. Refusing the command would be a policy decision this program does not make —
+    what a command may do is the denylist's answer and a person's — and a level for something that changes
+    nothing would be a knob with no consequence behind it.
+    """
+
+    OFF = "off"
+    REMIND = "remind"
 
 
 @dataclass(frozen=True, slots=True)

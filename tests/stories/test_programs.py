@@ -435,3 +435,41 @@ async def test_a_program_that_prints_a_credential_prints_the_mark_instead(story_
     (_, answered) = story.requests()
     assert SECRET not in told(answered), "and the model's side of the same call"
     assert MARK in told(answered), "where the call says something was removed instead"
+
+
+async def test_a_command_whose_job_a_tool_does_is_told_so_once(story_with: Scripted) -> None:
+    """The suggestion is about the next call: it arrives in the result, and the tree's repeats are one line."""
+    story = await story_with(
+        calling(
+            "execute",
+            {
+                "steps": [{"argv": ["cat", "a.txt"]}, {"argv": ["cat", "b.txt"]}],
+                "intention": "read two notes",
+            },
+        ),
+        text("read"),
+    )
+    for name in ("a.txt", "b.txt"):
+        _file(story, name)
+
+    await story.type("read the notes")
+    await story.finished()
+
+    (_, answered) = story.requests()
+    hints = [line for line in told(answered).splitlines() if line.startswith("hint:")]
+
+    assert len(hints) == 1, told(answered)
+    assert "read" in hints[0], "the tool is named, or the sentence says nothing a model can act on"
+
+
+async def test_a_command_with_no_tool_is_told_nothing(story_with: Scripted) -> None:
+    story = await story_with(
+        calling("execute", {"steps": [{"argv": ["pytest", "--version"]}], "intention": "see the version"}),
+        text("seen"),
+    )
+
+    await story.type("which pytest is this")
+    await story.finished()
+
+    (_, answered) = story.requests()
+    assert not [line for line in told(answered).splitlines() if line.startswith("hint:")], told(answered)

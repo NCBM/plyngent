@@ -27,7 +27,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from plyngent.kernel.access import AccessMode, covers
-from plyngent.kernel.command import DEFAULT_COMMAND_DENYLIST, DEFAULT_CONFIRM_TIMEOUT_SECONDS, CommandPolicy
+from plyngent.kernel.command import DEFAULT_COMMAND_DENYLIST, DEFAULT_CONFIRM_TIMEOUT_SECONDS, CommandPolicy, Nudge
 from plyngent.kernel.ignore import Rules
 from plyngent.kernel.paths import normalize
 from plyngent.kernel.temps import TempWorkspaces
@@ -128,6 +128,8 @@ class WorkspaceConfig:
     confirm_timeout: float = DEFAULT_CONFIRM_TIMEOUT_SECONDS
     # What a listing under this root keeps back: names, and the ignore sources it reads.
     listing: Rules = field(default_factory=Rules)
+    nudge: Nudge = Nudge.REMIND
+    """Whether a command this program has a tool for is worth a sentence — see :class:`Nudge`."""
 
 
 class Workspace:

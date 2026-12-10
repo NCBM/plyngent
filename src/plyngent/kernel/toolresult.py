@@ -369,14 +369,19 @@ class ToolResult:
         summary: str,
         *,
         body: BodyLike | None = None,
+        hints: tuple[Hint, ...] = (),
         effects: Effects | None = None,
         meta: Meta | None = None,
     ) -> ToolResult:
-        """The call did what it was asked."""
+        """The call did what it was asked.
+
+        ``hints`` is not a way through a failure here: it is the next call that would do the same job
+        better, which a call that worked can earn as easily as one that did not.
+        """
         return cls(
             Status.OK,
             summary,
-            body=parts(body),
+            body=parts(body) + hints,
             effects=effects if effects is not None else Effects(),
             meta=meta if meta is not None else Meta(),
         )

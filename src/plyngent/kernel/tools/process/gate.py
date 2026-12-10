@@ -19,11 +19,12 @@ import shlex
 from typing import TYPE_CHECKING
 
 from plyngent.kernel.access import AccessMode
-from plyngent.kernel.command import Allowed, NeedsHuman, NeedsReview
+from plyngent.kernel.command import Allowed, NeedsHuman, NeedsReview, Nudge
 from plyngent.kernel.command_scan import REVIEW_SAYS, Code, Reason, Review, code_of, is_interpreter, unwrap_command
 from plyngent.kernel.failure import Failure
+from plyngent.kernel.nudge import hints as nudge_hints
 from plyngent.kernel.process import FromFile, FromText, Permit, Refused
-from plyngent.kernel.toolresult import DenialKind, denial_says, kind_of, with_plan
+from plyngent.kernel.toolresult import DenialKind, Hint, denial_says, kind_of, with_plan
 from plyngent.kernel.tools import lifting_hints
 from plyngent.kernel.workspace import Denied, PathRefused
 from plyngent.wire.ask import Agreed, Confirmation, Severity, as_agreed
@@ -42,16 +43,24 @@ class CommandGate:
 
     The approvals are kept here, and are never read back out of the command policy: the policy remembers
     programs for the life of the host, and the effect record is about *this* call.
+
+    ``nudge`` is the same kind of field and answers one more question: whether a command whose job a tool
+    already does is worth a sentence in the result. It is off for a command this program itself wrote — a
+    git tool running ``git status`` has nothing to be told about ``vcs_status``.
     """
 
     workspace: Workspace
     env: Env
     approvals: list[str]
+    nudge: Nudge
+    hints: list[Hint]
 
-    def __init__(self, workspace: Workspace, env: Env) -> None:
+    def __init__(self, workspace: Workspace, env: Env, *, nudge: Nudge | None = None) -> None:
         self.workspace = workspace
         self.env = env
         self.approvals = []
+        self.nudge = workspace.config.nudge if nudge is None else nudge
+        self.hints = []
 
     async def __call__(self, node: Execution, inherited: Path) -> Permit | Refused:
         """Where this node runs and what it may touch, or why it does not run."""
@@ -67,10 +76,29 @@ class CommandGate:
             source = self.env.resolve(node.stdin.path, AccessMode.READ) if isinstance(node.stdin, FromFile) else None
         except PathRefused as exc:
             return _refused(exc)
-        refused = await self._allowed(node.argv, code=_code(node, self.env, cwd))
+        code = _code(node, self.env, cwd)
+        self._suggest(node.argv)
+        refused = await self._allowed(node.argv, code=code)
         if refused is not None:
             return refused
         return Permit(cwd=cwd, sink=sink, source=source)
+
+    def _suggest(self, argv: list[str]) -> None:
+        """Keep the sentence this command earns, once per tool, however many of them a tree runs.
+
+        Per tool and not per node: a tree that runs ``cat`` twenty times is one thing to learn and not
+        twenty, and the first of them is the one quoted. That is what makes the sentence a reminder rather
+        than noise.
+
+        Read off the command line and not off the code a question was shown: a suggestion about
+        ``sh script.sh`` is about the file it names, and that file's text is the shell's business.
+        """
+        if self.nudge is Nudge.OFF:
+            return
+        named = {hint.tool for hint in self.hints}
+        for hint in nudge_hints(argv):
+            if hint.tool not in named:
+                self.hints.append(hint)
 
     async def _allowed(self, argv: list[str], *, code: Code) -> Refused | None:
         """Whether this argv may run — from the policy, and from the human when the policy asks."""

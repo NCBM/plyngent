@@ -119,11 +119,32 @@ async def execute(env: Env, args: ExecuteArgs) -> ToolResult:
         return ToolResult.of(Failure.LIMIT, "stopped")
 
     elapsed = int((time.monotonic() - started) * 1000)
-    return _result(batch, workspace=workspace, approvals=gate.approvals, nodes=count, elapsed_ms=elapsed)
+    return _result(
+        batch,
+        workspace=workspace,
+        approvals=gate.approvals,
+        hints=tuple(gate.hints),
+        nodes=count,
+        elapsed_ms=elapsed,
+    )
 
 
-def _result(batch: Batch, *, workspace: Workspace, approvals: list[str], nodes: int, elapsed_ms: int) -> ToolResult:
-    """One record per command that ran, and the status this call's ending earns."""
+def _result(
+    batch: Batch,
+    *,
+    workspace: Workspace,
+    approvals: list[str],
+    hints: tuple[Hint, ...] = (),
+    nodes: int,
+    elapsed_ms: int,
+) -> ToolResult:
+    """One record per command that ran, and the status this call's ending earns.
+
+    ``hints`` are the suggestions this call earned without failing — a command whose job a tool already
+    does. They go on every ending that is not a refusal (a refusal already carries the one step that would
+    have let it through) and they are the *first* of that name, so a timeout's own hint is not pushed out
+    by them.
+    """
     body = tuple(_part(ran, workspace=workspace) for ran in batch.ran)
     effects = Effects(
         external=tuple(f"ran: {shlex.join(ran.argv)}" for ran in batch.ran),
@@ -132,21 +153,21 @@ def _result(batch: Batch, *, workspace: Workspace, approvals: list[str], nodes: 
     meta = Meta(elapsed_ms=elapsed_ms, truncated=batch.truncated)
     summary = f"{len(batch.ran)} of {nodes} commands ran"
     if batch.stopped is not None:
-        hints = batch.stopped.hints or _hints(batch)
+        stopped = batch.stopped.hints or _hints(batch) or hints
         if batch.ran:
             return ToolResult.partial(
                 f"{summary}: {batch.stopped.message}",
                 effects=effects,
                 body=body,
-                hints=hints,
+                hints=stopped,
                 meta=meta,
             )
         if batch.stopped.denial is not None:
             return ToolResult.denied(batch.stopped.denial, batch.stopped.message, body=body, meta=meta)
-        return ToolResult.of(batch.stopped.failure, batch.stopped.message, body=body, hints=hints, meta=meta)
+        return ToolResult.of(batch.stopped.failure, batch.stopped.message, body=body, hints=stopped, meta=meta)
     if not batch.ran:
         return ToolResult.of(Failure.BUG, "a call that ran nothing did not say why", meta=meta)
-    return ToolResult.ok(summary, body=body, effects=effects, meta=meta)
+    return ToolResult.ok(summary, body=body, effects=effects, hints=hints, meta=meta)
 
 
 def _part(ran: Ran, *, workspace: Workspace) -> ProcessControl:

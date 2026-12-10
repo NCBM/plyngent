@@ -45,7 +45,7 @@ from plyngent.boot import Configured, engines_for
 from plyngent.boot import install as install_kernel
 from plyngent.boot import serve as serve_kernel
 from plyngent.cli.render import DEFAULT_THOUGHTS, Thoughts
-from plyngent.kernel.command import DEFAULT_COMMAND_DENYLIST
+from plyngent.kernel.command import DEFAULT_COMMAND_DENYLIST, Nudge
 from plyngent.kernel.documents import KEEP_CHARS
 from plyngent.kernel.journal import DEFAULT_CHECKPOINT_ROWS
 from plyngent.kernel.lm import codec_named
@@ -167,16 +167,31 @@ class SandboxFile(Struct, forbid_unknown_fields=True, kw_only=True):
     path_denylist: tuple[str, ...] = ()
     command_denylist: tuple[str, ...] = ()
 
-    def into_kernel(self) -> WorkspaceConfig:
+    def into_kernel(self, tools: ToolsFile | None = None) -> WorkspaceConfig:
         """This table as what a workspace refuses, with the programs this build ships with kept.
 
         The file's command names are **added to** the shipped ones, which stay: a file that could take
         ``sudo`` off that list would be a way for a typo to run as root.
+
+        ``tools`` is the table beside this one, and it is here because both are what a *command* is judged
+        by — that is the whole reason they share one value.
         """
         return WorkspaceConfig(
             path_denylist=self.path_denylist,
             command_denylist=DEFAULT_COMMAND_DENYLIST | frozenset(self.command_denylist),
+            nudge=(tools or ToolsFile()).nudge,
         )
+
+
+class ToolsFile(Struct, forbid_unknown_fields=True, kw_only=True):
+    """``[tools]``: what this program says about the tools it offers.
+
+    One key so far. ``nudge`` says whether a command whose job a tool already does is worth a sentence in
+    the result — on by default, because a model that runs ``cat`` has not been told what this program can
+    do, and a hint is how it is told. ``off`` is for a person who would rather see the commands.
+    """
+
+    nudge: Nudge = Nudge.REMIND
 
 
 class TrashFile(Struct, forbid_unknown_fields=True, kw_only=True):
@@ -630,6 +645,7 @@ class ConfigFile(Struct, forbid_unknown_fields=True, kw_only=True):
     notify: NotifyFile | None = None
     display: DisplayFile | None = None
     sandbox: SandboxFile | None = None
+    tools: ToolsFile | None = None
     trash: TrashFile | None = None
     journal: JournalFile | None = None
     plugins: PluginsFile | None = None
@@ -995,7 +1011,7 @@ def _settings(
         turn=(parsed.turn or TurnFile()).into_kernel(),
         notify=(parsed.notify or NotifyFile()).into_kernel(),
         display=(parsed.display or DisplayFile()).into_kernel(),
-        sandbox=(parsed.sandbox or SandboxFile()).into_kernel(),
+        sandbox=(parsed.sandbox or SandboxFile()).into_kernel(parsed.tools),
         trash=(parsed.trash or TrashFile()).enabled,
         journal=_resolved(journal.path, path) if journal.path else None,
         checkpoint_rows=journal.checkpoint_rows,

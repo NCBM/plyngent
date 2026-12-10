@@ -37,6 +37,7 @@ from typing import TYPE_CHECKING, Annotated
 import msgspec
 
 from plyngent.kernel.cancel import Cancelled
+from plyngent.kernel.command import Nudge
 from plyngent.kernel.failure import Failure
 from plyngent.kernel.paths import display
 from plyngent.kernel.process import Execution
@@ -143,7 +144,7 @@ class _Asked:
 
     def __init__(self, env: Env, *, started: float) -> None:
         self.env = env
-        self.gate = CommandGate(env.workspace, env)
+        self.gate = CommandGate(env.workspace, env, nudge=Nudge.OFF)
         self.started = started
         self.ran = []
         self.truncated = False

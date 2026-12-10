@@ -37,6 +37,7 @@ __all__ = [
     "code_of",
     "escalators_in_chain",
     "git_is_irreversible",
+    "is_a_command_line",
     "is_interpreter",
     "reasons_for",
     "unwrap_command",
@@ -97,6 +98,96 @@ _INTERPRETERS: frozenset[str] = frozenset(
 
 _VERSION_SUFFIX = re.compile(r"[0-9][0-9.]*$")
 """Trailing version of an interpreter: ``python3.12`` / ``node20`` / ``php8.2``."""
+
+
+_SHELL_KEYWORDS: frozenset[str] = frozenset(
+    {
+        "case",
+        "do",
+        "done",
+        "elif",
+        "else",
+        "esac",
+        "fi",
+        "for",
+        "if",
+        "select",
+        "then",
+        "until",
+        "while",
+    }
+)
+"""The reserved words that open a loop or a branch.
+
+A line beginning with one of these is a shell *program*: ``execute`` runs one program and has no construct
+for repeating anything, so the only honest answer about a ``for`` loop is that a program is what would
+run it.
+"""
+
+_SHELL_BUILTINS: frozenset[str] = frozenset(
+    {
+        "alias",
+        "bg",
+        "builtin",
+        "cd",
+        "command",
+        "declare",
+        "dirs",
+        "eval",
+        "exec",
+        "export",
+        "fc",
+        "fg",
+        "hash",
+        "jobs",
+        "let",
+        "local",
+        "popd",
+        "pushd",
+        "read",
+        "readonly",
+        "set",
+        "shift",
+        "shopt",
+        "source",
+        "times",
+        "trap",
+        "type",
+        "typeset",
+        "ulimit",
+        "umask",
+        "unalias",
+        "unset",
+        "wait",
+        ".",
+    }
+)
+"""The builtins that are not programs on any ``PATH``.
+
+Not a statement about shells in general: it is a statement about ``execute``, which resolves a name to a
+file. ``execute(["cd", "sub"])`` is an ENOENT, because where a program runs is ``cwd`` and no argv says it.
+"""
+
+_SHELL_SYNTAX: str = "|&;<>()$`*?[]{}~!\\'\"\n"
+"""What a shell reads as syntax where ``execute`` reads a character.
+
+``execute`` splits nothing: an argv list already is the words. So a line holding any of these is a line
+whose meaning ``execute`` cannot reproduce, whatever it looks like otherwise.
+"""
+
+
+def is_a_command_line(text: str) -> bool:
+    """Whether *text* is one command — its words already told apart — rather than a shell program.
+
+    The test is about what ``execute`` can express, not about what a shell can do. Two things stop it: any
+    character the shell would have interpreted, so that no quoting or globbing is left to reproduce, and a
+    first word that is a keyword or a builtin, so that no loop, branch or shell state is in it. A word that
+    merely *contains* one of those is a word, which is why only the first is looked at.
+    """
+    if not text.strip() or any(char in text for char in _SHELL_SYNTAX):
+        return False
+    first = text.split(None, 1)[0]
+    return first not in _SHELL_KEYWORDS and first not in _SHELL_BUILTINS
 
 
 @dataclass(frozen=True)
@@ -895,7 +986,7 @@ def git_is_irreversible(command: Sequence[str]) -> Reason | None:
     stake afterwards is not the program — it is the subcommand, and the words that make it take something
     away that cannot be put back (``_GIT_IRREVERSIBLE``).
     """
-    parsed = _git_subcommand(command)
+    parsed = git_subcommand(command)
     if parsed is None:
         return None
     subcommand, rest = parsed
@@ -908,8 +999,13 @@ def git_is_irreversible(command: Sequence[str]) -> Reason | None:
     return None if said is None else Reason(Review.IRREVERSIBLE, f"git {subcommand} {said}")
 
 
-def _git_subcommand(command: Sequence[str]) -> tuple[str, tuple[str, ...]] | None:
-    """The subcommand of a git command and its own arguments, or ``None`` when this is not git's."""
+def git_subcommand(command: Sequence[str]) -> tuple[str, tuple[str, ...]] | None:
+    """The subcommand of a git command and its own arguments, or ``None`` when this is not git's.
+
+    git's global options come before the subcommand, and a few of them take their value as the next token,
+    which is the whole difficulty of reading git's own argv. Two things ask: what a subcommand can take
+    away (``git_is_irreversible``), and which tool already answers for it (``alternatives``).
+    """
     if not command or basename(command[0]) != "git":
         return None
     index = 1

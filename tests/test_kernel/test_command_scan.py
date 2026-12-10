@@ -9,6 +9,7 @@ from plyngent.kernel.command_scan import (
     code_of,
     escalators_in_chain,
     git_is_irreversible,
+    is_a_command_line,
     is_interpreter,
     reasons_for,
     unwrap_command,
@@ -351,3 +352,39 @@ def test_find_delete_cannot_be_undone() -> None:
     assert [reason.kind for reason in reasons] == [Review.IRREVERSIBLE]
     assert reasons[0].detail == "find -delete"
     assert reasons_for(["find", ".", "-name", "*.pyc"]) == (), "a find that only looks is a read"
+
+
+def test_a_line_the_shell_would_have_to_parse_is_not_a_command() -> None:
+    """`execute` splits nothing, so a character the shell reads is a meaning it cannot reproduce."""
+    for text in (
+        "for f in *.py; do echo $f; done",
+        "cat a | grep b",
+        "echo hi > out.txt",
+        "ls && rm -rf build",
+        "echo `date`",
+        "grep 'a b' f.txt",
+        "echo a\\ b",
+        "cd /tmp && ls",
+    ):
+        assert not is_a_command_line(text), text
+
+
+def test_a_loop_or_a_builtin_is_a_program_and_not_an_argv() -> None:
+    """A bare word is the one thing a character test cannot see, so the first word is read too."""
+    assert not is_a_command_line("for f in a b c")
+    assert not is_a_command_line("while true")
+    assert not is_a_command_line("cd sub")
+    assert not is_a_command_line("export FOO=1")
+    assert not is_a_command_line("source env.sh")
+    assert not is_a_command_line("")
+    assert not is_a_command_line("   ")
+
+
+def test_one_command_with_plain_words_is_the_argv_execute_takes() -> None:
+    assert is_a_command_line("pytest -q tests/test_kernel")
+    assert is_a_command_line("git log --oneline -5")
+    assert is_a_command_line("echo for")
+    assert is_a_command_line("python -m pytest -q"), (
+        "an interpreter is its own review reason; this only says the words are words"
+    )
+    assert is_a_command_line("./script.sh"), "a path that starts with a dot is still a path"

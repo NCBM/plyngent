@@ -20,7 +20,7 @@ from click.testing import CliRunner
 
 from plyngent import config
 from plyngent.__main__ import main
-from plyngent.kernel.command import DEFAULT_COMMAND_DENYLIST
+from plyngent.kernel.command import DEFAULT_COMMAND_DENYLIST, Nudge
 from plyngent.kernel.journal import DEFAULT_CHECKPOINT_ROWS
 from plyngent.kernel.lm import ToolCalls
 from plyngent.kernel.lm.caps import DEFAULT_MAX_OUTPUT, NO_LIMIT
@@ -1321,3 +1321,15 @@ def test_the_servers_a_file_names_are_declared_beside_this_program_s_own(tmp_pat
     assert servers[0].cwd == Path.cwd(), "an empty cwd is where this program was started"
     assert {one.kwargs["origin"] for one in declared} == {str(tmp_path / "config.toml")}
     assert config._mcp_declarations(config.load(_written(tmp_path, "", "plain.toml"))) == ()
+
+
+def test_a_command_that_has_a_tool_is_remarked_on_until_a_person_turns_it_off(tmp_path: Path) -> None:
+    """`[tools] nudge` is a preference, so it lives where the command rules do and defaults to on."""
+    assert config.load(_written(tmp_path, "", "none.toml")).sandbox.nudge is Nudge.REMIND
+
+    quiet = config.load(_written(tmp_path, '[tools]\nnudge = "off"\n', "quiet.toml"))
+
+    assert quiet.sandbox.nudge is Nudge.OFF
+    assert quiet.sandbox.command_denylist == DEFAULT_COMMAND_DENYLIST, "and it changes nothing else about a command"
+    with pytest.raises(config.ConfigError):
+        _ = config.load(_written(tmp_path, '[tools]\nnudge = "refuse"\n', "typo.toml"))
