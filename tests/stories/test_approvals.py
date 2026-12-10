@@ -219,6 +219,34 @@ async def test_a_refused_write_does_not_happen_and_the_model_is_told(story_with:
     assert "hint:" not in refused.text, "and nothing is offered, because nothing lifts a person's no"
 
 
+async def test_a_yes_to_a_delete_into_the_trash_does_not_cover_the_permanent_one(
+    story_with: Scripted,
+) -> None:
+    """A yes to a delete a person could undo says nothing about the one they could not."""
+    story = await story_with(
+        calling("delete_path", {"path": "notes.txt", "intention": "it is stale"}),
+        text("that worked"),
+        calling("delete_path", {"path": "notes.txt", "permanent": True, "intention": "now for good"}),
+        text("done"),
+    )
+    note = story.workspace / "notes.txt"
+    _ = note.write_text("x", encoding="utf-8")
+    await story.require("fs")
+
+    await story.type("clear the note out")
+    await story.answer("y")
+    await story.finished()
+    _ = note.write_text("x", encoding="utf-8")
+    await story.type("and take this one back for good")
+    await story.answer("y")
+    await story.finished()
+
+    assert [(question.prompt, question.severity) for question in story.questions()] == [
+        ("allow delete_path on notes.txt?", "confirm"),
+        ("allow delete_path on notes.txt?", "danger"),
+    ], "a delete into the trash is confirmed, and the same path deleted for good is asked about again"
+
+
 async def test_a_permanent_delete_asks_every_time(story_with: Scripted) -> None:
     story = await story_with(
         calling("delete_path", {"path": "gone.txt", "permanent": True, "intention": "remove it"}),

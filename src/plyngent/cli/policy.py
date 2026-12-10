@@ -11,7 +11,8 @@ option is answering it the way an empty line would, and a question with no defau
 Two names for two promises:
 
 * ``--yolo`` answers the light and the ordinary question with a yes, and stops there. It is not a
-  promise to run programs nobody was asked about.
+  promise to run programs nobody was asked about. A delete into the system trash is an ordinary
+  question — a person can take it back — so it is answered here; the same delete for good is not.
 * ``--afk`` answers by level: the light question is allowed, the ordinary one is answered as its own
   silence would have answered it, and the heaviest is refused. ``--afk-danger`` is a second switch
   that allows the heaviest too, because "I am not here" and "I am not here and you may run anything"

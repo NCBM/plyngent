@@ -74,8 +74,10 @@ class Mutation(Flag):
     HOST = 1 << 2
     OUTSIDE = 1 << 3  # decided by somebody else: a child process, a remote system, a client
     DESTRUCTIVE = 1 << 4
-    """The tool's ordinary use takes away something that was already there — a delete, a move. Not
-    "an optional parameter could": ``write_file(overwrite=true)`` belongs to the approval layer.
+    """The tool's ordinary use takes away something that was already there, in a way nothing here can put
+    back — a move, whose source is gone once it lands. Not "an optional parameter could":
+    ``write_file(overwrite=true)`` belongs to the approval layer, and a delete into the system trash is one
+    a person can undo, so it is a ``WORKSPACE`` write like a replacement.
     """
 
 

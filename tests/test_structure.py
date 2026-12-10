@@ -767,8 +767,12 @@ def test_the_tools_that_must_say_why_are_the_ones_that_leave_no_trace() -> None:
         if spec.uses & (Res.EXEC | Res.HUMAN) or spec.mutates & (Mutation.OUTSIDE | Mutation.DESTRUCTIVE)
     }
     asks = {spec.name for spec in EVERY if spec.intention is Intention.REQUIRED}
+    # One tool asks although a person could undo it, and it says so where it is declared: a delete into the
+    # system trash is one value away from a delete that cannot be undone, so "which of the two did you mean"
+    # is the question, and that question is unreadable without the reason.
+    declared = {"delete_path"}
 
-    assert asks == leaves_no_trace, "the classification is derived from the declarations, so it cannot drift"
+    assert asks == leaves_no_trace | declared, "the classification is derived from the declarations, so it cannot drift"
 
 
 def test_the_group_table_is_a_fold_over_the_tools() -> None:
@@ -1439,6 +1443,23 @@ def test_an_argument_that_makes_a_call_heavier_never_makes_it_lighter() -> None:
             assert SEVERITIES.index(level) >= SEVERITIES.index(spec.level()), (
                 f"{spec.name}({name}=true) would be lighter than the tool's own use"
             )
+
+
+def test_a_delete_is_asked_at_the_level_it_can_be_taken_back_from() -> None:
+    """The one tool whose ordinary use is lighter than the word it used to carry, and what it keeps.
+
+    A delete into the system trash is a person's to undo, so it is asked once per path at the level a write
+    carries — which is also the level ``--yolo`` is allowed to answer. What it must not lose is the question
+    about the value that cannot be undone, and the reason it has to give for wanting the file gone.
+    """
+    assert fs.DELETE_PATH.level() is Severity.CONFIRM, "a path in the trash is a path a person can put back"
+    assert fs.DELETE_PATH.escalates == {"permanent": Severity.DANGER}, (
+        "and the one value that cannot be taken back is asked every time, at the heaviest level"
+    )
+    assert fs.DELETE_PATH.intention is Intention.REQUIRED, "a delete says why, however undoable it is"
+    assert _posed(fs.DELETE_PATH, _given(fs.DELETE_PATH)) == (Posture.ONCE, Remember.PATH), (
+        "one question per path, and the answer lasts for the conversation"
+    )
 
 
 def test_a_kernel_with_no_skills_directory_has_no_skill_tools() -> None:

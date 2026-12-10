@@ -32,7 +32,17 @@ from plyngent.kernel.temps import TempWorkspaceError, TooManyWorkspacesError, un
 from plyngent.kernel.toolresult import DenialKind, Effects, Hint, Meta, ToolResult
 from plyngent.kernel.tools import lifted
 from plyngent.kernel.tools.bodies import kept
-from plyngent.kernel.toolspec import Group, Mutation, Posture, Remember, Res, Role, ToolArgs, ToolSpec
+from plyngent.kernel.toolspec import (
+    Group,
+    Intention,
+    Mutation,
+    Posture,
+    Remember,
+    Res,
+    Role,
+    ToolArgs,
+    ToolSpec,
+)
 from plyngent.kernel.trash import Kind, Trouble, to_trash
 from plyngent.kernel.words import counted
 from plyngent.kernel.workspace import Denied, PathRefused
@@ -126,6 +136,11 @@ class DeleteArgs(ToolArgs, kw_only=True):
     root cannot be deleted. A path under the system temp directory is scratch space and is removed
     for good either way, as it is when the host has no trash. A delete has to say why it is being
     called.
+
+    The level a delete is asked at is the ordinary one — into the trash, one question per path — and
+    ``permanent=true`` is asked every time at the level of what cannot be undone. Two facts that level
+    cannot carry, both decided at the call: a host started with ``[trash] enabled = false``, and a path
+    under the system temp directory. Those delete for good without the argument.
     """
 
     path: str
@@ -419,8 +434,15 @@ DELETE_PATH = ToolSpec(
     args=DeleteArgs,
     run=delete_path,
     uses=Res.PATHS,
-    mutates=Mutation.WORKSPACE | Mutation.DESTRUCTIVE,
+    # A delete into the system trash is one a person can take back, so it is not `DESTRUCTIVE` and it is
+    # not the heaviest thing a file call can do — one question per path, at the level a write carries.
+    # `permanent=true` is the use that cannot be undone, and `escalates` is where that is said: it makes the
+    # question one that is asked every time, at DANGER, whatever a yes to the same path covered.
+    mutates=Mutation.WORKSPACE,
     roles={"path": Role.WRITE},
+    # It is the one thing the lighter level would otherwise lose: a delete that says why is what a person
+    # reads, and the reason does not get lighter because the deletion can be taken back.
+    intention=Intention.REQUIRED,
     escalates={"permanent": Severity.DANGER},
 )
 
