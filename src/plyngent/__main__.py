@@ -54,6 +54,7 @@ if TYPE_CHECKING:
 
     from plyngent.cli.grammar import Catalog
     from plyngent.cli.line import LineEditor
+    from plyngent.kernel.net import web
     from plyngent.wire.link import KernelLink
     from plyngent.wire.manifest import WorkspaceRow
 
@@ -149,7 +150,10 @@ connection is made to something it has no tree to say about.
     "--debug",
     "debug",
     is_flag=True,
-    help="say more about this run: the traceback behind a failure, and what a frontend noticed instead of drawing",
+    help=(
+        "say more about this run: the traceback behind a failure, what a frontend noticed instead of"
+        " drawing, and which engines a search would use"
+    ),
 )
 # The number is the installed distribution's own, read when the option is given: a constant here would be a
 # second copy of it, and the one a person is told has to be the one that was built. Being eager, the answer
@@ -252,10 +256,11 @@ def _explained(exc: Exception, *, debug: bool) -> str:
     traceback is printed first, because a plugin that raised is somebody's code and the line it raised on
     is the only useful thing about it.
 
-    This is one of the two things ``--debug`` does; the other is the client saying what it noticed instead
-    of drawing it (:class:`plyngent.cli.app.App`), and both are the same answer to the same question. The
-    flag is the command line's own and there is no variable behind it: a second place to read an
-    environment is a second answer to "why did this run differently".
+    This is one of the things ``--debug`` does; the others are the client saying what it noticed instead
+    of drawing it (:class:`plyngent.cli.app.App`) and the run saying which engines a search would use, and
+    all three are the same answer to the same question. The flag is the command line's own and there is no
+    variable behind it: a second place to read an environment is a second answer to "why did this run
+    differently".
     """
     lines = [str(exc)]
     for where, cause in getattr(exc, "causes", ()):
@@ -342,7 +347,7 @@ async def _serve(
     third one is in front of a kernel somebody else started, and what that one declared is its own.
     """
     if connect_at is None:
-        _say_engines(settings)
+        _say_engines(settings.web, debug=debug)
     if serve_at is not None:
         return await _serving(settings=settings, endpoint=_address(serve_at), components=components)
     if connect_at is not None:
@@ -614,16 +619,21 @@ def _address(asked: Path | str) -> Path:
     return boot.endpoint_for() if not asked else Path(asked)
 
 
-def _say_engines(settings: config.Settings) -> None:
-    """Say which web engines this program has, and whose key each may spend — once, to the person.
+def _say_engines(web: web.Web, *, debug: bool) -> None:
+    """Say which web engines this program has, and whose key each may spend — under ``--debug``.
 
     A model is told the names of the engines (they are an argument's value domain); this is the other
     reader, and what it needs is what a search will actually do: ``searching with <engine>: <account> →
     <account>; <engine>`` says the first account that answers pays, and the second engine is asked only if
-    no account does. It goes to the error stream because it is a remark of the program's, next to where a
-    daemon says where it listens — and a configured program says nothing here when it has no engine.
+    no account does.
+
+    It is a remark about how this run is configured and not news about the conversation, so a person who
+    asked to be told more is the one it is for: it goes to the error stream, where a program's own remarks
+    go, and a run that did not ask says nothing here at all.
     """
-    said = settings.web.notice()
+    if not debug:
+        return
+    said = web.notice()
     if not said:
         return
     _ = sys.stderr.write(f"searching with {said}\n")

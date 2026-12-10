@@ -17,12 +17,22 @@ import pytest
 from click.testing import CliRunner
 
 from plyngent import config
-from plyngent.__main__ import _address, _announcements, _brought, _editor, _markdown, _tree_of, main
+from plyngent.__main__ import (
+    _address,
+    _announcements,
+    _brought,
+    _editor,
+    _markdown,
+    _say_engines,
+    _tree_of,
+    main,
+)
 from plyngent.boot import endpoint_for
 from plyngent.cli.announce import Desktop
 from plyngent.cli.grammar import Catalog
 from plyngent.cli.line import PlainEditor, PromptEditor
 from plyngent.kernel import space
+from plyngent.kernel.net import web
 from plyngent.kernel.providing import ToolSet
 from plyngent.wire.manifest import WorkspaceRow
 
@@ -367,6 +377,19 @@ def test_debug_says_where_a_failure_came_from(tmp_path: Path) -> None:
     assert result.exit_code == 1
     assert "Traceback (most recent call last)" in result.output
     assert "RuntimeError: no tools for you" in result.output
+
+
+def test_the_engines_a_run_would_search_with_are_a_debug_remark(capsys: pytest.CaptureFixture[str]) -> None:
+    """Which engine answers is how this run is configured, and not news about the conversation."""
+    found = web.Web(engines=(web.Choice(name="deepseek", accounts=("ds-a",)), web.Choice(name="bing")))
+
+    _say_engines(found, debug=False)
+    assert capsys.readouterr().err == "", "a run that did not ask to be told more says nothing about it"
+
+    _say_engines(found, debug=True)
+    assert capsys.readouterr().err == "searching with deepseek: ds-a; bing\n", (
+        "and one that did says which account pays and what is asked after it"
+    )
 
 
 def test_a_plugin_that_answers_something_else_is_a_broken_install(tmp_path: Path) -> None:
