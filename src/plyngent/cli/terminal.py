@@ -14,7 +14,8 @@ That is not a detail of style. prompt_toolkit asks the terminal where its cursor
 back on the input that application reads — so two applications sharing a terminal means one of them asks a
 question it can never hear the answer to, and a region that cannot measure the room below the cursor is a
 region that clips the end of the answer it is drawing. The shape is narrow on purpose, and every part of it
-was measured on a real pty before it was written here (the plan's §2.1):
+was measured on a real pty before it was written here — ``tests/cli/test_terminal.py`` is where that
+measurement lives:
 
 * **one application owns the terminal for the whole run**, and one input feeds it;
 * **its layout holds only what may still change** — the block an answer is being written into, the line
