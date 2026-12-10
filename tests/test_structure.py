@@ -10,7 +10,11 @@ otherwise a matter of review.
 from __future__ import annotations
 
 import ast
+import importlib.metadata
 import pathlib
+import re
+import subprocess
+import sys
 from dataclasses import replace
 from types import ModuleType
 from typing import TYPE_CHECKING, Any, cast, get_args
@@ -160,6 +164,100 @@ def test_the_contract_depends_on_nothing_of_ours() -> None:
     offenders = _offenders(_modules_of(wire), lambda name: name.startswith("plyngent.") and not _ours(name))
 
     assert offenders == [], "the contract is importable by anyone, including a client with no kernel"
+
+
+KERNEL_PACKAGES = frozenset({"aiosqlite", "composat", "msgspec", "niquests", "platformdirs", "send2trash", "winpty"})
+"""What the kernel and the composition root may import besides the standard library, by import name.
+
+Each is one line of the distribution's own dependencies, and that is checked rather than intended: a name
+here that nobody installs is an import that works in this tree and fails at a person's install.
+"""
+
+CONTRACT_PACKAGES = frozenset({"msgspec"})
+"""The same question for the contract, which answers one thing: a client with no kernel still has to read
+one message, and one library is what that costs.
+"""
+
+INSTALLED_AS = {"winpty": "pywinpty"}
+"""The two names a package can go by: the module that is imported, and the distribution that installs it.
+
+``pywinpty`` is the distribution and ``winpty`` is the module inside it, and nothing makes the two
+spellings agree — so this is the one place a person writes the pair down, and the metadata check below is
+what says the distribution is really a dependency.
+"""
+
+STDLIB = frozenset(sys.stdlib_module_names)
+"""What the interpreter says is its own.
+
+Read rather than typed: a table written from memory is one that goes stale the first time a module is added
+or removed, and the interpreter already has the answer.
+"""
+
+
+def _requirements(distribution: str = "plyngent") -> set[str]:
+    """The names the installed distribution states it depends on, as its own metadata spells them."""
+    said = importlib.metadata.requires(distribution) or []
+    return {re.split(r"[\s<>=!~;[]", one)[0].strip().lower().replace("-", "_") for one in said}
+
+
+def _importable(name: str, packages: frozenset[str]) -> bool:
+    """Whether *name* is one this half of the tree may import: the standard library, its own package, or
+    one of the packages named for it."""
+    head = name.split(".", maxsplit=1)[0]
+    return head in STDLIB or head == "plyngent" or head in packages
+
+
+def test_the_kernel_imports_the_standard_library_and_what_this_distribution_installs() -> None:
+    """The kernel's dependencies are the ones it was given, and a terminal library is not among them.
+
+    The rule is the whole reason a second frontend can exist: a kernel that reached for ``click`` would be
+    a kernel with a terminal in it. What is named here is the short list of libraries this half is allowed
+    to use, and everything else has to be the standard library — or the interpreter's own word for what
+    that is, which is why the list is read from :data:`sys.stdlib_module_names`.
+    """
+    everywhere = [*_modules_of(kernel), pathlib.Path(boot.__file__)]
+    offenders = _offenders(everywhere, lambda name: not _importable(name, KERNEL_PACKAGES))
+
+    assert offenders == [], "the kernel imports the standard library and the packages it was given"
+
+
+def test_the_contract_imports_the_standard_library_and_one_library() -> None:
+    """A client with no kernel still reads one message, and that is the whole of what it may install."""
+    offenders = _offenders(_modules_of(wire), lambda name: not _importable(name, CONTRACT_PACKAGES))
+
+    assert offenders == [], "the contract carries the standard library and the one library a message needs"
+
+
+def test_a_package_named_as_importable_is_one_this_distribution_installs() -> None:
+    """The two lists above are claims about what an install brings, and metadata is what settles them.
+
+    A name that is allowed and not installed is the worst kind of passing test: this tree has the package
+    because something else pulled it in, and a person who installed the distribution does not.
+    """
+    declared = _requirements()
+    unnamed = sorted(one for one in KERNEL_PACKAGES | CONTRACT_PACKAGES if INSTALLED_AS.get(one, one) not in declared)
+
+    assert unnamed == [], "a package named as importable that this distribution does not depend on"
+
+
+def test_importing_the_distribution_leaves_the_test_runner_out() -> None:
+    """An install that imports ``pytest`` is an install that needs a test runner to start.
+
+    Two things make this a subprocess. This file has ``pytest`` imported already, so asking here answers
+    about the suite and not about a person's install; and a name-level rule cannot see the other half of
+    the question, which is a *submodule* of an allowed package reaching for something nobody installed —
+    ``msgspec.yaml`` is the one that costs a YAML parser. Importing every module is what walks that.
+    """
+    script = (
+        "import importlib, pkgutil, sys\n"
+        "import plyngent\n"
+        "for found in pkgutil.walk_packages(plyngent.__path__, 'plyngent.'):\n"
+        "    importlib.import_module(found.name)\n"
+        "sys.exit(1 if 'pytest' in sys.modules else 0)\n"
+    )
+    run = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True, check=False)
+
+    assert run.returncode == 0, f"importing the distribution pulled in the test runner: {run.stderr}"
 
 
 def test_the_package_says_it_carries_its_own_annotations() -> None:
