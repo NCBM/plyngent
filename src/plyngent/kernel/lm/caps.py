@@ -95,8 +95,10 @@ class Caps(Struct, frozen=True, kw_only=True):
     context_window: int = 0
     """How many tokens this model can hold at once, counting what it was asked and what it answers. Zero
     is "this route never said" — a third-party endpoint's window is a fact its provider knows and this
-    file might not, and a denominator nobody stated must not read as a small one. Nothing a request
-    carries depends on it: it is the number a frontend divides by when it says how full the context is.
+    file might not, and a denominator nobody stated must not read as a small one. Two things read it, for
+    two different questions: a frontend divides by it when it says how full the context is, and a turn
+    keeps one answer's room off the top of it before asking what a request may hold — so a window of
+    zero is also a conversation nothing here prunes.
     """
     stream: bool = True
     """Whether an answer may arrive in pieces. It is one bit: a fragment of an *argument* is
