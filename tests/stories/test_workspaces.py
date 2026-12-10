@@ -352,13 +352,14 @@ async def test_a_tree_opened_after_a_close_is_addressed_as_a_new_one(story_with:
 async def test_a_client_does_not_close_the_tree_it_is_standing_in(story_with: Scripted) -> None:
     """The kernel would obey, and this frontend is the one that says no: it is drawing that tree.
 
-    The word is the kernel's, so it is listed and it describes itself. What a person typing it here gets is a
-    sentence from this program, and the conversation they are in goes on as though nothing had been asked: a
-    frontend that closed its own tree would have nothing left to draw.
+    ``/unserve`` is this client's word for the kernel's ``close-workspace``: the word is a person's and the
+    tag is the wire's. What a person typing it here gets is a sentence from this program, and the
+    conversation they are in goes on as though nothing had been asked: a frontend that closed its own tree
+    would have nothing left to draw.
     """
     story = await story_with(text("still here"))
 
-    await story.type("/close-workspace")
+    await story.type("/unserve")
     await story.wrote("this client is standing in")
     (said,) = story.notices()
     assert said.startswith("this client is standing in "), said

@@ -44,7 +44,7 @@ async def test_a_pipe_is_a_session_from_a_command_to_the_end_of_its_input(tmp_pa
         try:
             out, err = io.StringIO(), io.StringIO()
             editor = PlainEditor(session="main", stream=stream, err=err)
-            catalog = build(kernel.client.manifest, session="main")
+            catalog = build(kernel.client.manifest)
             app = App(kernel.client, session="main", catalog=catalog, editor=editor, out=out, err=err)
             running = asyncio.create_task(app.run())
 
@@ -86,7 +86,7 @@ async def test_a_pipe_written_in_one_go_still_reads_what_it_asked_for(tmp_path: 
         try:
             out, err = io.StringIO(), io.StringIO()
             editor = PlainEditor(session="main", stream=stream, err=err)
-            catalog = build(kernel.client.manifest, session="main")
+            catalog = build(kernel.client.manifest)
             app = App(kernel.client, session="main", catalog=catalog, editor=editor, out=out, err=err)
             code = await app.run()
         finally:
@@ -118,7 +118,7 @@ async def test_a_pipe_waits_for_the_turn_a_message_started(tmp_path: Path) -> No
         try:
             out, err = io.StringIO(), io.StringIO()
             editor = PlainEditor(session="main", stream=stream, err=err)
-            catalog = build(kernel.client.manifest, session="main")
+            catalog = build(kernel.client.manifest)
             app = App(kernel.client, session="main", catalog=catalog, editor=editor, out=out, err=err)
             running = asyncio.create_task(app.run())
 

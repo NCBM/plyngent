@@ -550,7 +550,7 @@ async def _talk(
     person. ``debug`` is this run's whole answer to "say more about yourself", and it goes to the client
     for the same reason: what there is to say is a fact about this frontend.
     """
-    catalog = build(client.manifest, session=session)
+    catalog = build(client.manifest)
     # A pipe has nobody to ask, and ``-p`` asked for one message and no questions: both are a run that
     # must not wait for an answer, so the model it asks for is the one it remembers or none at all
     # . The same fact decides whether a question can be put anywhere else either: a run with no

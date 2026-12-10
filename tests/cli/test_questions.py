@@ -60,7 +60,7 @@ def _app(link: Link, editor: _Editor, *, policy: Policy | None = None) -> App:
     return App(
         link,
         session="main",
-        catalog=build(manifest, session="main"),
+        catalog=build(manifest),
         editor=editor,
         out=io.StringIO(),
         err=io.StringIO(),

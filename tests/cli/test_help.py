@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import click
 
-from plyngent.cli.grammar import Catalog, build, word_help
+from plyngent.cli.grammar import Catalog, build, help_text, word_help
 from plyngent.wire.manifest import KernelManifest, command_specs
 
 INTERNAL = ("SessionsListed", "TurnKind", "CancelScope", "begin_after", "epoch", "scope", "trajectory", "None", "PTY")
@@ -24,31 +24,36 @@ DENIALS = ("not ", "never ", "cannot ")
 
 
 def _catalog() -> Catalog:
-    """The vocabulary this client derives from the kernel's own manifest."""
-    return build(KernelManifest(commands=command_specs()), session="main")
+    """The vocabulary, held against the kernel's own manifest."""
+    return build(KernelManifest(commands=command_specs()))
 
 
 def _helps() -> dict[str, str]:
     """Every command's own help, read the way ``/word --help`` reads it."""
     catalog = _catalog()
-    return {tag: word_help(catalog, tag) for tag in catalog.offers}
+    return {word: word_help(catalog, word) for word in catalog.words}
 
 
 def _option_helps() -> dict[str, str]:
     """The help of every option this client can spell, told apart by the word a person types."""
     catalog = _catalog()
     return {
-        f"{tag} {option.opts[0]}": option.help or ""
-        for tag, entry in catalog.offers.items()
-        for option in entry.command.get_params(click.Context(entry.command))
+        f"{word} {option.opts[0]}": option.help or ""
+        for word, found in catalog.words.items()
+        if found.command is not None
+        for option in found.command.get_params(click.Context(found.command))
         if isinstance(option, click.Option)
     }
 
 
-def test_the_only_word_this_client_withholds_is_the_one_no_line_can_carry() -> None:
-    catalog = _catalog()
+def test_the_listing_names_the_commands_this_client_has_no_word_for_and_never_spells_them() -> None:
+    """A tag is the wire's name for a command; a slash in front of one offers a word that is not there."""
+    text = help_text(_catalog())
 
-    assert set(catalog.withheld) == {"offer"}, "a tuple of objects is the one argument a line has no spelling for"
+    assert "No word here for " in text, "the line that says which commands have none"
+    assert "offer (its one argument is a list of objects, which no line can carry)" in text, "with the reason"
+    assert "/offer" not in text, "a tag is not a word"
+    assert "/persist-models" not in text, "nor is this one"
 
 
 def test_a_summary_names_the_act_and_not_this_programs_insides() -> None:

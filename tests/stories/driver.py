@@ -218,7 +218,7 @@ class Story:
         self.kernel = kernel
         self.session = session
         self.route = route
-        self.catalog = build(client.manifest, session=session)
+        self.catalog = build(client.manifest)
         self.model = model
         # A story about a terminal reads what a terminal reads: the stream says it is a cursor, so lines
         # are painted through it and the answer is laid out as markdown — and then grown in place, which

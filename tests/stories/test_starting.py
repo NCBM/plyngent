@@ -32,12 +32,13 @@ async def test_the_listing_is_the_kernels_own_table(story: Story) -> None:
     listing = story.notices()
     assert listing[0] == "Commands you can type:"
     assert listing[-1] == "Anything else you type is a message"
-    for word in ("/open", "/close", "/cancel", "/list-sessions", "/submit"):
+    for word in ("/open", "/close", "/cancel", "/sessions", "/submit"):
         assert any(line.strip().startswith(word) for line in listing), word
-    assert "The same commands, shorter: /new = /open, /sessions = /list-sessions" in listing
+    assert "The same commands, shorter: /new = /open" in listing
     assert any(line.strip().startswith("/model [list [--persist|--endpoint] | use <id>]") for line in listing), (
         "and the word that chooses a model is not an alias of anything"
     )
+    assert not any(line.strip().startswith("/set-model") for line in listing), "a tag is not a word"
 
 
 async def test_one_command_can_describe_itself(story: Story) -> None:

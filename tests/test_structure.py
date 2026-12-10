@@ -15,13 +15,14 @@ from dataclasses import replace
 from types import ModuleType
 from typing import TYPE_CHECKING, Any, cast, get_args
 
+import click
 import pytest
 
 import plyngent
 import plyngent_creative
 from plyngent import admin, boot, cli, kernel, wire
 from plyngent.cli import offers
-from plyngent.cli.grammar import ALIASES, build
+from plyngent.cli.grammar import ALIASES, WORDS, build
 from plyngent.cli.render import Role, render
 from plyngent.kernel.access import AccessMode
 from plyngent.kernel.catalog import BUILTIN, EVERY, NOBODY, RESIDENT, ToolCatalog, ToolView
@@ -479,15 +480,66 @@ def test_every_command_is_either_spellable_or_withheld() -> None:
     catalog = _catalog()
     tags = {spec.name for spec in wire.command_specs()}
 
-    assert set(catalog.offers) | set(catalog.withheld) == tags, "a command is offered or refused, never missing"
-    assert not set(catalog.offers) & set(catalog.withheld), "and it cannot be both"
+    spelled = {word.tag for word in catalog.words.values() if word.tag}
+    assert spelled | set(catalog.withheld) == tags, "a command is offered or refused, never missing"
+    assert not spelled & set(catalog.withheld), "and it cannot be both"
 
 
-def test_every_alias_names_a_command_and_every_command_has_a_word() -> None:
+def test_a_word_is_one_word_and_names_one_command() -> None:
+    """The words are this client's, and the tags are the wire's: one entry apart, never the same thing.
+
+    A word is what a person types, so it is one word; a tag may be anything the protocol needs. A command
+    this client does not spell says why, and the reason is a sentence rather than the tag spelled again.
+    """
     catalog = _catalog()
+    tags = {spec.name for spec in wire.command_specs()}
 
-    assert {word: catalog.word(word) for word in ALIASES} == ALIASES, "an alias that names nothing is a lie"
-    assert all(catalog.word(tag) == tag for tag in catalog.offers), "every command is spellable as itself"
+    assert {word.tag for word in WORDS.values() if word.tag} <= tags, "a word names a command the manifest has"
+    claimed = [word.tag for word in WORDS.values() if word.tag]
+    assert len(set(claimed)) == len(claimed), "no two words claim the same command"
+    assert [word for word in WORDS if "-" in word] == [], "a word is one word"
+    assert [word for word in ALIASES if "-" in word] == [], "and so is an alias"
+    assert set(catalog.withheld) == tags - {word.tag for word in WORDS.values() if word.tag}, (
+        "every command with no word says why"
+    )
+    assert all(catalog.withheld.values()), "and the reason is not empty"
+
+    assert {word: catalog.word(word) for word in ALIASES} == {
+        alias: catalog.word(said) for alias, said in ALIASES.items()
+    }, "an alias that names nothing is a lie"
+    assert {word: catalog.word(word) for word in WORDS} == WORDS, "and every word reaches its entry"
+    assert [tag for tag in tags - {word.tag for word in WORDS.values()} if catalog.word(tag) is not None] == [], (
+        "a tag is not a word"
+    )
+
+
+BASE_FIELDS = frozenset({"cmd", "id", "session", "workspace"})
+"""What every message carries and no word spells: the tag it is sent under, the number the link stamps on
+it, and the two addresses the connection already carries.
+"""
+
+UNSPOKEN: dict[str, frozenset[str]] = {"cancel": frozenset({"scope", "reason", "detail"})}
+"""The fields a given word does not offer: cancel's three are answers only another frontend can give."""
+
+
+def test_a_word_reaches_every_field_of_its_message() -> None:
+    """A field a line cannot mention is a field this client would leave at its default without saying so.
+
+    The words are click commands written in the client, so nothing derives them from the schema; this is
+    what holds the two sides together instead. ``--session`` is on every word and is not in the list
+    because the connection fills it, and the three a cancellation may carry are left out on purpose.
+    """
+    catalog = _catalog()
+    by_tag = {cls.__struct_config__.tag: cls for cls in wire.command_classes()}
+
+    for word, found in catalog.words.items():
+        if found.command is None:
+            continue
+        spelled = {param.name for param in found.command.get_params(click.Context(found.command))}
+        fields = set(by_tag[found.tag].__struct_fields__) - BASE_FIELDS - UNSPOKEN.get(found.tag, frozenset())
+        assert spelled - {"session"} == fields, (
+            f"/{word} spells {sorted(spelled)}, and its message has {sorted(fields)}"
+        )
 
 
 def test_the_stories_run_over_every_transport() -> None:
@@ -904,7 +956,7 @@ def test_the_tool_block_is_a_function_of_the_tool_set() -> None:
 
 def _catalog():
     """The client's vocabulary, derived the one way it is ever derived."""
-    return build(wire.KernelManifest(commands=wire.command_specs()), session="main")
+    return build(wire.KernelManifest(commands=wire.command_specs()))
 
 
 # -- what a result is, which no reader can ask it -------------------------------------

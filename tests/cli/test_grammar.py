@@ -48,8 +48,8 @@ from plyngent.wire.query import Grants, Listed, Models, Routes, Skills, Trajecto
 
 
 def _catalog() -> Catalog:
-    """The vocabulary this client derives from the kernel's own manifest."""
-    return build(KernelManifest(commands=command_specs()), session="main")
+    """The vocabulary, held against the kernel's own manifest."""
+    return build(KernelManifest(commands=command_specs()))
 
 
 def test_a_quoted_argument_is_one_argument() -> None:
@@ -188,9 +188,7 @@ def test_completion_of_a_word_says_what_the_word_does() -> None:
     offered = list(SlashCompleter(_catalog()).get_completions(Document("/ne"), CompleteEvent()))
 
     assert [one.text for one in offered] == ["/new"]
-    assert offered[0].display_meta_text == _catalog().offers["open"].summary, (
-        "the line beside the name is why it exists"
-    )
+    assert offered[0].display_meta_text == _catalog().words["open"].summary, "the line beside the name is why it exists"
 
 
 def test_completion_of_an_option_says_what_the_option_takes() -> None:
@@ -271,10 +269,10 @@ def test_the_listing_names_the_words_that_read() -> None:
 
 
 def test_a_word_describes_itself_and_the_listing_answers_nothing_else() -> None:
-    """one answer per question. ``/help`` lists; a word's own ``--help`` describes that word.
+    """One answer per question: ``/help`` lists, and a word's own ``--help`` describes that word.
 
-    The old shape answered both — ``/help <word>`` — and that was two texts that had to be kept in step
-    for one answer a person wanted, while the derived one was already there and cannot go stale.
+    The old shape answered both — ``/help <word>`` — and that was two texts to keep in step for one answer
+    a person wanted, while the word's own was already there and cannot go stale.
     """
     catalog = _catalog()
 
