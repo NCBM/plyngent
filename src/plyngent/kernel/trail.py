@@ -448,6 +448,14 @@ class Usage(Struct, tag=USAGE_TAG, frozen=True, kw_only=True):
     build's idea of "too big" is from the provider's — and keeping only one of them would make the error
     unknowable after the fact. A row that predates the field, or a route that counts nothing, says ``0``.
 
+    ``tools``, ``tools_epoch`` and ``plan_epoch`` are the tool block this request carried, and where its
+    prompt stood when it was charged. They are here because the block is the one part of a prefix this
+    build moves on purpose while a conversation runs, and a cache miss has to be attributable to one
+    cause: :attr:`~plyngent.kernel.session.Session.prefix_epoch` is the pair a provider's cache is keyed
+    on, so both halves are written and a reader can tell "a disclosure did this" from "a compaction did".
+    ``tools`` is how many declarations travelled, which is what a disclosure has to be weighed against.
+    ``0`` for a row that predates them, as with ``estimate``.
+
     A **root**, and out of the chain with every other bookkeeping row: what a turn's own tally is says
     nothing to a model, and a turn never continues from a number.
     """
@@ -459,6 +467,9 @@ class Usage(Struct, tag=USAGE_TAG, frozen=True, kw_only=True):
     completion: int = 0
     cached: int | None = None
     estimate: int = 0
+    tools: int = 0
+    tools_epoch: int = 0
+    plan_epoch: int = 0
 
 
 type AnyRecord = (

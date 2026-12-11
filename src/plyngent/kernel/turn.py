@@ -1259,11 +1259,14 @@ class TurnRunner:
 
         ``estimate`` is of the very ``request`` this reply answers, which is the only payload its
         ``prompt`` count could belong to: pairing it with anything else would not measure this build's
-        error but the difference between two decks of cards.
+        error but the difference between two decks of cards. The tool block is read from the same request
+        for the same reason — how many declarations travelled, and under which disclosure state — because
+        the block is the one part of a prefix this build moves while a conversation runs.
         """
         ctx = state.ctx
         usage = reply.usage
         sent = estimate(request.messages, system=request.system, tools=request.tools)
+        tools_epoch, plan_epoch = ctx.session.prefix_epoch
         _ = await ctx.host.trail.append(
             ctx.session.session_id,
             UsageRow(
@@ -1274,6 +1277,9 @@ class TurnRunner:
                 completion=usage.completion,
                 cached=usage.cached,
                 estimate=sent,
+                tools=len(request.tools),
+                tools_epoch=tools_epoch,
+                plan_epoch=plan_epoch,
             ),
             turn=ctx.turn_id,
         )

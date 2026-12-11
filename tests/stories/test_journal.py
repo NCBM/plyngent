@@ -12,11 +12,13 @@ from __future__ import annotations
 import re
 from typing import TYPE_CHECKING
 
+from msgspec.structs import replace
+
 from plyngent.kernel.journal import MEMORY_JOURNAL, journal_path
 from plyngent.kernel.model import Assistant, Reply, User
 from plyngent.kernel.model import Usage as Cost
 from plyngent.kernel.trail import Usage as Spent
-from plyngent_creative.model import ScriptedModel, text
+from plyngent_creative.model import ScriptedModel, calling, text
 from tests.stories.driver import Story
 
 if TYPE_CHECKING:
@@ -107,6 +109,32 @@ async def test_what_a_conversation_spent_outlives_the_process_that_spent_it(tmp_
         )
     finally:
         await second.close()
+
+
+async def test_a_spent_row_says_which_tool_block_it_was_charged_for(story_with: Scripted) -> None:
+    """The block is the one part of a prefix this build moves on purpose, so a miss has to name it.
+
+    One turn, two rounds: the first is asked with the block the session started with, the second after a
+    group was revealed. The declarations travelled again, the disclosure state moved, and the pair of
+    numbers is what tells a reader afterwards that a miss was this build's own doing. The plan's half of
+    the prefix does *not* move — that is how "a disclosure did this" is told from "a compaction did", and
+    why both are written.
+    """
+    spent = Cost(prompt=1000, completion=5, cached=900)
+    story = await story_with(
+        replace(calling("tool_require", {"group": "code"}), usage=spent),
+        Reply(text="done", usage=spent),
+    )
+
+    await story.type("say something")
+    await story.finished()
+
+    rows = [row.payload for row in await story.host.trail.entries(story.session) if isinstance(row.payload, Spent)]
+    before, after = rows[0], rows[-1]
+
+    assert after.tools_epoch == before.tools_epoch + 1, "the group arriving is a disclosure, and it is counted"
+    assert after.tools > before.tools, "and the block it was charged for carried more declarations than the first"
+    assert after.plan_epoch == before.plan_epoch, "nothing about the plan moved, so only one half of the pair did"
 
 
 async def test_a_listing_says_where_each_conversation_ends(story_with: Scripted) -> None:
