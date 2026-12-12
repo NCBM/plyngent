@@ -35,6 +35,7 @@ forever: a new lane is a new number, never a renumbering.
 | 8 | `query` | client → kernel | correlated by a number, answered once |
 | 9 | `reply` | kernel → client | the answer to one query, carrying its number |
 | 11 | `ready` | client → kernel | never dropped; one per question, and before its answer |
+| 12 | `settled` | kernel → client | never dropped; one per question the kernel stopped waiting for |
 
 ## The handshake
 
@@ -280,6 +281,14 @@ Four questions, three answers, and a question's kind says which answer it admits
   blank line is not an answer, and a client may send that option *by itself* only when the question is a
   `selection` whose `default` is one of its `options` — that is not a policy deciding on somebody's
   behalf, because it is the answer an empty line gives.
+- **`settled`** (`{id, by}`) is the kernel saying it has stopped waiting for question `id`, and the other
+  half of `ready`. A question the kernel's own clock ended is one nobody has to answer any more, and the
+  row showing it belongs to the client, which is the only end that can take it down. It is sent once per
+  question that had reached a person, and never for one still in the backlog. `by` says what the answer
+  the kernel settled on was: `timeout` for a deadline, `nobody` for a connection that went away. A client
+  that no longer holds that question drops the frame, which is what makes the two ends' race harmless.
+  It is not an answer and carries no answer's value: what the kernel did with the silence was decided
+  before it was sent.
 - **`by`** on every answer names who spoke: `human`, `policy`, `timeout`, or `nobody`. It has no default,
   because "no" from a person is final, "no" from a deadline is worth another try, and "nobody" is never a
   yes.

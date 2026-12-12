@@ -173,6 +173,31 @@ async def test_the_ordinary_question_is_refused_by_its_own_silence(story_with: S
     assert "edit_replace refused: nobody answered in time, so this call did not happen" in story.screen()
 
 
+async def test_a_deadline_takes_its_question_down_once_and_the_next_one_still_waits(story_with: Scripted) -> None:
+    """Two ends can end one question, and the row comes down once: a second exit is an answer nobody gave.
+
+    The kernel's clock starts when the client says the question reached somebody, so it always arrives a
+    few milliseconds before the same number counted here. Both ends therefore take the row down, and what
+    must not happen is a second exit left in the prompt for the next question to be answered with.
+    """
+    story = await story_with(grades=Grades(confirm=0.01))
+
+    first = asyncio.ensure_future(story.human.confirm(prompt="keep it?"))
+    await story.wrote("keep it?")
+
+    assert (await first).accepted is False
+    await story.wrote("no answer in 0.01s")
+    assert [line for line in story.notices() if line.startswith("no answer in 0.01s")] == [
+        "no answer in 0.01s, so it counted as a no; anything being typed was not sent"
+    ], "one line, saying which question went and what the kernel was told"
+
+    second = asyncio.ensure_future(story.human.confirm(prompt="try again?"))
+    await story.wrote("try again?")
+    await story.answer("y")
+
+    assert (await second).accepted is True, "the exit that took the first one down is not the second's answer"
+
+
 # -- waiting for a person, which is the same question with a deadline ------------------------------
 
 

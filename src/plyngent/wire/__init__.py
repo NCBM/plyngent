@@ -15,6 +15,7 @@ what                          direction       what a transport may do
 :class:`Event`                kernel → client may be coalesced into a :class:`Batch`
 :class:`AnyAsk` / :class:`AnyAnswer`  both            never dropped, correlated, has a deadline
 :class:`ReadyAsk`             client → kernel never dropped; this question has reached a person
+:class:`Settled`              kernel → client never dropped; this question is over, take the row down
 :class:`Invocation` / :class:`Returned`  both         the same lane and the same rules, for a tool
 :class:`Ack`                  client → kernel never dropped; it *is* the resume point
 :class:`Query` / :class:`Reply`  both            correlated by a number, and answered once
@@ -57,6 +58,7 @@ from plyngent.wire.ask import ReadyAsk as ReadyAsk
 from plyngent.wire.ask import Returned as Returned
 from plyngent.wire.ask import Secret as Secret
 from plyngent.wire.ask import Selection as Selection
+from plyngent.wire.ask import Settled as Settled
 from plyngent.wire.ask import Severity as Severity
 from plyngent.wire.ask import Written as Written
 from plyngent.wire.ask import answer_kind as answer_kind

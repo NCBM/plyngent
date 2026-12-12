@@ -23,7 +23,7 @@ from typing import TYPE_CHECKING, Any
 
 import msgspec
 
-from plyngent.wire.ask import AnyAnswer, AnyAsk, Invocation, ReadyAsk, Returned
+from plyngent.wire.ask import AnyAnswer, AnyAsk, Invocation, ReadyAsk, Returned, Settled
 from plyngent.wire.bind import Bind
 from plyngent.wire.command import AnyCommand
 from plyngent.wire.event import AnyEvent, Batch
@@ -80,6 +80,12 @@ class Wire(StrEnum):
     """
     REPLY = "reply"
     """Kernel to client: the answer to one :attr:`QUERY`, carrying that query's number."""
+    SETTLED = "settled"
+    """Kernel to client: one question has been settled, so the row showing it is the client's to take down.
+
+    A lane of its own, because a value folded into an event batch or dropped would leave a prompt standing
+    for a person to answer into a wait that is over. A question travels unfolded for the same reason.
+    """
 
 
 LENGTH_BYTES = 4
@@ -98,6 +104,7 @@ KINDS: dict[Wire, int] = {
     Wire.REPLY: 9,
     Wire.BIND: 10,
     Wire.READY: 11,
+    Wire.SETTLED: 12,
 }
 """The byte that names a lane. Written out, so adding a lane cannot quietly change what an old frame
 means at the other end of a socket.
@@ -120,6 +127,7 @@ _DECODERS: dict[Wire, msgspec.msgpack.Decoder[Any]] = {
     Wire.REPLY: msgspec.msgpack.Decoder(AnyReply),
     Wire.BIND: msgspec.msgpack.Decoder(Bind),
     Wire.READY: msgspec.msgpack.Decoder(ReadyAsk),
+    Wire.SETTLED: msgspec.msgpack.Decoder(Settled),
 }
 """One decoder per lane, because each lane's union is the set of values it may carry: a decoder shared
 by two lanes would be a body one of them was never allowed to send.

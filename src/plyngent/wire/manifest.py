@@ -22,7 +22,7 @@ from msgspec import Struct
 from plyngent.wire.command import AnyCommand, Command
 from plyngent.wire.query import AnyQuery, Query
 
-PROTOCOL_VERSION = 1
+PROTOCOL_VERSION = 2
 """Bumped whenever a wire type changes shape. A client whose major differs is refused."""
 
 DEFAULT_ACK_INTERVAL = 2.0

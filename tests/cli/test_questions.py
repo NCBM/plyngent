@@ -17,7 +17,7 @@ from plyngent.cli.line import Cancelled, EndOfInput, Line, Typed, answer_to
 from plyngent.cli.policy import Policy
 from plyngent.kernel.channel import InProcChannel
 from plyngent.kernel.link import Link
-from plyngent.wire.ask import AnyAnswer, AnyAsk, By, Confirmation, FreeText, ReadyAsk, Severity, Written
+from plyngent.wire.ask import AnyAnswer, AnyAsk, By, Confirmation, FreeText, ReadyAsk, Settled, Severity, Written
 from plyngent.wire.frame import Wire
 from plyngent.wire.manifest import KernelManifest
 
@@ -156,6 +156,57 @@ async def test_a_question_waits_for_nothing_when_the_lane_is_already_drawn() -> 
     app._seen = app._drawn_to = 7
 
     await asyncio.wait_for(app._caught_up(), 1.0)
+
+
+async def test_a_question_the_kernel_stopped_waiting_for_takes_its_row_down() -> None:
+    """The kernel's clock can end a wait while the prompt is up, and only this client can take it down.
+
+    Left untold, the row stands until somebody answers a wait that is over. The answer this client then
+    sends is the one the question said silence meant, because the kernel already decided that: what
+    arrives here is a notice, and what leaves is ``unanswered``.
+    """
+    channel = InProcChannel()
+    link = Link(channel, manifest=KernelManifest())
+    editor = _TakingDown()
+    app = _app(link, editor)
+    reading = asyncio.create_task(app._settlements())
+    asking = asyncio.create_task(app._answered(FreeText(id=4, prompt="what next?", default="", timeout=2.0)))
+    try:
+        await _until_asked(editor)
+
+        _ = channel.send(Wire.SETTLED, Settled(id=4, by=By.TIMEOUT))
+        answered = await asyncio.wait_for(asking, 1.0)
+
+        assert editor.let_go_calls == 1, "the row the prompt drew is the prompt's to take down"
+        assert (answered.id, answered.by, answered.text) == (4, By.TIMEOUT, None), (
+            "nobody answered it here, and nothing was written: this question's silence is not a yes"
+        )
+    finally:
+        for task in (asking, reading):
+            _ = task.cancel()
+        _ = await asyncio.gather(asking, reading, return_exceptions=True)
+
+
+async def test_a_notice_about_another_question_leaves_the_row_where_it_is() -> None:
+    """Ids are the connection's, and one question is up at a time: a notice for another id is not this one's."""
+    channel = InProcChannel()
+    link = Link(channel, manifest=KernelManifest())
+    editor = _TakingDown()
+    app = _app(link, editor)
+    reading = asyncio.create_task(app._settlements())
+    asking = asyncio.create_task(app._answered(FreeText(id=4, prompt="what next?")))
+    try:
+        await _until_asked(editor)
+
+        _ = channel.send(Wire.SETTLED, Settled(id=9, by=By.TIMEOUT))
+        await asyncio.sleep(0.01)
+
+        assert editor.let_go_calls == 0, "the question on screen is a different one"
+        assert not asking.done(), "and it is still waiting for the person in front of it"
+    finally:
+        for task in (asking, reading):
+            _ = task.cancel()
+        _ = await asyncio.gather(asking, reading, return_exceptions=True)
 
 
 async def test_a_question_is_not_left_waiting_for_a_lane_that_ended() -> None:

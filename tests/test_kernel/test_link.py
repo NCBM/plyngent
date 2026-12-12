@@ -25,6 +25,7 @@ from plyngent.wire.ask import (
     Invocation,
     Returned,
     Selection,
+    Settled,
     Severity,
     Written,
 )
@@ -339,6 +340,45 @@ async def test_saying_a_question_reached_a_person_twice_does_not_buy_more_time()
 
         assert waiting.done(), "the clock started once, at the first word"
         assert (await waiting).by is By.TIMEOUT
+    finally:
+        link.close()
+
+
+async def test_a_question_that_ran_out_is_told_to_the_client_holding_its_row() -> None:
+    """The kernel ends a wait on its own clock, and the row is the client's to take down.
+
+    Without this the prompt for a settled question stands until somebody uses it, and the answer they
+    give belongs to a wait that is over. Only a question that reached a person has a row to take down,
+    which is why the notice waits for :meth:`ready`.
+    """
+    link = Link(InProcChannel(), timeout=10.0)
+    link.start()
+    try:
+        (asked, waiting) = await _asked(link, prompt="what next?", patience=0.05)
+
+        assert (await waiting).by is By.TIMEOUT
+        told = await asyncio.wait_for(anext(link.settled()), 1.0)
+
+        assert told == Settled(id=asked.id, by=By.TIMEOUT), "the id it names is the one whose row is up"
+    finally:
+        link.close()
+
+
+async def test_a_question_nobody_was_shown_is_told_to_nobody() -> None:
+    """A backlogged question has no row on any screen, so the clock that ends it says nothing outward.
+
+    The distinction is ``asked_at``: a question still in the queue was never put to a person, and a client
+    that was never shown it has nothing to take down.
+    """
+    link = Link(InProcChannel(), timeout=0.02)
+    link.start()
+    try:
+        asking = asyncio.create_task(link.ask(FreeText(prompt="what next?", default="", timeout=5.0)))
+        _ = await anext(link.questions())
+
+        assert (await asyncio.wait_for(asking, 1.0)).by is By.NOBODY
+        with pytest.raises(TimeoutError):
+            _ = await asyncio.wait_for(anext(link.settled()), 0.05)
     finally:
         link.close()
 

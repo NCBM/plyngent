@@ -29,7 +29,7 @@ from typing import TYPE_CHECKING, Protocol
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
 
-    from plyngent.wire.ask import AnyAnswer, AnyAsk, Invocation, Returned
+    from plyngent.wire.ask import AnyAnswer, AnyAsk, Invocation, Returned, Settled
     from plyngent.wire.bind import Bind
     from plyngent.wire.command import AnyCommand
     from plyngent.wire.event import AnyEvent, Entry
@@ -104,6 +104,15 @@ class KernelLink(Protocol):
 
     def questions(self) -> AsyncIterator[AnyAsk]:
         """Read what the kernel is waiting on, oldest first — the lane that is never folded."""
+        ...
+
+    def settled(self) -> AsyncIterator[Settled]:
+        """Read which questions the kernel has stopped waiting for, oldest first.
+
+        The other half of :meth:`ready`. A question the kernel's own clock ended is one no person has to
+        answer any more, and a client holding its row on a screen takes it down. Losing this value leaves a
+        prompt standing for an answer to a wait that is over, which is why it does not travel folded.
+        """
         ...
 
     def invocations(self) -> AsyncIterator[Invocation]:

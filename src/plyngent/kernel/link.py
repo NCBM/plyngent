@@ -65,6 +65,7 @@ from plyngent.wire.ask import (
     Returned,
     Secret,
     Selection,
+    Settled,
     Severity,
     Written,
     answer_kind,
@@ -676,11 +677,22 @@ class Link:
                     self._settle(waiting, unanswered(waiting.question, by=By.NOBODY))
         self._clocks_changed()
 
-    @staticmethod
-    def _settle(waiting: _Waiting, answer: AnyAnswer) -> None:
-        """Hand one answer to a wait that is still there; a wait already settled is answered once."""
-        if not waiting.future.done():
-            waiting.future.set_result(answer)
+    def _settle(self, waiting: _Waiting, answer: AnyAnswer) -> None:
+        """Hand one answer to a wait that is still there, and take its row down on the client.
+
+        A wait already settled is answered once, and nothing is said twice. The client is told only about
+        a question that had reached a person (:attr:`_Waiting.asked_at`): one still in the backlog has no
+        row to take down, and a connection that is closing takes its own rows with it.
+
+        This is the one place a question ends without the client having answered it, so it is the one
+        place that notice can come from. A client that has already answered — the two ends race by a few
+        milliseconds — drops the notice, because the id it names is no longer waiting.
+        """
+        if waiting.future.done():
+            return
+        waiting.future.set_result(answer)
+        if waiting.asked_at is not None and not self._closed:
+            _ = self._channel.send(Wire.SETTLED, Settled(id=waiting.question.id, by=answer.by))
 
     def _stop_the_clock(self) -> None:
         """Take the deadline task down: this connection is over, so nothing is left to give up on."""
@@ -895,6 +907,15 @@ class Link:
         """Read what the kernel is waiting on, oldest first — the lane that is never folded."""
         return cast("AsyncIterator[AnyAsk]", self._channel.read(Wire.QUESTION))
 
+    def settled(self) -> AsyncIterator[Settled]:
+        """Read what the kernel has stopped waiting for, oldest first.
+
+        The other half of :meth:`ready`: a question the kernel's own clock ended is one no person has to
+        answer any more, and a client holding its row on a screen has to take it down. The lane is its own
+        because a value folded into an event batch would leave that row standing.
+        """
+        return cast("AsyncIterator[Settled]", self._channel.read(Wire.SETTLED))
+
     def invocations(self) -> AsyncIterator[Invocation]:
         """Read what the kernel wants this client to run, oldest first — the same lane as questions."""
         return cast("AsyncIterator[Invocation]", self._channel.read(Wire.INVOCATION))
@@ -993,6 +1014,7 @@ class Link:
         # carry one are emptied before they are ended; the command lane is only ended, because what a
         # client already said is still the kernel's to read.
         self._channel.drop(Wire.QUESTION)
+        self._channel.drop(Wire.SETTLED)
         self._channel.drop(Wire.INVOCATION)
         self._channel.close()
         for waiting in tuple(self._waiting.values()):

@@ -439,6 +439,23 @@ def unanswered(ask: AnyAsk, *, by: By = By.TIMEOUT) -> AnyAnswer:
             return Written(id=ask.id, by=by)
 
 
+class Settled(Struct, frozen=True, kw_only=True):
+    """One question the kernel has finished waiting for, and which nobody on this client has to answer.
+
+    A question is the kernel's wait, and the kernel ends it on its own clock when nobody answered in time.
+    The client is the only end that can take a row off a screen, so it has to be told: without this the
+    prompt for a settled question stands until the person uses it, and the answer they then give belongs
+    to a wait that is over.
+
+    It is not an answer and carries no answer's value. What the kernel did with the silence is its own
+    decision (:func:`unanswered`), already taken by the time this is sent; this says only that the row is
+    the client's to take down, and ``by`` says what the line on the screen should call it.
+    """
+
+    id: int
+    by: By = By.TIMEOUT
+
+
 class Invocation(Struct, frozen=True, kw_only=True):
     """The kernel asking a client to run one of the tools that client offered.
 

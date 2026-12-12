@@ -58,7 +58,7 @@ from plyngent.cli.profile import read as read_profile
 from plyngent.cli.profile import write as write_profile
 from plyngent.cli.render import DEFAULT_THOUGHTS, Shown, Stage, Thoughts, held, notice, unfinished
 from plyngent.cli.terminal import Terminal
-from plyngent.wire.ask import Agreed, FreeText, Picked, Selection, Written, unanswered
+from plyngent.wire.ask import Agreed, By, FreeText, Picked, Selection, Written, unanswered
 from plyngent.wire.command import (
     Cancel,
     CloseWorkspace,
@@ -246,6 +246,12 @@ class App:
         # answer are kept here, and the first message waits for them to come back.
         self._pointed = asyncio.Event()
         self._awaiting = set()
+        # The question the kernel stopped waiting for while this client was holding its row. One is kept
+        # because one question is up at a time (:meth:`_questions` answers before it reads again), and the
+        # id is kept with it because a notice can arrive after the answer this client already sent.
+        self._settled_by: By | None = None
+        self._settled_id: int = 0
+        self._settled_up: asyncio.Event = asyncio.Event()
         # Whether there is a person in front of this run to ask. A pipe is nobody, and a program that
         # waits for an answer nobody types is worse than one that says what it could have meant.
         self.interactive = interactive
@@ -377,6 +383,7 @@ class App:
         background = [
             asyncio.create_task(self._events()),
             asyncio.create_task(self._questions()),
+            asyncio.create_task(self._settlements()),
             asyncio.create_task(self._invocations()),
         ]
         if self._send(Offer(tools=self.tools.offer)) is None:
@@ -601,6 +608,17 @@ class App:
             await self._caught_up()
             _ = self.client.answer(await self._answered(question))
 
+    async def _settlements(self) -> None:
+        """Read the questions the kernel stopped waiting for, and wake whoever is holding one.
+
+        The kernel ends a question on its own clock, and this client is the only end that can take the row
+        down (:meth:`_answered`). Nothing else in this build learns that a wait is over, so losing this
+        lane is what leaves a prompt standing for an answer nobody will read.
+        """
+        async for settled in self.client.settled():
+            self._settled_id, self._settled_by = settled.id, settled.by
+            self._settled_up.set()
+
     async def _caught_up(self) -> None:
         """Wait until every event already received has been drawn, and give up if the lane is gone.
 
@@ -639,42 +657,76 @@ class App:
             await self._terminal.tell(notice(self.policy.said(answered)))
             return answered.reply(question)
         _ = self.client.ready(question.id)
-        if question.timeout is None:
-            reply = await self._waiting(question)
-        else:
-            reply = await self._until_due(question, question.timeout)
+        reply = await self._for_an_answer(question)
         if self.editor.stopped():
             self._stopped_by_person()
         return reply
 
-    async def _until_due(self, question: AnyAsk, patience: float) -> AnyAnswer:
-        """The answer, or the one nobody gave when the deadline arrives before it.
+    async def _for_an_answer(self, question: AnyAsk) -> AnyAnswer:
+        """The answer, and the line the screen gets when no person in front of it gave one.
 
-        The wait is not cancelled out from under the prompt: a cancelled read leaves the row it drew
-        standing, and the next thing written lands inside it. So the deadline is a race of its own, and
-        when it wins the editor is asked to take its question down the way prompt_toolkit takes one down —
-        its own exit, so the library that drew the row is the one that finishes it.
+        Two clocks can end a question: this client's deadline, and the kernel's own. They are the same
+        fact when they arrive -- nobody answered in the time the question was worth -- so they leave the
+        same sentence, and the difference the person is not shown is which end counted the seconds.
+        """
+        answer = await self._put(question)
+        if answer.by in (By.HUMAN, By.POLICY):
+            return answer
+        said = (
+            self._expired(answer, question.timeout)
+            if question.timeout is not None and answer.by is By.TIMEOUT
+            else self._gone_by_itself(answer)
+        )
+        await self._terminal.tell(notice(said))
+        return answer
 
-        What that leaves is one line saying what happened: the question is gone, the answer is whatever
-        the question said silence was, and anything the person had typed into the prompt did not go
-        anywhere. A deadline that wiped the screen in silence would leave somebody believing they had
-        answered.
+    async def _put(self, question: AnyAsk) -> AnyAnswer:
+        """Put one question to whoever answers here, and stop at the first of three things ending it.
+
+        The person in front of the machine answers, or this client's deadline arrives, or the kernel's
+        own clock does. The last two are one take-down and not two: the editor is asked to end its
+        question the way prompt_toolkit ends one -- its own exit, so the library that drew the row is the
+        one that finishes it -- and asking twice leaves one exit behind for the next question to be
+        answered with.
+
+        The wait is never cancelled out from under the prompt: a cancelled read leaves the row it drew
+        standing, and the next thing written lands inside it.
         """
         waiting = asyncio.create_task(self._waiting(question))
-        due = asyncio.create_task(asyncio.sleep(patience))
+        over = asyncio.create_task(self._over(question))
+        due = None if question.timeout is None else asyncio.create_task(asyncio.sleep(question.timeout))
+        racers = {waiting, over} if due is None else {waiting, over, due}
         try:
-            done, _ = await asyncio.wait({waiting, due}, return_when=asyncio.FIRST_COMPLETED)
+            done, _ = await asyncio.wait(racers, return_when=asyncio.FIRST_COMPLETED)
             if waiting in done:
                 return waiting.result()
             self.editor.let_go()
             _ = await waiting
-            answer = unanswered(question)
-            await self._terminal.tell(notice(self._expired(answer, patience)))
-            return answer
+            if over in done:
+                return unanswered(question, by=over.result())
+            return unanswered(question)
         finally:
-            for task in (waiting, due):
+            tasks: list[asyncio.Task[object]] = [task for task in (waiting, over, due) if task is not None]
+            for task in tasks:
                 _ = task.cancel()
-            _ = await asyncio.gather(waiting, due, return_exceptions=True)
+            _ = await asyncio.gather(*tasks, return_exceptions=True)
+
+    async def _over(self, question: AnyAsk) -> By:
+        """Wait until the kernel has stopped waiting for this question, and say who ended it.
+
+        The event is cleared before the id is read, so a notice that arrived for an earlier question is
+        neither waited for nor mistaken for this one: one question is up at a time, and an id that is not
+        this one leaves nothing to report.
+        """
+        while True:
+            self._settled_up.clear()
+            if self._settled_id == question.id:
+                return By.TIMEOUT if self._settled_by is None else self._settled_by
+            _ = await self._settled_up.wait()
+
+    def _gone_by_itself(self, answer: AnyAnswer) -> str:
+        """What the screen says when the kernel, and not this client, stopped waiting."""
+        return f"the kernel stopped waiting for this question, so {_as_said(answer)}; it was not answered here"
 
     def _expired(self, answer: AnyAnswer, patience: float) -> str:
         """What the screen says when a question's deadline arrived before the person did.
