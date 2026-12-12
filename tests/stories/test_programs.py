@@ -203,6 +203,29 @@ async def test_a_script_the_call_will_read_is_the_code_in_the_question(story_wit
     assert question.executable_code == "echo two\n", "a script is a file this call reads, and the person reads it too"
 
 
+async def test_a_commit_asks_about_the_hook_it_will_run_and_a_yes_covers_that_text(story_with: Scripted) -> None:
+    """``git commit`` runs ``.git/hooks/pre-commit`` and the argv does not say so, so the file is shown."""
+    story = await story_with(
+        calling("execute", {"steps": [{"argv": ["git", "commit", "-m", "one"]}], "intention": "commit once"}),
+        calling("execute", {"steps": [{"argv": ["git", "commit", "-m", "two"]}], "intention": "and again"}),
+        text("committed twice"),
+    )
+    where = story.workspace / ".git" / "hooks"
+    where.mkdir(parents=True)
+    _ = (where / "pre-commit").write_text("echo checking\n", encoding="utf-8")
+
+    await story.type("commit twice")
+    await story.answer("y")
+    await story.finished()
+
+    (question,) = story.questions()
+    assert question.executable_code == "# .git/hooks/pre-commit\necho checking"
+    assert question.prompt.endswith(
+        ".git/hooks/pre-commit runs when this command does, whether or not the command was written for it,"
+        " and its code is below"
+    )
+
+
 async def test_a_script_the_call_runs_by_its_path_is_the_code_in_the_question(story_with: Scripted) -> None:
     """``./say.sh`` is not an argument to an interpreter: it is the program, and its text is in the file."""
     story = await story_with(

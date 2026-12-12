@@ -269,6 +269,9 @@ class CommandPolicy:
 
     denylist: frozenset[str]
     _approved: set[str]
+    _trusted: set[str]
+    """The fingerprints a person has read and said yes to, one per exact text — see
+    :attr:`~plyngent.kernel.hooks.Hooks.key`."""
 
     def __init__(
         self,
@@ -278,6 +281,7 @@ class CommandPolicy:
     ) -> None:
         self.denylist = frozenset(denylist)
         self._approved = {_normalize(entry) for entry in approved} & _keys(self.denylist)
+        self._trusted = set()
 
     def verdict(self, argv: Sequence[str]) -> Verdict:
         """Judge *argv* without asking anybody.
@@ -311,6 +315,19 @@ class CommandPolicy:
         if name and name in _kept_keys(self.denylist):
             self._approved.add(name)
 
+    def trust(self, key: str) -> None:
+        """Keep a yes to the text *key* fingerprints.
+
+        A fingerprint is a key of the same kind as an entry: it names the exact text a person read, so a
+        file that changed asks again on its own, and nothing has to watch it for changes.
+        """
+        if key:
+            self._trusted.add(key)
+
+    def trusted(self, key: str) -> bool:
+        """Whether the text *key* fingerprints has been read and agreed to already."""
+        return key in self._trusted
+
     def approvals(self) -> tuple[str, ...]:
         """The entries allowed past the denylist, sorted, each a program or a program and its word."""
         return tuple(sorted(self._approved))
@@ -318,6 +335,7 @@ class CommandPolicy:
     def forget_approvals(self) -> None:
         """Drop every approval (a new chat, or the human switching policy off)."""
         self._approved.clear()
+        self._trusted.clear()
 
     def use_denylist(self, denylist: Iterable[str]) -> None:
         """Judge by *denylist* from now on, keeping only the approvals it still covers."""

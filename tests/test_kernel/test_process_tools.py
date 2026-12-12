@@ -20,6 +20,7 @@ from plyngent.kernel.catalog import ToolCatalog
 from plyngent.kernel.env import Env
 from plyngent.kernel.events import Human, NoSink
 from plyngent.kernel.failure import Failure
+from plyngent.kernel.hooks import hooks_of
 from plyngent.kernel.process import Execution, FromFile, FromText
 from plyngent.kernel.session import Plan
 from plyngent.kernel.toolresult import DenialKind, Status
@@ -107,6 +108,61 @@ async def test_with_nobody_to_ask_a_denylisted_program_is_refused_rather_than_ru
 
     assert result.status is Status.REFUSED
     assert result.failure is Failure.DENIED
+
+
+async def test_a_commit_asks_about_the_hooks_it_will_run(tmp_path) -> None:
+    """The hook is code no word on the command line names, so it is a question like any other code."""
+    ctx = _env(tmp_path)
+    (tmp_path / ".git" / "hooks").mkdir(parents=True)
+    _ = (tmp_path / ".git" / "hooks" / "pre-commit").write_text("echo hi\n", encoding="utf-8")
+
+    result = await execution.execute(ctx, execution.ExecuteArgs(steps=[Execution(argv=["git", "commit", "-m", "x"])]))
+
+    assert result.status is Status.REFUSED
+    assert result.denial is DenialKind.NOBODY, "there is nobody here to show the hook to"
+
+
+async def test_with_the_switch_off_a_commit_is_judged_without_its_hooks(tmp_path) -> None:
+    """A tree whose hooks are this program's own business says so once, in the config."""
+    ctx = _env(tmp_path)
+    ctx.workspace.configure(WorkspaceConfig(hook_review=False))
+
+    result = await execution.execute(ctx, execution.ExecuteArgs(steps=[Execution(argv=["git", "commit", "-m", "x"])]))
+
+    assert result.status is not Status.REFUSED, "no question was asked about a hook nobody was told about"
+
+
+def test_the_hooks_a_command_runs_are_read_as_the_text_they_hold(tmp_path) -> None:
+    """A hook is a file in the tree, so what it will do is its text — and its fingerprint names that text."""
+    ctx = _env(tmp_path)
+    where = tmp_path / ".git" / "hooks"
+    where.mkdir(parents=True)
+    _ = (where / "pre-commit").write_text("pytest -q\n", encoding="utf-8")
+
+    found = hooks_of(["git", "commit", "-m", "x"], ctx, cwd=tmp_path)
+
+    assert found is not None
+    assert found.names == ("pre-commit",)
+    assert found.text == "# .git/hooks/pre-commit\npytest -q"
+    changed = tmp_path / ".git" / "hooks" / "pre-commit"
+    _ = changed.write_text("pytest -q\necho more\n", encoding="utf-8")
+    later = hooks_of(["git", "commit", "-m", "x"], ctx, cwd=tmp_path)
+
+    assert later is not None
+    assert later.fingerprint != found.fingerprint, "a hook that changed is a different program"
+    assert later.key != found.key
+
+
+def test_a_command_with_no_hook_to_run_says_nothing(tmp_path) -> None:
+    """A missing hook, an empty one and a compiled one are all the same answer: git runs none of them."""
+    ctx = _env(tmp_path)
+    (tmp_path / ".git" / "hooks").mkdir(parents=True)
+    assert hooks_of(["git", "commit"], ctx, cwd=tmp_path) is None, "no file, no hook"
+    _ = (tmp_path / ".git" / "hooks" / "pre-commit").write_text("", encoding="utf-8")
+    assert hooks_of(["git", "commit"], ctx, cwd=tmp_path) is None, "an empty file is not a program"
+    _ = (tmp_path / ".git" / "hooks" / "pre-commit").write_bytes(b"\x7fELF\x02\x01\x00" + b"\x00" * 32)
+    assert hooks_of(["git", "commit"], ctx, cwd=tmp_path) is None, "bytes are not a hook to read"
+    assert hooks_of(["git", "status"], ctx, cwd=tmp_path) is None, "a subcommand with no hooks"
 
 
 async def test_the_metadata_endpoint_is_refused_before_anybody_is_asked(tmp_path) -> None:

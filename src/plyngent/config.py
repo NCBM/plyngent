@@ -164,10 +164,17 @@ class SandboxFile(Struct, forbid_unknown_fields=True, kw_only=True):
     the ones this build ships with, which stay: a file that could take ``sudo`` off that
     list would be a way for a typo to run as root, and the safe direction for a list like this is to get
     longer.
+
+    ``hook_review`` is the one switch here that takes something *off* the questions: a ``git commit`` runs
+    the repository's own hooks, and a tree that keeps them for this program's benefit need not be asked
+    about them every time.
     """
 
     path_denylist: tuple[str, ...] = ()
     command_denylist: tuple[str, ...] = ()
+    hook_review: bool = True
+    """Whether a command that runs a repository's own hooks is a question — see
+    :mod:`plyngent.kernel.hooks`. Off is for a tree whose hooks are this program's own business."""
 
     def into_kernel(self, tools: ToolsFile | None = None) -> WorkspaceConfig:
         """This table as what a workspace refuses, with the programs this build ships with kept.
@@ -181,6 +188,7 @@ class SandboxFile(Struct, forbid_unknown_fields=True, kw_only=True):
         return WorkspaceConfig(
             path_denylist=self.path_denylist,
             command_denylist=DEFAULT_COMMAND_DENYLIST | frozenset(self.command_denylist),
+            hook_review=self.hook_review,
             nudge=(tools or ToolsFile()).nudge,
             defer=(tools or ToolsFile()).defer,
             defer_chat=(tools or ToolsFile()).defer_chat,
