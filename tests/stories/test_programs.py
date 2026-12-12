@@ -45,30 +45,57 @@ def _file(story: Story, name: str) -> None:
     _ = (story.workspace / name).write_text("x", encoding="utf-8")
 
 
-async def test_a_denylisted_program_is_asked_about_once_and_then_remembered(story_with: Scripted) -> None:
+async def test_a_denylisted_program_that_can_be_taken_back_is_asked_about_once(story_with: Scripted) -> None:
     story = await story_with(
         calling(
             "execute",
-            {"steps": [{"argv": ["rm", "a.txt"]}, {"argv": ["rm", "b.txt"]}], "intention": "clear two notes"},
+            {
+                "steps": [{"argv": ["chmod", "+x", "a.txt"]}, {"argv": ["chmod", "+x", "b.txt"]}],
+                "intention": "make two notes runnable",
+            },
         ),
-        calling("execute", {"steps": [{"argv": ["rm", "c.txt"]}], "intention": "and the last one"}),
-        text("all gone"),
+        calling("execute", {"steps": [{"argv": ["chmod", "+x", "c.txt"]}], "intention": "and the last one"}),
+        text("all three"),
     )
     for name in ("a.txt", "b.txt", "c.txt"):
         _file(story, name)
 
-    await story.type("delete the three notes")
+    await story.type("make the three notes runnable")
     await story.answer("y")
     await story.finished()
 
     (_, first, second) = story.requests()
-    assert [question.prompt for question in story.questions()] == ["run 'rm'? it is on the command denylist"], (
+    assert [question.prompt for question in story.questions()] == ["run 'chmod'? it is on the command denylist"], (
         "one program, one question: the yes is remembered for the host, not for the call"
     )
     assert story.questions()[0].severity is Severity.DANGER, "and it is asked at the level a program is"
     assert told(first).count("cmd=") == 2, told(first)
     assert told(second).count("cmd=") == 1, "the second call ran its command without asking again"
-    assert not any((story.workspace / name).exists() for name in ("a.txt", "b.txt", "c.txt"))
+    assert all((story.workspace / name).stat().st_mode & 0o100 for name in ("a.txt", "b.txt", "c.txt"))
+
+
+async def test_a_denylisted_program_that_ends_something_is_asked_again_for_every_call(
+    story_with: Scripted,
+) -> None:
+    """The yes is worth one call, because the argument that made it harmless is not on the next one."""
+    story = await story_with(
+        calling("execute", {"steps": [{"argv": ["rm", "a.txt"]}], "intention": "clear the first note"}),
+        calling("execute", {"steps": [{"argv": ["rm", "b.txt"]}], "intention": "and the second"}),
+        text("both gone"),
+    )
+    for name in ("a.txt", "b.txt"):
+        _file(story, name)
+
+    await story.type("delete both notes")
+    await story.answer("y")
+    await story.answer("y")
+    await story.finished()
+
+    assert [question.prompt for question in story.questions()] == [
+        "run 'rm'? it is on the command denylist",
+        "run 'rm'? it is on the command denylist",
+    ], "the same program is asked about twice, because a yes to it is worth one call"
+    assert not any((story.workspace / name).exists() for name in ("a.txt", "b.txt"))
 
 
 async def test_a_denied_program_stops_the_call_and_nothing_runs(story_with: Scripted) -> None:

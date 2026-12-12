@@ -21,7 +21,7 @@ from plyngent.kernel.workspace import Workspace, WorkspaceConfig
 def _blocked(policy: CommandPolicy, argv: list[str]) -> tuple[str, ...]:
     verdict = policy.verdict(argv)
     assert isinstance(verdict, NeedsHuman), f"{argv} should need a human"
-    return verdict.programs
+    return verdict.keys
 
 
 def test_the_default_denylist_blocks_removal_and_leaves_the_rest_alone() -> None:
@@ -75,17 +75,17 @@ def test_a_basename_is_compared_lower_cased() -> None:
 def test_a_power_subcommand_is_blocked_but_a_status_call_is_not() -> None:
     policy = CommandPolicy()
 
-    for argv, program in (
-        (["systemctl", "reboot"], "systemctl"),
-        (["systemctl", "start", "reboot.target"], "systemctl"),
-        (["systemctl", "--user", "poweroff"], "systemctl"),
-        (["timeout", "3", "systemctl", "emergency"], "systemctl"),
-        (["loginctl", "kill-session", "3"], "loginctl"),
+    for argv, key in (
+        (["systemctl", "reboot"], "systemctl reboot"),
+        (["systemctl", "start", "reboot.target"], "systemctl reboot"),
+        (["systemctl", "--user", "poweroff"], "systemctl poweroff"),
+        (["timeout", "3", "systemctl", "emergency"], "systemctl emergency"),
+        (["loginctl", "kill-session", "3"], "loginctl kill-session"),
         (["pm-suspend"], "pm-suspend"),
         (["run0", "id"], "run0"),
         (["systemd-run", "--user", "echo", "hi"], "systemd-run"),
     ):
-        assert _blocked(policy, argv) == (program,), argv
+        assert _blocked(policy, argv) == (key,), argv
     for argv in (
         ["systemctl", "status", "sshd"],
         ["systemctl", "list-units", "--type=service"],
@@ -114,28 +114,56 @@ def test_a_match_says_which_word_made_it_dangerous() -> None:
     assert match(["loginctl", "list-sessions"], denylist) == ()
 
 
-def test_an_approval_lets_the_same_program_past_and_nothing_else() -> None:
+def test_an_approval_lets_the_same_entry_past_and_nothing_else() -> None:
     policy = CommandPolicy()
-    policy.approve("rm")
+    policy.approve("chmod")
 
-    assert isinstance(policy.verdict(["pdm", "run", "rm", "-rf", "build"]), Allowed)
-    assert isinstance(policy.verdict(["pdm", "run", "rm", "-rf", "dist"]), Allowed)
-    assert _blocked(policy, ["sudo", "id"]) == ("sudo",)
-    assert policy.approvals() == ("rm",)
+    assert isinstance(policy.verdict(["pdm", "run", "chmod", "+x", "build.sh"]), Allowed)
+    assert isinstance(policy.verdict(["pdm", "run", "chmod", "-R", "644", "dist"]), Allowed)
+    assert _blocked(policy, ["sudo", "id"]) == ("sudo",), "a yes to one entry is not a yes to another"
+    assert policy.approvals() == ("chmod",)
 
     policy.forget_approvals()
-    assert _blocked(policy, ["rm", "-rf", "/"]) == ("rm",)
+    assert _blocked(policy, ["chmod", "+x", "build.sh"]) == ("chmod",)
+
+
+def test_a_subcommand_entry_is_asked_about_with_its_word_and_never_kept() -> None:
+    """A yes is kept for a program; a word that makes one dangerous is not a program."""
+    policy = CommandPolicy()
+    policy.approve("systemctl reboot")
+
+    assert policy.approvals() == (), "the word is the whole of what made it dangerous"
+    assert _blocked(policy, ["systemctl", "reboot"]) == ("systemctl reboot",), "and the question says so"
+    assert _blocked(policy, ["systemctl", "poweroff"]) == ("systemctl poweroff",)
+
+
+def test_an_entry_that_ends_something_is_asked_again() -> None:
+    """A version can put a file back; it cannot put a process or a machine back."""
+    policy = CommandPolicy()
+
+    for key in ("rm", "dd", "mkfs", "kill", "systemctl reboot"):
+        policy.approve(key)
+        assert policy.approvals() == (), f"{key} is not one a yes may be kept for"
+        assert isinstance(policy.verdict([*key.split(), "x"]), NeedsHuman), key
+
+
+def test_kill_is_judged_like_any_other_way_of_ending_something() -> None:
+    policy = CommandPolicy()
+
+    assert _blocked(policy, ["kill", "-9", "1"]) == ("kill",)
+    assert _blocked(policy, ["pkill", "-f", "pytest"]) == ("pkill",)
+    assert _blocked(policy, ["killall", "python"]) == ("killall",)
 
 
 def test_a_new_denylist_keeps_only_the_approvals_it_still_covers() -> None:
     policy = CommandPolicy()
-    policy.approve("rm")
-    policy.approve("dd")
+    policy.approve("chmod")
+    policy.approve("chown")
 
-    policy.use_denylist(["dd"])
+    policy.use_denylist(["chown"])
 
-    assert policy.approvals() == ("dd",)
-    assert isinstance(policy.verdict(["rm", "-rf", "/"]), Allowed), "rm is no longer denied at all"
+    assert policy.approvals() == ("chown",)
+    assert isinstance(policy.verdict(["chmod", "+x", "build.sh"]), Allowed), "chmod is no longer denied at all"
 
 
 def test_an_argv_the_policy_cannot_read_is_a_caller_bug() -> None:
@@ -221,7 +249,7 @@ def test_every_shape_of_argv_gets_the_answer_the_table_says() -> None:
                 assert isinstance(verdict, Allowed), argv
             case ["ask", program]:
                 assert isinstance(verdict, NeedsHuman), (argv, verdict)
-                assert program in verdict.programs, (argv, verdict.programs)
+                assert program in verdict.keys, (argv, verdict.keys)
             case ["review", kind]:
                 assert isinstance(verdict, NeedsReview), (argv, verdict)
                 assert Review(kind) in {reason.kind for reason in verdict.reasons}, (argv, verdict.reasons)
@@ -235,7 +263,7 @@ def test_a_command_that_could_not_be_read_brings_its_reasons_with_it() -> None:
 
     both = policy.verdict(["su", "-c", "rm -rf /"])
     assert isinstance(both, NeedsHuman)
-    assert both.programs == ("su",), "the name is still the answer for what a yes is remembered by"
+    assert both.keys == ("su",), "the name is still the answer for what a yes is remembered by"
     assert Review.COMMAND_STRING in {reason.kind for reason in both.reasons}, (
         "and a person is told the command line it carries is not read here"
     )
@@ -263,6 +291,6 @@ def test_a_program_inside_a_find_argument_reaches_the_denylist() -> None:
     )
     nested = policy.verdict(["find", ".", "-exec", "systemctl", "reboot", ";"])
 
-    assert isinstance(nested, NeedsHuman) and nested.programs == ("systemctl",), (
-        "and a subcommand entry matches inside the arguments too"
+    assert isinstance(nested, NeedsHuman) and nested.keys == ("systemctl reboot",), (
+        "and a subcommand entry matches inside the arguments too, word and all"
     )

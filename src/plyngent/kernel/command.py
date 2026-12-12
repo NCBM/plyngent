@@ -3,7 +3,7 @@
 Judging and asking are two steps, and keeping them apart is the point: a policy that called the
 human would be a callback into the CLI, and the kernel does not have that seam. ``verdict`` reads an
 argv, walks the wrapper chain, and answers one of three things — nothing in it needs asking (or every
-denylisted program in it was already approved for this host), these programs need a human, or this is a
+denylisted program in it was already agreed to for this host), these programs need a human, or this is a
 command the denylist cannot settle at all. The third is what a reason from
 :func:`~plyngent.kernel.command_scan.reasons_for` makes: a program that is a guess or a shell that runs
 text, where a person has to decide for this call and no yes can be kept. The tool that was refused asks,
@@ -35,6 +35,10 @@ DEFAULT_COMMAND_DENYLIST: frozenset[str] = frozenset(
         "rmdir",
         "mkfs",
         "dd",
+        # A process is not a file, and a signal is the one thing a version cannot put back.
+        "kill",
+        "killall",
+        "pkill",
         "shutdown",
         "reboot",
         "poweroff",
@@ -61,6 +65,47 @@ DEFAULT_COMMAND_DENYLIST: frozenset[str] = frozenset(
     }
 )
 
+NEVER_REMEMBERED: frozenset[str] = frozenset(
+    {
+        "dd",
+        "halt",
+        "init",
+        "kexec",
+        "kill",
+        "killall",
+        "mkfs",
+        "mount",
+        "passwd",
+        "pkill",
+        "pm-hibernate",
+        "pm-suspend",
+        "poweroff",
+        "reboot",
+        "rm",
+        "rmdir",
+        "s2disk",
+        "s2ram",
+        "shutdown",
+        "telinit",
+        "umount",
+        "useradd",
+        "userdel",
+    }
+)
+"""Programs whose yes is never kept, so every call naming one is asked about again.
+
+A yes is kept by name because a name is what a person agreed to: they said yes to ``rm``, and the next
+``rm`` is the same program. That holds while the program's damage can be taken back, and ``chmod`` and
+``chown`` stay on the kept side for that reason — this store versions content and the bit beside it. What
+is listed here ends something a version cannot bring back, or changes the machine rather than a file, so
+the yes is worth this call and not the next: the argument that made it harmless an hour ago is not on this
+command line. An entry that blocks a word rather than a program is never kept either, since the word is
+the whole of what made it dangerous.
+
+Privilege escalation is not here: those programs are already asked every time, because a reason travels
+beside them and a reason makes a yes worth one call.
+"""
+
 # How long a human has to answer a denylist question before the answer is no.
 DEFAULT_CONFIRM_TIMEOUT_SECONDS = 30.0
 
@@ -81,19 +126,29 @@ class Nudge(StrEnum):
 class DenylistHit:
     """A denylist entry one program in the chain matches.
 
-    ``entry`` is the configured line, ``program`` the basename to ask about (and to approve by), and
-    ``keyword`` the argument word that made a subcommand entry dangerous — ``None`` for an entry that
-    blocks the whole program.
+    ``entry`` is the configured line, ``program`` the basename to ask about, ``keyword`` the argument
+    word that made a subcommand entry dangerous — ``None`` for an entry that blocks the whole program —
+    and ``key`` the two together, which is what a yes is kept by.
     """
 
     entry: str
     program: str
     keyword: str | None = None
 
+    @property
+    def key(self) -> str:
+        """What a yes to this hit is kept by: the program, and the word that made it dangerous."""
+        return _key(self.program, self.keyword)
+
+    @property
+    def kept(self) -> bool:
+        """Whether a yes to this hit may be kept for the rest of this host."""
+        return self.keyword is None and self.program not in NEVER_REMEMBERED
+
 
 @dataclass(frozen=True, slots=True)
 class Allowed:
-    """Nothing to ask about: the chain is clean, or every denylisted program in it was approved."""
+    """Nothing to ask about: the chain is clean, or every entry it matches was already agreed to."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -101,7 +156,7 @@ class NeedsHuman:
     """The denylisted programs a human has to allow, outermost first.
 
     ``reasons`` is what this build could not answer for besides them. It is carried here, because both
-    are one question to one person — but it changes the answer's worth: a yes to a *named* program is
+    are one question to one person — but it changes the answer's worth: a yes to a *named* entry is
     remembered by that name, and a yes to a command whose program is a
     guess is worth this call only, so a reason makes the whole thing asked again next time.
     """
@@ -110,9 +165,9 @@ class NeedsHuman:
     reasons: tuple[Reason, ...] = ()
 
     @property
-    def programs(self) -> tuple[str, ...]:
-        """The basenames to ask about, in the order they were found."""
-        return tuple(hit.program for hit in self.hits)
+    def keys(self) -> tuple[str, ...]:
+        """What a yes to each hit is kept by, in the order they were found."""
+        return tuple(hit.key for hit in self.hits)
 
 
 @dataclass(frozen=True, slots=True)
@@ -203,11 +258,13 @@ def _argument_words(command: Sequence[str]) -> frozenset[str]:
 
 
 class CommandPolicy:
-    """The denylist this host is judged by, and the programs already allowed past it.
+    """The denylist this host is judged by, and the entries already agreed to past it.
 
     An approval outlives the command that earned it — that is what a process-scoped grant is — and
     it is dropped when a new denylist stops covering it, so a stale answer can never be read as an
-    approval of something the config now blocks.
+    approval of something the config now blocks. It is kept by *key* (:attr:`DenylistHit.key`), so a
+    yes to ``systemctl reboot`` is not a yes to ``systemctl poweroff``, and it is not kept at all for an
+    entry that ends something (:data:`NEVER_REMEMBERED`) or blocks a word rather than a program.
     """
 
     denylist: frozenset[str]
@@ -220,7 +277,7 @@ class CommandPolicy:
         approved: Iterable[str] = (),
     ) -> None:
         self.denylist = frozenset(denylist)
-        self._approved = {_normalize(program) for program in approved} & self.denylist
+        self._approved = {_normalize(entry) for entry in approved} & _keys(self.denylist)
 
     def verdict(self, argv: Sequence[str]) -> Verdict:
         """Judge *argv* without asking anybody.
@@ -229,14 +286,14 @@ class CommandPolicy:
         an argv list): that is a bug in the caller
         allow. A model-facing complaint about the shape belongs to the tool that took the argument.
 
-        A denylisted program is the answer when there is one — it is a fact, and its yes is kept by name.
+        A denylisted entry is the answer when there is one — it is a fact, and its yes is kept by key.
         Anything this build could not answer for comes beside it (and alone, when nothing is denylisted),
         and that is what makes the answer worth one call,.
         """
         if not argv:
             msg = "command argv must not be empty"
             raise ValueError(msg)
-        pending = tuple(hit for hit in match(argv, self.denylist) if hit.program not in self._approved)
+        pending = tuple(hit for hit in match(argv, self.denylist) if not self._agreed(hit))
         reasons = reasons_for(argv)
         if pending:
             return NeedsHuman(pending, reasons)
@@ -244,14 +301,18 @@ class CommandPolicy:
             return NeedsReview(reasons)
         return Allowed()
 
-    def approve(self, program: str) -> None:
-        """Let *program* past the denylist for as long as this host lives."""
-        name = _normalize(program)
-        if name:
+    def _agreed(self, hit: DenylistHit) -> bool:
+        """Whether this hit is one a yes has already covered, and one a yes may cover at all."""
+        return hit.kept and hit.key in self._approved
+
+    def approve(self, key: str) -> None:
+        """Keep a yes to the entry *key* names, unless this policy keeps no yes for it."""
+        name = _normalize(key)
+        if name and name in _kept_keys(self.denylist):
             self._approved.add(name)
 
     def approvals(self) -> tuple[str, ...]:
-        """The programs allowed past the denylist, sorted."""
+        """The entries allowed past the denylist, sorted, each a program or a program and its word."""
         return tuple(sorted(self._approved))
 
     def forget_approvals(self) -> None:
@@ -261,9 +322,36 @@ class CommandPolicy:
     def use_denylist(self, denylist: Iterable[str]) -> None:
         """Judge by *denylist* from now on, keeping only the approvals it still covers."""
         self.denylist = frozenset(denylist)
-        self._approved &= self.denylist
+        self._approved &= _keys(self.denylist)
+
+
+def _key(program: str, keyword: str | None) -> str:
+    """What a yes to *program* is kept by: its name, and the word beside it when there is one."""
+    name = _normalize(program)
+    return name if keyword is None else f"{name} {keyword.strip().lower()}"
+
+
+def _keys(denylist: Iterable[str]) -> frozenset[str]:
+    """Every key a yes against *denylist* could be kept by."""
+    keys: set[str] = set()
+    for entry in denylist:
+        parts = entry.split()
+        if not parts:
+            continue
+        program = basename(parts[0])
+        keys.add(_normalize(program))
+        keys.update(_key(program, word) for word in parts[1:])
+    return frozenset(keys)
+
+
+def _kept_keys(denylist: Iterable[str]) -> frozenset[str]:
+    """The keys of *denylist* a yes may be kept for: a program, and no word beside it."""
+    come_back = {_normalize(program) for program in NEVER_REMEMBERED}
+    return frozenset(key for key in _keys(denylist) if " " not in key and key not in come_back)
 
 
 def _normalize(program: str) -> str:
-    """A program name as the denylist and the hits spell it: a lower-cased basename."""
-    return basename(program.strip().lower())
+    """A program name, or a key, as the denylist and the hits spell it: lower-cased, a basename."""
+    head, _, rest = program.strip().lower().partition(" ")
+    name = basename(head)
+    return name if not rest else f"{name} {rest.strip()}"

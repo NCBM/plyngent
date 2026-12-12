@@ -187,7 +187,7 @@ def _script(path: str, env: Env, *, cwd: Path | None) -> Code:
 async def agreed(env: Env, argv: list[str], *, where: str = "", code: Code | None = None) -> Refused | tuple[str, ...]:
     """Ask whatever this argv needs a person's yes for, and answer the programs a yes may be kept for.
 
-    One question for a command the denylist names — asked program by program, because that is what a yes
+    One question for a command the denylist names — asked entry by entry, because that is what a yes
     is remembered by — and one question for a command this build cannot answer for, which is asked every
     time because nothing about it is certain enough to keep. When both hold there is one question and no
     memory: a yes to a program whose name is a guess is not a yes to that program.
@@ -210,13 +210,13 @@ async def agreed(env: Env, argv: list[str], *, where: str = "", code: Code | Non
         answer = await _asked(env, _review_prompt(argv, verdict, where=where, code=about), text=about.text, plan=plan)
         return () if answer.accepted else _refusal(answer, about=f"running {shlex.join(argv)}", plan=plan.on)
     remembered: list[str] = []
-    for program in verdict.programs:
-        answer = await _asked(env, _denylist_prompt(program, where=where), plan=plan)
+    for key in verdict.keys:
+        answer = await _asked(env, _denylist_prompt(key, where=where), plan=plan)
         if not answer.accepted:
-            return _refusal(answer, about=f"running {program!r}", plan=plan.on)
+            return _refusal(answer, about=f"running {key!r}", plan=plan.on)
         if not plan.on:
-            env.workspace.commands.approve(program)
-        remembered.append(program)
+            env.workspace.commands.approve(key)
+        remembered.append(key)
     return tuple(remembered)
 
 
@@ -239,10 +239,15 @@ async def _asked(env: Env, prompt: str, *, plan: Plan, text: str = "") -> Agreed
     return as_agreed(await env.ask(question, at="gate"))
 
 
-def _denylist_prompt(program: str, *, where: str) -> str:
-    """The question about one denylisted program, saying what the call is doing it in."""
+def _denylist_prompt(entry: str, *, where: str) -> str:
+    """The question about one denylisted entry, saying what the call is doing it in.
+
+    *entry* is the key a yes is kept by, which for a subcommand entry is the program and the word that
+    made it dangerous: a person asked about ``systemctl`` alone would not know they were allowing
+    ``reboot``.
+    """
     place = f" {where}" if where else ""
-    return f"run {program!r}{place}? it is on the command denylist"
+    return f"run {entry!r}{place}? it is on the command denylist"
 
 
 def _review_prompt(argv: list[str], verdict: NeedsHuman | NeedsReview, *, where: str, code: Code) -> str:
@@ -250,7 +255,7 @@ def _review_prompt(argv: list[str], verdict: NeedsHuman | NeedsReview, *, where:
     place = f" {where}" if where else ""
     says = "; ".join(_reason_says(reason, code) for reason in verdict.reasons)
     if not isinstance(verdict, NeedsReview):
-        says = f"{says} — and {', '.join(map(repr, verdict.programs))} is on the command denylist"
+        says = f"{says} — and {', '.join(map(repr, verdict.keys))} is on the command denylist"
     return f"run {shlex.join(argv)}{place}? {says}"
 
 
