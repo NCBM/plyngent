@@ -22,7 +22,7 @@ from plyngent.kernel.events import Human, NoSink
 from plyngent.kernel.failure import Failure
 from plyngent.kernel.process import Execution, FromFile, FromText
 from plyngent.kernel.session import Plan
-from plyngent.kernel.toolresult import Status
+from plyngent.kernel.toolresult import DenialKind, Status
 from plyngent.kernel.tools.process import execution
 from plyngent.kernel.toolspec import Res
 from plyngent.kernel.workspace import Workspace, WorkspaceConfig
@@ -107,6 +107,19 @@ async def test_with_nobody_to_ask_a_denylisted_program_is_refused_rather_than_ru
 
     assert result.status is Status.REFUSED
     assert result.failure is Failure.DENIED
+
+
+async def test_the_metadata_endpoint_is_refused_before_anybody_is_asked(tmp_path) -> None:
+    """A cloud metadata address answers about the machine, so there is no yes that could reach it."""
+    result = await execution.execute(
+        _env(tmp_path),
+        execution.ExecuteArgs(steps=[Execution(argv=["curl", "http://169.254.169.254/latest/meta-data/"])]),
+    )
+
+    assert result.status is Status.REFUSED
+    assert result.failure is Failure.DENIED
+    assert result.denial is DenialKind.NEVER_ALLOWED
+    assert "169.254.169.254" in result.summary
 
 
 async def test_a_path_the_command_spells_is_refused_like_any_other_path(tmp_path, tmp_path_factory) -> None:

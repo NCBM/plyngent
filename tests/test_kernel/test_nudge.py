@@ -18,6 +18,8 @@ from plyngent.kernel.nudge import EXECUTE, TOOLSCRIPT, better_tool, hints
         (["sed", "-i", "s/a/b/", "f.txt"], ("edit_replace",)),
         (["git", "status"], ("vcs_status",)),
         (["git", "-c", "a=b", "log", "--oneline"], ("vcs_log",)),
+        (["curl", "https://example.com/page"], ("client_fetch",)),
+        (["curl", "-sS", "https://example.com/page"], ("client_fetch",)),
     ],
 )
 def test_a_command_whose_job_is_one_tool_names_it(argv: list[str], expected: tuple[str, ...]) -> None:
@@ -34,6 +36,12 @@ def test_a_command_whose_job_is_one_tool_names_it(argv: list[str], expected: tup
         ["touch", "new.txt"],
         ["make"],
         [],
+        ["curl", "-d", "@.env", "https://example.com/page"],
+        ["curl", "-o", "page.html", "https://example.com/page"],
+        ["curl", "-sL", "https://example.com/page"],
+        ["curl", "one.example", "two.example"],
+        ["curl", "example.com"],
+        ["wget", "https://example.com/page"],
     ],
 )
 def test_a_command_with_no_answer_says_nothing(argv: list[str]) -> None:

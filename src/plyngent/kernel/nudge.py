@@ -64,9 +64,17 @@ _TOOLS: Mapping[str, str] = {
 """Programs whose whole use is one tool's job, by basename.
 
 Nothing here covers a program whose replacement reads a different language (``awk``, ``sed`` without
-``-i``), a different protocol (``curl`` against a tool that takes one request and not a session), or a
-writer that says more than the command did: ``touch`` creates an empty file only if there is none, and
-``write_file`` always writes, so it is left out rather than offered as an equivalent.
+``-i``), the copiers that name two places at once, or a writer that says more than the command did:
+``touch`` creates an empty file only if there is none, and ``write_file`` always writes, so it is left out
+rather than offered as an equivalent. ``curl`` is the one program whose hint is a shape rather than a name
+(:func:`_curl`): one URL and no option that changes what the request is, and it is the tool's one request.
+"""
+
+_CURL_QUIET: frozenset[str] = frozenset({"-s", "-S", "--compressed", "--show-error", "--silent"})
+"""The only curl options a hint survives: they change how the answer is reported, and nothing else.
+
+Anything else is a request this tool cannot make — a body, an upload, a range, a proxy, a cookie jar, a file
+written beside it — and a hint that promised ``client_fetch`` would be advice that does not carry over.
 """
 
 _GIT: Mapping[str, str] = {
@@ -106,10 +114,41 @@ def better_tool(argv: Sequence[str]) -> tuple[str, ...]:
         return _git(scan.command)
     if base == "find":
         return ("glob_paths",)
+    if base == "curl":
+        return _curl(scan.command)
     if base == "sed":
         return ("edit_replace",) if _SED_IN_PLACE & set(scan.command[1:]) else ()
     named = _TOOLS.get(base)
     return (named,) if named is not None else ()
+
+
+def _curl(command: Sequence[str]) -> tuple[str, ...]:
+    """The tool a curl command has, when the command is one request and nothing else.
+
+    ``curl URL`` is a GET of one address, which is what ``client_fetch`` does and what its refusal or its
+    grant is written for. Every other curl is a different program: a body, an upload, a range, a proxy, a
+    cookie jar, a file written beside the answer. So the hint is offered for the shape, and this reads the
+    shape off the argv — one word that is a URL, and options that only quiet the report.
+    """
+    urls = [token for token in command[1:] if not token.startswith("-")]
+    if len(urls) != 1 or "://" not in urls[0] or _options(command) - _CURL_QUIET:
+        return ()
+    return ("client_fetch",)
+
+
+def _options(command: Sequence[str]) -> set[str]:
+    """The options on a command, with a bundle of short ones spelled out one letter at a time."""
+    found: set[str] = set()
+    for token in command[1:]:
+        if not token.startswith("-"):
+            continue
+        name = token.split("=", 1)[0]
+        letters = name[1:]
+        if name.startswith("--") or not letters[1:]:
+            found.add(name)
+        else:
+            found.update(f"-{char}" for char in letters)
+    return found
 
 
 def _shell(code: Code) -> tuple[str, ...]:

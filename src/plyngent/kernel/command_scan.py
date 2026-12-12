@@ -325,6 +325,37 @@ def code_option_reasons(command: Sequence[str]) -> tuple[Reason, ...]:
 # Privilege escalation: these run with rights the session itself does not have,
 # so a call that reaches one is refused outright.
 ESCALATION_PROGRAMS: frozenset[str] = frozenset({"doas", "pkexec", "run0", "su", "sudo", "systemd-run"})
+
+NET_CLIENTS: frozenset[str] = frozenset(
+    {
+        "aria2c",
+        "curl",
+        "dig",
+        "ftp",
+        "host",
+        "http",
+        "httpie",
+        "nc",
+        "ncat",
+        "netcat",
+        "nslookup",
+        "openssl",
+        "redis-cli",
+        "rsync",
+        "scp",
+        "sftp",
+        "socat",
+        "telnet",
+        "wget",
+    }
+)
+"""Programs whose work is reaching another machine.
+
+The list is by name and not by argv shape, because a client's destination is spelled a dozen ways — a URL, a
+host and a port, a ``host:path`` for the copiers, a connection string for the database shells — and the one
+thing they have in common is that this build cannot say what leaves. An interpreter that talks to a database
+is already asked about as an interpreter, and ``ssh`` as a remote shell, so they are not here.
+"""
 # ``FOO=bar`` in front of a program (env/sudo style).
 _ASSIGNMENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*=")
 
@@ -1121,6 +1152,8 @@ class Review(StrEnum):
     """The command sets a variable that decides what code a program loads before it starts."""
     SCRIPT = "script"
     """The command is a file named by its path, and what runs is the text inside it."""
+    EGRESS = "egress"
+    """The command reaches another machine, and what leaves and returns is not read here."""
 
 
 REVIEW_SAYS: Mapping[Review, str] = {
@@ -1134,6 +1167,7 @@ REVIEW_SAYS: Mapping[Review, str] = {
     Review.IRREVERSIBLE: "{about} cannot be undone",
     Review.ENVIRONMENT: "{about} decides what code a program loads before it starts",
     Review.SCRIPT: "{about} is a file this workspace runs as a program",
+    Review.EGRESS: "{about} reaches a machine that is not this one, and neither direction is read here",
 }
 """What each reason says, with ``{about}`` the program, wrapper or host it is about.
 One table because the kind is for a client and the sentence is for a person, and two places deciding
@@ -1214,6 +1248,25 @@ class Reason:
         return f"{said}: {_quoted(self.text)}" if self.text else said
 
 
+def egress_reasons(argv: Sequence[str]) -> tuple[Reason, ...]:
+    """What about *argv* leaves this machine.
+
+    Two shapes and one sentence: a program whose work is another machine (:data:`NET_CLIENTS`), and a word
+    that is a URL, which is what a clone, an install and a download all look like. The word is carried so a
+    person reads the destination they are agreeing to, and the sentence says the thing argv cannot — that
+    what goes out and comes back is not read here.
+    """
+    scan = unwrap_command(argv)
+    if not scan.command:
+        return ()
+    url = next((token for token in scan.command[1:] if "://" in token), "")
+    if scan.base not in NET_CLIENTS:
+        return (Reason(Review.EGRESS, scan.base, url),) if url else ()
+    if not url:
+        url = next((token for token in scan.command[1:] if ":" in token and not token.startswith("-")), "")
+    return (Reason(Review.EGRESS, scan.base, url),)
+
+
 def reasons_for(argv: Sequence[str]) -> tuple[Reason, ...]:
     """What about *argv* this build cannot answer for, read off one scan of it.
 
@@ -1231,6 +1284,7 @@ def reasons_for(argv: Sequence[str]) -> tuple[Reason, ...]:
         # that declined to read it would be asking somebody to allow a program nobody can see.
         reasons.append(Reason(Review.SCRIPT, scan.command[0]))
     reasons.extend(code_option_reasons(scan.command))
+    reasons.extend(egress_reasons(argv))
     reasons.extend(Reason(Review.DETACHED, name) for name in scan.self_review)
     quoted = {reason.text for reason in reasons if reason.text}
     reasons.extend(

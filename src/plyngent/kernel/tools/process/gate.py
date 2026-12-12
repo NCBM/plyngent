@@ -30,6 +30,7 @@ from plyngent.kernel.argpaths import furniture, named_paths
 from plyngent.kernel.command import Allowed, NeedsHuman, NeedsReview, Nudge
 from plyngent.kernel.command_scan import REVIEW_SAYS, Code, Reason, Review, code_of, is_interpreter, unwrap_command
 from plyngent.kernel.failure import Failure
+from plyngent.kernel.net.policy import NEVER_ALLOWED
 from plyngent.kernel.nudge import hints as nudge_hints
 from plyngent.kernel.process import FromFile, FromText, Permit, Refused
 from plyngent.kernel.toolresult import DenialKind, Hint, denial_says, kind_of, with_plan
@@ -38,10 +39,15 @@ from plyngent.kernel.workspace import Denied, PathRefused
 from plyngent.wire.ask import Agreed, Confirmation, Severity, as_agreed
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
+
     from plyngent.kernel.env import Env
     from plyngent.kernel.process import Execution
     from plyngent.kernel.session import Plan
     from plyngent.kernel.workspace import Workspace
+
+FORBIDDEN_ADDRESSES: tuple[str, ...] = tuple(str(network.network_address) for network in NEVER_ALLOWED)
+"""The metadata endpoints as they are written on a command line, which is where this build can see them."""
 
 
 class CommandGate:
@@ -82,9 +88,9 @@ class CommandGate:
             source = self.env.resolve(node.stdin.path, AccessMode.READ) if isinstance(node.stdin, FromFile) else None
         except PathRefused as exc:
             return _refused(exc)
-        spelled = self._spelled(node, cwd)
-        if spelled is not None:
-            return spelled
+        for refused in (self._spelled(node, cwd), _endpoint(node.argv)):
+            if refused is not None:
+                return refused
         code = _code(node, self.env, cwd)
         self._suggest(node.argv)
         refused = await self._allowed(node.argv, code=code)
@@ -139,6 +145,26 @@ class CommandGate:
             return asked
         self.approvals.extend(asked)
         return None
+
+
+def _endpoint(argv: Sequence[str]) -> Refused | None:
+    """The addresses no person's yes reaches, refused before the command is ever put to one.
+
+    The cloud metadata endpoints answer about the machine itself rather than about the web, so they are the
+    one class of destination this build does not ask about at all — the same rule
+    :mod:`~plyngent.kernel.net.policy` holds a tool to, applied to a word on a command line. It is matched
+    as text, because the token is where the address is: nothing here resolves a name, and a name resolved
+    later by the program is out of reach of both.
+    """
+    for token in argv:
+        for address in FORBIDDEN_ADDRESSES:
+            if address in token:
+                return Refused(
+                    Failure.DENIED,
+                    f"{token} names {address}, which this build never contacts",
+                    denial=DenialKind.NEVER_ALLOWED,
+                )
+    return None
 
 
 def _code(node: Execution, env: Env, cwd: Path) -> Code:
