@@ -354,6 +354,25 @@ def test_find_delete_cannot_be_undone() -> None:
     assert reasons_for(["find", ".", "-name", "*.pyc"]) == (), "a find that only looks is a read"
 
 
+def test_a_variable_whose_value_is_code_is_a_reason() -> None:
+    """A preloaded library runs inside the process, and the command line is where its name is."""
+    for argv, said, value in (
+        (["env", "LD_PRELOAD=./x.so", "ls"], "LD_PRELOAD, a library", "./x.so"),
+        (["BASH_ENV=pwn.sh", "bash", "s.sh"], "BASH_ENV, a startup file", "pwn.sh"),
+        (["make", "PAGER=/tmp/evil", "test"], "PAGER, a program", "/tmp/evil"),
+        (["git", "log"], "", ""),
+        (["env", "FOO=1", "ls"], "", ""),
+        (["pdm", "run", "pytest", "-x"], "", ""),
+    ):
+        reasons = [reason for reason in reasons_for(argv) if reason.kind is Review.ENVIRONMENT]
+        if not said:
+            assert reasons == [], argv
+            continue
+        assert [reason.detail for reason in reasons] == [said], argv
+        assert [reason.text for reason in reasons] == [value], argv
+        assert "decides what code a program loads" in reasons[0].says(), argv
+
+
 def test_a_line_the_shell_would_have_to_parse_is_not_a_command() -> None:
     """`execute` splits nothing, so a character the shell reads is a meaning it cannot reproduce."""
     for text in (

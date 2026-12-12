@@ -890,6 +890,8 @@ class Review(StrEnum):
     """The command runs with rights this session does not have."""
     IRREVERSIBLE = "irreversible"
     """The command takes something away that cannot be put back where it was."""
+    ENVIRONMENT = "environment"
+    """The command sets a variable that decides what code a program loads before it starts."""
 
 
 REVIEW_SAYS: Mapping[Review, str] = {
@@ -901,6 +903,7 @@ REVIEW_SAYS: Mapping[Review, str] = {
     Review.OPTIONS: "{about} has options this build does not understand, so the program behind them is a guess",
     Review.ESCALATION: "{about} runs with rights this session does not have",
     Review.IRREVERSIBLE: "{about} cannot be undone",
+    Review.ENVIRONMENT: "{about} decides what code a program loads before it starts",
 }
 """What each reason says, with ``{about}`` the program, wrapper or host it is about.
 One table because the kind is for a client and the sentence is for a person, and two places deciding
@@ -909,6 +912,60 @@ what a kind means is how the two drift; the text a reason carries, when it has a
 
 _QUOTED = 160
 """How much of a carried command line a reason quotes: enough to recognise."""
+
+ENVIRONMENT_CODE: Mapping[str, str] = {
+    "BASH_ENV": "a startup file",
+    "EDITOR": "a program",
+    "ENV": "a startup file",
+    "GIT_ASKPASS": "a program",
+    "GIT_EDITOR": "a program",
+    "GIT_EXTERNAL_DIFF": "a program",
+    "GIT_PROXY_COMMAND": "a program",
+    "GIT_SSH": "a program",
+    "GIT_SSH_COMMAND": "a program",
+    "LD_AUDIT": "a library",
+    "LD_PRELOAD": "a library",
+    "LESSOPEN": "a program",
+    "NODE_OPTIONS": "an option set",
+    "PAGER": "a program",
+    "PATH": "a list of places programs are looked for in",
+    "PERL5OPT": "an option set",
+    "PYTHONSTARTUP": "a startup file",
+    "RUBYOPT": "an option set",
+    "VISUAL": "a program",
+}
+"""The variables whose value is code, and what the value is.
+
+An assignment on a command line is how a wrapper is told to change what runs, and these are the names
+whose value is loaded or executed by something the program starts: a preloaded library runs inside the
+process before its first instruction, a startup file is read before the script that was asked for, and a
+program named here is what another program execs in place of the editor or the pager it would have chosen.
+``PATH`` is the same fact one step out: it decides which file a name on the command line resolves to.
+
+The list is a policy and not a complete one. What is not here is still a way to run code, and what is here
+is what a build does by accident as well as what an attacker does on purpose.
+"""
+
+
+def environment_reasons(argv: Sequence[str]) -> tuple[Reason, ...]:
+    """The assignments on *argv* that decide what code a program loads before it starts.
+
+    Every token is read: an assignment may stand in front of the program, behind ``env``, or after the
+    name of a program that exports what it is given, and none of those positions is the wrapper's spec's
+    business. A token that is not an assignment, or whose name says nothing about code, is not a reason.
+
+    The value travels with the reason, because a library named on the line is the part a person has to
+    recognise: ``LD_PRELOAD`` alone does not say whether it loads ``libc`` or somebody's payload.
+    """
+    reasons: list[Reason] = []
+    for token in argv:
+        name, has_value, value = token.partition("=")
+        if not has_value or not _ASSIGNMENT.fullmatch(f"{name}="):
+            continue
+        kind = ENVIRONMENT_CODE.get(name.upper())
+        if kind is not None:
+            reasons.append(Reason(Review.ENVIRONMENT, f"{name.upper()}, {kind}", value))
+    return tuple(dict.fromkeys(reasons))
 
 
 @dataclass(frozen=True, slots=True)
@@ -934,7 +991,7 @@ def reasons_for(argv: Sequence[str]) -> tuple[Reason, ...]:
     reading one line wants: what the program is, then what the chain around it does.
     """
     scan = unwrap_command(argv)
-    reasons: list[Reason] = []
+    reasons: list[Reason] = list(environment_reasons(argv))
     if scan.unparsed:
         reasons.append(Reason(Review.OPTIONS, scan.unparsed))
     if is_interpreter(scan.base):
