@@ -33,10 +33,12 @@ from plyngent.kernel.failure import Failure
 from plyngent.kernel.hooks import Hooks, hooks_of
 from plyngent.kernel.net.policy import NEVER_ALLOWED
 from plyngent.kernel.nudge import hints as nudge_hints
+from plyngent.kernel.paths import display
 from plyngent.kernel.process import FromFile, FromText, Permit, Refused
 from plyngent.kernel.toolresult import DenialKind, Hint, denial_says, kind_of, with_plan
 from plyngent.kernel.tools import lifting_hints
 from plyngent.kernel.workspace import Denied, PathRefused
+from plyngent.kernel.writers import written
 from plyngent.wire.ask import Agreed, Confirmation, Severity, as_agreed
 
 if TYPE_CHECKING:
@@ -93,9 +95,14 @@ class CommandGate:
             if refused is not None:
                 return refused
         code = _code(node, self.env, cwd)
+        over = _overwritten(node.argv, cwd)
         hooks = hooks_of(node.argv, self.env, cwd=cwd) if self.workspace.config.hook_review else None
+        extra = tuple(Reason(Review.OVERWRITE, display(one, root=cwd)) for one in over)
+        shown = "\n\n".join(part for part in (code.text, _contents(over, self.env, cwd=cwd)) if part)
+        if shown:
+            code = Code(text=shown)
         self._suggest(node.argv)
-        refused = await self._allowed(node.argv, code=code, hooks=hooks)
+        refused = await self._allowed(node.argv, code=code, hooks=hooks, extra=extra)
         if refused is not None:
             return refused
         return Permit(cwd=cwd, sink=sink, source=source)
@@ -140,13 +147,43 @@ class CommandGate:
             if hint.tool not in named:
                 self.hints.append(hint)
 
-    async def _allowed(self, argv: list[str], *, code: Code, hooks: Hooks | None = None) -> Refused | None:
+    async def _allowed(
+        self, argv: list[str], *, code: Code, hooks: Hooks | None = None, extra: tuple[Reason, ...] = ()
+    ) -> Refused | None:
         """Whether this argv may run — from the policy, and from the human when the policy asks."""
-        asked = await agreed(self.env, argv, code=code, hooks=hooks)
+        asked = await agreed(self.env, argv, code=code, hooks=hooks, extra=extra)
         if isinstance(asked, Refused):
             return asked
         self.approvals.extend(asked)
         return None
+
+
+def _overwritten(argv: list[str], cwd: Path) -> tuple[Path, ...]:
+    """The files this argv writes over, in the order it writes them.
+
+    Read off the program's own grammar (:mod:`~plyngent.kernel.writers`) rather than off the arguments'
+    shape, because the one word this build has to notice is the one that already names something: a
+    destination nobody has made is the lighter ``WRITE`` question, and a destination that is there is the
+    file whose contents are about to be gone.
+    """
+    return written(unwrap_command(argv).command, cwd=cwd, exempt=furniture())
+
+
+def _contents(paths: Sequence[Path], env: Env, *, cwd: Path) -> str:
+    """What is in the files *paths* now, each under its own name, for a person to read before it is replaced."""
+    blocks: list[str] = []
+    for path in paths:
+        absolute = path if path.is_absolute() else cwd / path
+        try:
+            raw = env.resolve(absolute, AccessMode.READ).read_bytes()
+        except PathRefused, OSError:
+            continue
+        named = display(absolute, root=cwd)
+        if b"\0" in raw[:8192]:
+            blocks.append(f"# {named} (a compiled file, not shown)")
+            continue
+        blocks.append(f"# {named} (what is there now)\n{raw.decode('utf-8', 'replace').rstrip()}")
+    return "\n\n".join(blocks)
 
 
 def _endpoint(argv: Sequence[str]) -> Refused | None:
@@ -224,6 +261,7 @@ async def agreed(
     where: str = "",
     code: Code | None = None,
     hooks: Hooks | None = None,
+    extra: tuple[Reason, ...] = (),
 ) -> Refused | tuple[str, ...]:
     """Ask whatever this argv needs a person's yes for, and answer the programs a yes may be kept for.
 
@@ -244,12 +282,15 @@ async def agreed(
     plan = env.plan
     verdict = env.workspace.commands.verdict(argv)
     unread = hooks if hooks is not None and not env.workspace.commands.trusted(hooks.key) else None
-    if unread is not None:
-        verdict = _with_hooks(verdict, unread)
+    reasons = (*((Reason(Review.HOOK, _hook_detail(unread)),) if unread is not None else ()), *extra)
+    if reasons:
+        verdict = _with_reasons(verdict, reasons)
     if isinstance(verdict, Allowed):
         return ()
     if isinstance(verdict, NeedsReview) or verdict.reasons:
         about = Code(text=unread.text) if unread is not None else code or code_of(unwrap_command(argv).command)
+        if not about.text and code is not None:
+            about = code
         answer = await _asked(env, _review_prompt(argv, verdict, where=where, code=about), text=about.text, plan=plan)
         if not answer.accepted:
             return _refusal(answer, about=f"running {shlex.join(argv)}", plan=plan.on)
@@ -267,21 +308,24 @@ async def agreed(
     return tuple(remembered)
 
 
-def _with_hooks(verdict: Verdict, hooks: Hooks) -> NeedsHuman | NeedsReview:
-    """*verdict* with the hook this command will run beside whatever it already said.
+def _hook_detail(hooks: Hooks) -> str:
+    """What the hook question is about, named as the files a person can go and read."""
+    return ", ".join(f".git/hooks/{name}" for name in hooks.names)
 
-    The reason goes beside the others rather than replacing them: a command can be denylisted, unreadable
-    and about to run a hook, and one question is one question. It does not survive into the denylist
-    branch's memory, which keeps none — the fingerprint is remembered only when the hook was the whole of
-    what was asked.
+
+def _with_reasons(verdict: Verdict, reasons: tuple[Reason, ...]) -> NeedsHuman | NeedsReview:
+    """*verdict* with *reasons* beside whatever it already said.
+
+    A reason goes beside the others rather than replacing them: a command can be denylisted, unreadable and
+    about to write over a file, and one question is one question. None of them survives into the denylist
+    branch's memory, which keeps none — the fingerprint of a hook is remembered only when the hook was the
+    whole of what was asked.
     """
-    detail = ", ".join(f".git/hooks/{name}" for name in hooks.names)
-    reason = Reason(Review.HOOK, detail)
     if isinstance(verdict, NeedsHuman):
-        return NeedsHuman(verdict.hits, (*verdict.reasons, reason))
+        return NeedsHuman(verdict.hits, (*verdict.reasons, *reasons))
     if isinstance(verdict, NeedsReview):
-        return NeedsReview((*verdict.reasons, reason))
-    return NeedsReview((reason,))
+        return NeedsReview((*verdict.reasons, *reasons))
+    return NeedsReview(reasons)
 
 
 async def _asked(env: Env, prompt: str, *, plan: Plan, text: str = "") -> Agreed:
@@ -330,6 +374,9 @@ def _reason_says(reason: Reason, code: Code) -> str:
     the question, and the sentence points at it, or the reason's own quote of it is all there is; and when
     the code is a module or a file this build will not open, the question says that instead of nothing.
     """
+    if reason.kind is Review.OVERWRITE:
+        said = REVIEW_SAYS[reason.kind].format(about=reason.detail or "this call")
+        return f"{said}, and what is there now is below" if code.text else reason.says()
     if reason.kind not in {Review.INTERPRETER, Review.SCRIPT, Review.HOOK}:
         return reason.says()
     said = REVIEW_SAYS[reason.kind].format(about=reason.detail or "this call")

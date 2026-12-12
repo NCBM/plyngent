@@ -203,6 +203,28 @@ async def test_a_script_the_call_will_read_is_the_code_in_the_question(story_wit
     assert question.executable_code == "echo two\n", "a script is a file this call reads, and the person reads it too"
 
 
+async def test_a_file_that_will_be_replaced_is_shown_before_it_goes(story_with: Scripted) -> None:
+    """``install`` writes over what is there, so what is there is what the person reads and agrees to lose."""
+    story = await story_with(
+        calling("execute", {"steps": [{"argv": ["install", "tool", "notes.txt"]}], "intention": "install it"}),
+        text("installed"),
+    )
+    _ = (story.workspace / "tool").write_text("new\n", encoding="utf-8")
+    _ = (story.workspace / "notes.txt").write_text("the old one\n", encoding="utf-8")
+
+    await story.type("install the tool")
+    await story.answer("y")
+    await story.finished()
+
+    (question,) = story.questions()
+    assert question.executable_code == "# notes.txt (what is there now)\nthe old one", (
+        "the block is the text that is about to be gone"
+    )
+    assert question.prompt.endswith(
+        "notes.txt is already there, and this command writes over it, and what is there now is below"
+    )
+
+
 async def test_a_commit_asks_about_the_hook_it_will_run_and_a_yes_covers_that_text(story_with: Scripted) -> None:
     """``git commit`` runs ``.git/hooks/pre-commit`` and the argv does not say so, so the file is shown."""
     story = await story_with(

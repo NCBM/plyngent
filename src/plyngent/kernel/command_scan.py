@@ -1156,6 +1156,8 @@ class Review(StrEnum):
     """The command reaches another machine, and what leaves and returns is not read here."""
     HOOK = "hook"
     """The command runs a hook file the repository keeps, and the file's text is the code."""
+    OVERWRITE = "overwrite"
+    """The command writes a file that is already there, and what is in it now is gone afterwards."""
 
 
 REVIEW_SAYS: Mapping[Review, str] = {
@@ -1171,6 +1173,7 @@ REVIEW_SAYS: Mapping[Review, str] = {
     Review.SCRIPT: "{about} is a file this workspace runs as a program",
     Review.EGRESS: "{about} reaches a machine that is not this one, and neither direction is read here",
     Review.HOOK: "{about} runs when this command does, whether or not the command was written for it",
+    Review.OVERWRITE: "{about} is already there, and this command writes over it",
 }
 """What each reason says, with ``{about}`` the program, wrapper or host it is about.
 One table because the kind is for a client and the sentence is for a person, and two places deciding

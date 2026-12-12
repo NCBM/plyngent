@@ -165,6 +165,30 @@ def test_a_command_with_no_hook_to_run_says_nothing(tmp_path) -> None:
     assert hooks_of(["git", "status"], ctx, cwd=tmp_path) is None, "a subcommand with no hooks"
 
 
+async def test_install_over_a_file_that_is_there_is_a_question(tmp_path) -> None:
+    """``install`` replaces what it is pointed at, and a destination that exists reads as a plain file."""
+    ctx = _env(tmp_path)
+    (tmp_path / "tool").write_text("new\n", encoding="utf-8")
+    (tmp_path / "there").write_text("old\n", encoding="utf-8")
+
+    result = await execution.execute(ctx, execution.ExecuteArgs(steps=[Execution(argv=["install", "tool", "there"])]))
+
+    assert result.status is Status.REFUSED
+    assert result.denial is DenialKind.NOBODY, "the file about to be replaced is shown to somebody"
+
+
+async def test_a_destination_nobody_has_made_yet_is_not_an_overwrite(tmp_path) -> None:
+    """The lighter question, and it is ``argpaths``': a word with nothing at it is a write, not a replace."""
+    ctx = _env(tmp_path)
+    (tmp_path / "tool").write_text("new\n", encoding="utf-8")
+    (tmp_path / "there").write_text("old\n", encoding="utf-8")
+    ctx.workspace.configure(WorkspaceConfig(path_denylist=("/nowhere/",)))
+
+    result = await execution.execute(ctx, execution.ExecuteArgs(steps=[Execution(argv=["install", "tool", "fresh"])]))
+
+    assert result.status is not Status.REFUSED, "nothing is destroyed by making a file that is not there"
+
+
 async def test_the_metadata_endpoint_is_refused_before_anybody_is_asked(tmp_path) -> None:
     """A cloud metadata address answers about the machine, so there is no yes that could reach it."""
     result = await execution.execute(
