@@ -397,6 +397,18 @@ class _Spec:
     """Runs its command on another machine (``ssh`` / ``mosh``)."""
     applet: bool = False
     """A multiplexer: its first non-option argument *is* the program (``busybox rm``)."""
+    shell: bool = False
+    """Starts a shell of its own when no program was named for it (``chroot /``, ``script``).
+
+    Not the same fact as an interpreter: nothing on the line carries the code, and the line is not
+    missing an argument either — the program's ordinary use is a session, and the words that would name
+    a program are the ones that are absent.
+    """
+    own: bool = False
+    """Every positional argument is its own, and no program follows (``script -q /dev/null``).
+
+    The opposite of :attr:`applet`: a multiplexer's positional *is* a program, and this one's never is.
+    """
 
 
 _WRAPPERS: dict[str, _Spec] = {
@@ -419,6 +431,17 @@ _WRAPPERS: dict[str, _Spec] = {
     "nohup": _Spec(),
     "pkexec": _Spec(long=("disable-internal-agent", "help", "user=", "version")),
     "setsid": _Spec(short="cfwV"),
+    # ``script -q /dev/null`` records a session and ``minicom -D /dev/null`` opens a console: neither has a
+    # program of its own to name, so with nothing to run they are a shell — and ``script -c`` carries a
+    # command *line*, which is the option value a person has to be shown.
+    "script": _Spec(
+        short="aef:c:E:I:O:B:mqVt",
+        long=("append", "command=", "timing="),
+        command_opts=frozenset({"-c", "--command"}),
+        shell=True,
+        own=True,
+    ),
+    "minicom": _Spec(short="b:D:S:p:P:C:", long=("device=", "script="), shell=True, own=True),
     "stdbuf": _Spec(short="e:i:o:", long=("error=", "input=", "output=")),
     "su": _Spec(
         short="c:g:G:lmps:u:w:",
@@ -432,6 +455,7 @@ _WRAPPERS: dict[str, _Spec] = {
             "whitelist-environment=",
         ),
         command_opts=frozenset({"--command", "--session-command", "-c"}),
+        shell=True,
     ),
     "sudo": _Spec(
         short="AbEHiKknPSsVvLlC:D:g:h:p:r:R:t:T:u:U:",
@@ -510,7 +534,7 @@ _WRAPPERS: dict[str, _Spec] = {
     "aoss": _Spec(),
     "chrt": _Spec(short="abdefimoprRvTP:D:", bare=1),
     "choom": _Spec(short="n:p:", long=("adjust=", "pid=")),
-    "chroot": _Spec(long=("groups=", "skip-chdir", "userspec="), bare=1),
+    "chroot": _Spec(long=("groups=", "skip-chdir", "userspec="), bare=1, shell=True),
     "cpulimit": _Spec(short="bel:m:p:z", long=("background", "exe=", "limit=", "path=", "pid=", "quiet")),
     "distcc": _Spec(short="j:o:", long=("compiler=", "hosts=", "jobs=", "output=")),
     "nsenter": _Spec(
@@ -533,6 +557,7 @@ _WRAPPERS: dict[str, _Spec] = {
             "uts",
             "wd=",
         ),
+        shell=True,
     ),
     "setarch": _Spec(short="hvR", long=("help", "list", "version"), bare=1),
     "setpriv": _Spec(
@@ -576,6 +601,7 @@ _WRAPPERS: dict[str, _Spec] = {
             "uts",
             "wd=",
         ),
+        shell=True,
     ),
 }
 
@@ -713,6 +739,13 @@ class UnwrappedCommand:
     """The remote hop, when the command runs on another machine."""
     unparsed: str = ""
     """An option the wrapper's spec does not know: the program behind it is a guess."""
+    shell: str = ""
+    """The wrapper that starts a shell of its own because no program was named for it.
+
+    ``chroot /`` and ``script -q /dev/null`` run a shell, and no word on either line carries code — the
+    name of the wrapper is the whole of what this build can say, which is why it is a reason and not a
+    ``Code``.
+    """
     nested: tuple[tuple[str, ...], ...] = ()
     """Programs this command runs from inside its own arguments, each as its own argv.
 
@@ -910,6 +943,7 @@ def unwrap_command(argv: Sequence[str]) -> UnwrappedCommand:
     command_strings: list[CommandString] = []
     remote: RemoteTarget | None = None
     unparsed = ""
+    shell = ""
     index = 0
     while index < len(parts):
         name = basename(parts[index])
@@ -919,6 +953,8 @@ def unwrap_command(argv: Sequence[str]) -> UnwrappedCommand:
             break
         if step.remote is not None:
             remote = step.remote
+        if step.shell:
+            shell = name
         if step.index is None:
             break
         wrappers.append(name)
@@ -934,6 +970,7 @@ def unwrap_command(argv: Sequence[str]) -> UnwrappedCommand:
         command_strings=tuple(command_strings),
         remote=remote,
         unparsed=unparsed,
+        shell=shell,
         nested=_exec_commands(base, parts[index:]),
     )
 
@@ -991,9 +1028,11 @@ class _Step:
     index: int | None = None
     unparsed: str = ""
     remote: RemoteTarget | None = None
+    shell: bool = False
+    """This wrapper names no program, and its own use is a shell (``chroot /``, ``script -q /dev/null``)."""
 
 
-def _step(name: str, parts: list[str], start: int, *, command_strings: list[CommandString]) -> _Step:
+def _step(name: str, parts: list[str], start: int, *, command_strings: list[CommandString]) -> _Step:  # noqa: PLR0911 — one answer per shape
     """Resolve the wrapper *name* at ``parts[start - 1]`` past its own options."""
     spec = _spec_for(name)
     # Two ways there is nothing to unwrap: the name wraps nothing, or it is a shell whose command line was
@@ -1016,7 +1055,10 @@ def _step(name: str, parts: list[str], start: int, *, command_strings: list[Comm
     index = _skip_prefixes(parts, parsed.index, spec)
     if spec.remote:
         return _remote_step(name, parts, index, parsed.options)
-    return _Step(index=index) if index < len(parts) else _Step()
+    carried = any(one.wrapper == name for one in command_strings)
+    if spec.own or index >= len(parts):
+        return _Step(shell=spec.shell and not carried)
+    return _Step(index=index)
 
 
 def _applet_step(parts: list[str], index: int) -> _Step:
@@ -1171,6 +1213,8 @@ class Review(StrEnum):
     """The command runs a hook file the repository keeps, and the file's text is the code."""
     OVERWRITE = "overwrite"
     """The command writes a file that is already there, and what is in it now is gone afterwards."""
+    SHELL = "shell"
+    """The program is a shell when nothing is named for it, and what is typed into it is not read here."""
 
 
 REVIEW_SAYS: Mapping[Review, str] = {
@@ -1187,6 +1231,9 @@ REVIEW_SAYS: Mapping[Review, str] = {
     Review.EGRESS: "{about} reaches a machine that is not this one, and neither direction is read here",
     Review.HOOK: "{about} runs when this command does, whether or not the command was written for it",
     Review.OVERWRITE: "{about} is already there, and this command writes over it",
+    Review.SHELL: (
+        "{about} opens a shell of its own when nothing is named to run, and nothing typed into it is read here"
+    ),
 }
 """What each reason says, with ``{about}`` the program, wrapper or host it is about.
 One table because the kind is for a client and the sentence is for a person, and two places deciding
@@ -1296,6 +1343,8 @@ def reasons_for(argv: Sequence[str]) -> tuple[Reason, ...]:
     reasons: list[Reason] = list(environment_reasons(argv))
     if scan.unparsed:
         reasons.append(Reason(Review.OPTIONS, scan.unparsed))
+    if scan.shell:
+        reasons.append(Reason(Review.SHELL, scan.shell))
     if is_interpreter(scan.base):
         reasons.append(Reason(Review.INTERPRETER, scan.base, code_of(scan.command).text))
     elif "/" in scan.command[0]:

@@ -303,6 +303,28 @@ def test_a_git_subcommand_that_cannot_be_undone_is_a_reason() -> None:
         assert scan.base == argv[0], argv
 
 
+def test_a_wrapper_with_nothing_to_run_starts_a_shell_of_its_own() -> None:
+    """``chroot /`` and ``script -q /dev/null`` name no program because their use *is* a session."""
+    for argv, about in (
+        (["chroot", "/"], "chroot"),
+        (["nsenter", "-t", "1", "-u"], "nsenter"),
+        (["unshare", "--mount"], "unshare"),
+        (["script", "-q", "/dev/null"], "script"),
+        (["minicom", "-D", "/dev/null"], "minicom"),
+    ):
+        (reason,) = reasons_for(argv)
+        assert reason.kind is Review.SHELL, argv
+        assert reason.detail == about, argv
+
+    assert [reason.kind for reason in reasons_for(["chroot", "/", "/bin/sh"])] == [Review.INTERPRETER], (
+        "a program was named, so what runs is that program"
+    )
+    (carried,) = reasons_for(["script", "-c", "/bin/sh"])
+    assert carried.kind is Review.COMMAND_STRING, "a command line given as an option is not an absent one"
+    (escalated,) = [reason for reason in reasons_for(["su"]) if reason.kind is Review.SHELL]
+    assert escalated.detail == "su", "a login shell is the same absence, whatever else the name carries"
+
+
 def test_a_shell_is_an_interpreter_however_obscure_its_name() -> None:
     """``posh``/``sash``/``rc``/``tclsh`` are shells, and where each keeps its code is its own row."""
     for argv, text, path in (
