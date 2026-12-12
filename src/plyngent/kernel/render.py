@@ -29,7 +29,7 @@ import re
 import shlex
 from typing import TYPE_CHECKING
 
-from plyngent.kernel.toolresult import Document, Hint, ProcessControl, Text
+from plyngent.kernel.toolresult import Document, Hint, ProcessControl, Reach, Text
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
@@ -63,6 +63,8 @@ def render_part(part: Part) -> str:
         return _hint(part)
     if isinstance(part, ProcessControl):
         return _process(part)
+    if isinstance(part, Reach):
+        return ""
     msg = f"no rendering for {type(part).__name__}: a new kind of part needs a branch in render_part"
     raise ValueError(msg)
 

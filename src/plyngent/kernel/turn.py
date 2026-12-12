@@ -35,6 +35,7 @@ from msgspec.structs import replace as replaced
 
 from plyngent.kernel.budget import calibrated, estimate
 from plyngent.kernel.cancel import Cancelled
+from plyngent.kernel.deferral import Deferral, decide
 from plyngent.kernel.documents import picture_media
 from plyngent.kernel.failure import Failure
 from plyngent.kernel.model import (
@@ -926,11 +927,26 @@ class TurnRunner:
         """
         ctx = state.ctx
         self._table, self._executor = self._giving.table()
-        view = self._table.view(ctx.session.disclosed, reading=ctx.kind is TurnKind.ASIDE)
         route = ctx.host.routes.resolve(ctx.session.route)
         ask = None if route is None else route.asking(ctx.session.model)
+        spoken = None if route is None else route.codec()
+        deferred = Deferral()
+        if spoken is not None and ask is not None:
+            deferred = decide(
+                codec=spoken,
+                caps=ask.caps,
+                defer=ctx.host.workspace.config.defer,
+                defer_chat=ctx.host.workspace.config.defer_chat,
+                always=ctx.host.workspace.config.always,
+            )
+        # A block that does not move says nothing about who may call what: a group is reachable when the
+        # conversation reveals it, on every dialect. chat has no word for a held-back declaration, so it
+        # falls back to assembling its list as the session discloses — its prefix moves, which is the cost.
+        view = self._table.view(ctx.session.disclosed, reading=ctx.kind is TurnKind.ASIDE)
         system = ctx.host.prompt.compose(view, continuing=self._carrying_on(state))
         tools = view.prompts()
+        if deferred.on:
+            tools = view.offered(resident=self._table.catalog.resident, always=deferred.always)
         state, messages = await self._fitted(state, system=system, tools=tools)
         return state, Request(
             system=system,
@@ -1381,6 +1397,7 @@ class TurnRunner:
                     failure=result.failure,
                     text=text,
                     documents=result.handles,
+                    reached=result.reached,
                 ),
             )
         return replace(said, more=True)

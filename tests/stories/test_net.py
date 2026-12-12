@@ -668,7 +668,7 @@ async def test_with_no_engine_the_web_tools_are_not_in_the_table(story_with: Scr
     await story.type("what can reach the web?")
     await story.finished()
 
-    assert any(line.endswith("from net: client_fetch") for line in story.screen()), (
+    assert any(line.endswith("from net is usable from the next round: client_fetch") for line in story.screen()), (
         "a kernel with no engine serves one net tool, and says which"
     )
     assert "no tool is named 'web_search'" in told(story.requests()[2]), (

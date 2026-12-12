@@ -69,6 +69,28 @@ class ToolCalls(StrEnum):
     """One answer may ask for several, and the turn runs them together."""
 
 
+class ToolUpdate(StrEnum):
+    """Whether this model's tool block may change after the first request of a conversation.
+
+    The words are the endpoint's own (``tool_update``, under the listing's ``api_capabilities``), because
+    the fact is the endpoint's: the same id behind two gateways need not answer the same way, so this is a
+    cell of a route's model row and never a rule this build states about a vendor.
+
+    It is the second gate a deferred block has (:attr:`Caps.tool_update` and the dialect's own mechanism),
+    the way a picture has two. ``LEADING_ONLY`` is what makes a whole route's deferral unusable: a
+    declaration that arrives mid-conversation is exactly what such a model cannot be told.
+    """
+
+    UNKNOWN = "unknown"
+    """Nobody said, which is a third-party gateway's ordinary answer. Read as "not this", because a block
+    that moved on a guess would be a request an endpoint may refuse.
+    """
+    LEADING_ONLY = "leading-only"
+    """The tools are fixed by the first request. A later one may repeat them and may not change them."""
+    IN_HISTORY = "in-history"
+    """The block may change mid-conversation, and the new tools are usable from the request that says so."""
+
+
 class Caps(Struct, frozen=True, kw_only=True):
     """One route's model, as the things anything downstream has to know about it."""
 
@@ -106,4 +128,13 @@ class Caps(Struct, frozen=True, kw_only=True):
     just a route that streams. True is "read it as it comes", which is what every dialect here can do
     (:attr:`plyngent.kernel.lm.codec.Codec.sse` says which); a route over a wire that cannot is asked
     without a stream rather than refused.
+    """
+    tool_update: ToolUpdate = ToolUpdate.UNKNOWN
+    """Whether a deferred declaration can arrive mid-conversation, which is the model's half of one gate.
+
+    A deferred block is E196's: the declarations travel once and a group becomes usable when the
+    conversation says so. The dialect has to have a way to say it at all — ``messages`` says it with a
+    ``tool_reference`` in a tool result, ``responses`` with a client-side search — and this is whether the
+    model behind that wire obeys it. ``UNKNOWN`` is not this, because a block that moved on a guess is a
+    request an endpoint may refuse.
     """

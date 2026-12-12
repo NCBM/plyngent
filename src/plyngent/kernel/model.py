@@ -41,7 +41,7 @@ from msgspec import Struct
 # Not a type-only import: ``msgspec`` resolves a struct's field annotations from this module's globals
 # when the class is created, so a lazily-undefined name would make ``Reply`` unencodable.
 from plyngent.kernel.failure import Failure  # noqa: TC001
-from plyngent.kernel.toolresult import Status
+from plyngent.kernel.toolresult import Reach, Status
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
@@ -156,6 +156,15 @@ class Result(Message, tag="tool-result", frozen=True, kw_only=True):
     text: str = ""
     documents: tuple[str, ...] = ()
     pictures: tuple[Picture, ...] = ()
+    reached: tuple[Reach, ...] = ()
+    """The groups this call made callable, in the order it did.
+
+    Here for the reason ``documents`` is: the text says the same thing in words a model reads, and this
+    says it in a form a wire can act on — a dialect whose endpoint can be told "these tools are usable from
+    here" writes that from here, and a dialect that cannot says nothing. It is a field and not prose
+    because the reveal has to survive as a fact: a second request asks who can be called now, and the
+    answer must not depend on reading a sentence back.
+    """
 
 
 class Note(Message, tag="note", frozen=True, kw_only=True):
@@ -192,10 +201,16 @@ class ToolDecl(Struct, frozen=True, kw_only=True):
     else in a prompt, so "the same declarations produce the same bytes" is the property a cached prefix
     rests on. The description travels inside the schema — ``msgspec`` writes the argument
     package's docstring into ``description`` — so there is one declaration.
+
+    ``deferred`` is a group this request declares but does not yet let the model call: the wire says so
+    with ``defer_loading``, and the declaration becomes usable when the conversation reveals it. It is
+    read off this request and never off the tool, because "which groups this session has been shown" is
+    what the flag means and that answer moves between rounds.
     """
 
     name: str = ""
     schema: str = ""
+    deferred: bool = False
 
 
 class Request(Struct, frozen=True, kw_only=True):

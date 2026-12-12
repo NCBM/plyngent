@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING
 
 from plyngent.cli.offers import ClientTools
 from plyngent.kernel.model import Call, Reply, Result
+from plyngent.kernel.toolresult import Reach
 from plyngent_creative.model import ScriptedModel, calling, text
 from tests.stories.driver import Story
 
@@ -32,6 +33,9 @@ FS_TOOLS = "copy_path, delete_path, listdir, move_path, new_temporary_workspace,
 """The names `tool_require(group="fs")` shows, in the order the table folds them: a story that says what
 arrived says all of it, because a listing that lost one would still pass a check for a prefix.
 """
+
+VCS_TOOLS = ("vcs_branch", "vcs_diff", "vcs_kind", "vcs_log", "vcs_status")
+"""The names `tool_require(group="vcs")` shows, in the order the table folds them."""
 
 
 def _asked(tool: str, *, call: str = "", **arguments: object) -> Call:
@@ -87,8 +91,8 @@ async def test_asking_for_a_group_brings_its_tools_in_the_next_round(story_with:
         "6 more groups (15 tools): code(1), document(1), net(1), process(6), session(1), vcs(5) — "
         "use tool_require(group=…) to add one"
     ), "a group that has arrived is not still described as missing"
-    assert f"tool_require ok: showing 7 tools from fs: {FS_TOOLS}" in (story.screen()), (
-        "the person and the model are told what arrived, by name"
+    assert f"tool_require ok: 7 tools from fs are usable from the next round: {FS_TOOLS}" in (story.screen()), (
+        "the person and the model are told what became usable, by name"
     )
     assert "file\tnotes.txt" in _told_of(last), "and the tool it bought works in that same round"
 
@@ -106,6 +110,25 @@ async def test_a_tool_in_a_group_nobody_was_shown_is_answered_with_its_group(sto
     assert not any(line.startswith("file\t") for line in story.screen())
 
 
+async def test_a_reveal_carries_its_names_as_a_part_and_says_nothing_extra(story_with: Scripted) -> None:
+    """What is behind a reveal is a fact, and the sentence around it is one rendering of that fact.
+
+    A wire that can put these names on the line as "callable from here" reads the part; a wire without such
+    a word reads the summary, which is the whole of what a model is told today. So the part adds no text of
+    its own, and the reach the model sees is exactly what it saw before this part existed.
+    """
+    story = await story_with(calling("tool_require", {"group": "vcs"}), text("good"))
+    await story.type("I will need the version control tools")
+    await story.finished()
+
+    (_, second) = story.requests()
+    reached = [part for message in second.messages if isinstance(message, Result) for part in message.reached]
+
+    assert reached == [Reach(group="vcs", tools=VCS_TOOLS)], (
+        "the group and every tool it brought, as data a dialect can put on the wire"
+    )
+
+
 async def test_two_asks_for_one_group_cost_one_change_of_the_tool_set(story_with: Scripted) -> None:
     story = await story_with(
         _batch(_asked("tool_require", call="first", group="fs"), _asked("tool_require", call="second", group="fs")),
@@ -119,8 +142,8 @@ async def test_two_asks_for_one_group_cost_one_change_of_the_tool_set(story_with
     (_, second) = story.requests()
     answers = [message.text.splitlines()[0] for message in second.messages if isinstance(message, Result)]
     assert answers == [
-        f"showing 7 tools from fs: {FS_TOOLS}",
-        "fs was already shown",
+        f"7 tools from fs are usable from the next round: {FS_TOOLS}",
+        "fs is already usable",
     ]
 
 
@@ -163,7 +186,7 @@ async def test_a_group_a_conversation_asked_for_is_still_shown_after_a_restart(t
     try:
         await first.type("I will need the file tools")
         await first.finished()
-        assert any(line.startswith("tool_require ok: showing 7 tools from fs") for line in first.screen()), (
+        assert any(line.startswith("tool_require ok: 7 tools from fs are usable") for line in first.screen()), (
             first.screen()
         )
     finally:

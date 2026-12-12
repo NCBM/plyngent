@@ -10,11 +10,16 @@ tools until somebody wants them, and "wanting" is this call. That is one door fo
 on purpose — a model asks for a name it was told about, and whether the program already had the tools
 is not its business.
 
-What it says is what arrived: the tools take effect from the next round, because the
-block a model is given may not change inside a round, so this answer is the one place the names can be
-said before they are in the request. Asking twice for one group costs one change of the tool set —
-the second call finds nothing new and says so, which is what keeps two calls in one answer from
-rewriting the prompt prefix twice.
+What it says is what became usable: the tools take effect from the next round, because the block a model is
+given may not change inside a round, so this answer is the one place the names can be said before they are
+in the request. Asking twice for one group costs one change of the tool set — the second call finds nothing
+new and says so, which is what keeps two calls in one answer from rewriting the prompt prefix twice.
+
+The sentence says *usable* because there are two ways a group arrives and only one of them puts anything
+in front of the prompt. A round that defers has declared these tools from its first request; what this call
+changes is whether the model may call them, and the reach in the body is what a wire writes that with
+(:data:`plyngent.kernel.toolresult.Reach`). A round that does not defer is the older story: the block grows
+by exactly these declarations.
 """
 
 from __future__ import annotations
@@ -25,7 +30,7 @@ import msgspec
 
 from plyngent.kernel.cancel import Cancelled
 from plyngent.kernel.failure import Failure
-from plyngent.kernel.toolresult import ToolResult
+from plyngent.kernel.toolresult import Part, Reach, Text, ToolResult
 from plyngent.kernel.toolspec import Group, Mutation, Res, ToolArgs, ToolSpec
 from plyngent.kernel.words import counted
 
@@ -46,7 +51,7 @@ class RequireArgs(ToolArgs, kw_only=True):
 
 
 async def tool_require(env: Env, args: RequireArgs) -> ToolResult:
-    """Show one group, and answer the tools that were not reachable before this call.
+    """Make one group usable, and answer with the tools that were not reachable before this call.
 
     Two kinds of group arrive through here, and they are the same request from a model's side. A group of
     the program's own already has tools and is only being shown. A provider's group has no tools at all
@@ -73,10 +78,14 @@ async def tool_require(env: Env, args: RequireArgs) -> ToolResult:
     # built for the round it runs in, and the group it is about to add is exactly what it does not hold.
     arriving = [name for name in members if view.get(name) is None]
     if not await env.session_state.disclose([args.group]):
-        return ToolResult.ok(f"{args.group} was already shown")
+        return ToolResult.ok(f"{args.group} is already usable")
     if not arriving:
-        return ToolResult.ok(f"{args.group} has nothing left to show: its tools are resident already")
-    return ToolResult.ok(f"showing {counted(len(arriving), 'tool')} from {args.group}: {', '.join(arriving)}")
+        return ToolResult.ok(f"{args.group} has nothing left to give: its tools are resident already")
+    said = (
+        f"{counted(len(arriving), 'tool')} from {args.group} "
+        f"{'is' if len(arriving) == 1 else 'are'} usable from the next round: {', '.join(arriving)}"
+    )
+    return ToolResult.ok(said, body=(Reach(group=args.group, tools=tuple(arriving)),))
 
 
 async def _arriving(env: Env, group: str) -> ToolResult:
@@ -109,7 +118,11 @@ async def _arriving(env: Env, group: str) -> ToolResult:
     said = f"{group} is up: {counted(len(arrived.specs), 'tool')}"
     if names:
         said += f" ({names})"
-    return ToolResult.ok(said if not arrived.guide else f"{said}\n\n{arrived.guide}")
+    body: tuple[Part, ...] = (Reach(group=group, tools=tuple(spec.name for spec in arrived.specs)),)
+    if arrived.guide:
+        body = (*body, Text(value=arrived.guide))
+        said = f"{said}\n\n{arrived.guide}"
+    return ToolResult.ok(said, body=body)
 
 
 TOOL_REQUIRE = ToolSpec(

@@ -246,6 +246,23 @@ class Hint(Part, tag="hint", frozen=True, kw_only=True):
     why: str = ""
 
 
+class Reach(Part, tag="reach", frozen=True, kw_only=True):
+    """The tools this session can now call, and the group they came from, as one fact.
+
+    A reveal is not ordinary prose: what it *did* is make declarations usable, and a sentence about it is
+    one rendering of that. A wire that has a word for "these tools are callable from here" says it that
+    way — that is the dialect's half of the gate whose model half is
+    :attr:`plyngent.kernel.lm.caps.Caps.tool_update` — and a wire without such a word learns it from the
+    summary, which is why :func:`plyngent.kernel.render.render_part` adds no text for this part.
+
+    ``group`` may be empty when several groups arrived at once. ``tools`` is never empty, because a reach
+    with nothing in it is not an event.
+    """
+
+    group: str = ""
+    tools: tuple[str, ...] = ()
+
+
 @dataclass(frozen=True, slots=True)
 class Effects:
     """What the call changed, recorded as it happens.
@@ -362,6 +379,16 @@ class ToolResult:
         one place that reads them out.
         """
         return tuple(part.document_id for part in self.body if isinstance(part, Document))
+
+    @property
+    def reached(self) -> tuple[Reach, ...]:
+        """The reveals this result's body carries, in the order they happened.
+
+        The text says the same thing in words a model reads, and this says it in a form a wire can act on —
+        the row that keeps it is where a later request learns who can be called now. Collected here for the
+        reason the handles are: the body's parts are where the fact lives, so there is one place to read it.
+        """
+        return tuple(part for part in self.body if isinstance(part, Reach))
 
     @classmethod
     def ok(

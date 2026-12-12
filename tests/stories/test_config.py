@@ -20,6 +20,7 @@ import pytest
 from plyngent.config import load
 from plyngent.kernel.model import Reply, Thought
 from plyngent.kernel.prompt import CORE, PERSONA
+from plyngent.kernel.toolresult import Reach
 from plyngent.wire.ask import Selection
 from plyngent_creative.model import ScriptedModel, calling, text, told
 from tests.loopback import listed
@@ -33,8 +34,10 @@ if TYPE_CHECKING:
 
     type Scripted = Callable[..., Awaitable[Story]]
 
-ROUTES = """
-[[route]]
+VCS_TOOLS = ("vcs_branch", "vcs_diff", "vcs_kind", "vcs_log", "vcs_status")
+"""The names `tool_require(group="vcs")` shows, in the order the table folds them."""
+
+ROUTES = """[[route]]
 name = "one"
 dialect = "chat-completions"
 base = "http://one.invalid/v1"
@@ -340,9 +343,8 @@ async def test_a_route_that_names_a_provider_gives_a_program_its_web_tools(
     await story.type("what can reach the web?")
     await story.finished()
 
-    assert told(story.requests()[-1]).endswith("from net: client_fetch, web_fetch, web_search"), told(
-        story.requests()[-1]
-    )
+    arrived = told(story.requests()[-1])
+    assert arrived.endswith("from net are usable from the next round: client_fetch, web_fetch, web_search"), arrived
 
 
 async def test_a_program_whose_only_engine_searches_has_no_web_fetch(
@@ -365,7 +367,8 @@ async def test_a_program_whose_only_engine_searches_has_no_web_fetch(
     await story.type("what can reach the web?")
     await story.finished()
 
-    assert told(story.requests()[1]).endswith("from net: client_fetch, web_search"), told(story.requests()[1])
+    arrived = told(story.requests()[1])
+    assert arrived.endswith("from net are usable from the next round: client_fetch, web_search"), arrived
     assert "web_fetch failed: no tool is named 'web_fetch'" in story.screen(), (
         "an engine that cannot read a page does not leave a tool behind that fails when called"
     )
@@ -404,6 +407,104 @@ async def test_a_file_may_take_the_trash_away(tmp_path: Path, transport: str) ->
         assert story.host.trash_enabled is False, "a delete that cannot be taken back is what the file asked for"
     finally:
         await story.close()
+
+
+async def test_deferral_is_a_block_that_does_not_move(tmp_path: Path, transport: str) -> None:
+    """Two switches and a capability, and the result is a tool block two rounds byte-for-byte identical.
+
+    The point of it is the cached prefix: a group arriving used to grow the block, and the endpoint charged
+    the whole prompt again. Deferral declares everything from the first request, so a reveal costs a
+    ``tool_reference`` in a result and nothing in front of the prompt. The story reads the block itself,
+    which is the thing that has to stay still, and the reach the reveal recorded, which is the thing that
+    replaced it.
+    """
+    settings = _settings(
+        tmp_path,
+        '[[route]]\nname = "one"\ndialect = "messages"\nbase = "http://one.invalid/v1"\n'
+        '\n[route.models."m"]\nmax_output = 64\ntool_update = "in-history"\n'
+        "\n[tools]\ndefer = true\n",
+    )
+
+    story = await Story.start(
+        tmp_path / "workspace",
+        transport=transport,
+        model=ScriptedModel([calling("tool_require", {"group": "vcs"}), text("known")]),
+        config=settings,
+    )
+    try:
+        await story.type("I will need the version control tools")
+        await story.finished()
+    finally:
+        await story.close()
+
+    first, second = story.requests()
+    assert [one.name for one in first.tools] == [one.name for one in second.tools], "the same declarations"
+    assert first.tools == second.tools, "and the same bytes, which is what the endpoint caches"
+    assert "vcs_log" in {one.name for one in first.tools}, "a group nobody asked for is declared from the start"
+    assert "vcs_log" not in {one.name for one in first.tools if not one.deferred}, "and is not offered yet"
+    assert "execute" in {one.name for one in first.tools if not one.deferred}, "what a session needs is offered"
+
+    (revealed,) = [message for message in second.messages if getattr(message, "reached", ())]
+    assert revealed.reached == (Reach(group="vcs", tools=VCS_TOOLS),), "the reveal is a fact the wire reads"
+
+
+async def test_the_same_file_without_deferral_offers_only_what_was_shown(tmp_path: Path, transport: str) -> None:
+    """``[tools] defer`` off is the block every build before this one wrote, and the one that grows."""
+    settings = _settings(
+        tmp_path,
+        '[[route]]\nname = "one"\ndialect = "messages"\nbase = "http://one.invalid/v1"\n'
+        '\n[route.models."m"]\nmax_output = 64\ntool_update = "in-history"\n',
+    )
+
+    story = await Story.start(
+        tmp_path / "workspace",
+        transport=transport,
+        model=ScriptedModel([calling("tool_require", {"group": "vcs"}), text("known")]),
+        config=settings,
+    )
+    try:
+        await story.type("I will need the version control tools")
+        await story.finished()
+    finally:
+        await story.close()
+
+    first, second = story.requests()[:2]
+    assert "vcs_log" not in {one.name for one in first.tools}, "nothing is declared ahead of the asking"
+    assert "vcs_log" in {one.name for one in second.tools}, "the group arrives as a block that grew"
+    assert any(one.deferred for one in second.tools) is False, "and nothing is marked deferred"
+
+
+async def test_defer_chat_lets_chat_join_by_rewriting_the_list(tmp_path: Path, transport: str) -> None:
+    """``[tools] defer_chat`` is the fallback for the dialect that cannot hold a declaration back.
+
+    There is no word on that wire for "declared and not offered", so a group arriving rewrites the tool list,
+    and the prefix with it. That is the expected cost of chat taking part: the story reads the list before
+    and after, and the two differ by exactly the group the model asked for.
+    """
+    settings = _settings(
+        tmp_path,
+        '[[route]]\nname = "one"\ndialect = "chat-completions"\nbase = "http://one.invalid/v1"\n'
+        '\n[route.models."m"]\nmax_output = 64\n'
+        "\n[tools]\ndefer_chat = true\n",
+    )
+
+    story = await Story.start(
+        tmp_path / "workspace",
+        transport=transport,
+        model=ScriptedModel([calling("tool_require", {"group": "vcs"}), calling("vcs_log", {}), text("known")]),
+        config=settings,
+    )
+    try:
+        await story.type("what landed lately?")
+        await story.finished()
+    finally:
+        await story.close()
+
+    first, second = story.requests()[:2]
+    assert "vcs_log" not in {one.name for one in first.tools}, "nothing is declared ahead of the asking"
+    assert "vcs_log" in {one.name for one in second.tools}, "and the reveal rewrites the list"
+    assert not any(one.deferred for one in second.tools), "with no mark: this wire has no word for one"
+    assert "is not available yet" not in story.screen(), "the group it asked for is callable from the next round"
 
 
 async def test_the_file_says_how_much_of_a_thought_the_screen_draws(tmp_path: Path, transport: str) -> None:

@@ -88,6 +88,16 @@ class Codec(ABC):
     (:data:`~plyngent.kernel.lm.caps.NO_LIMIT`).
     """
 
+    deferral: bool = False
+    """Whether this dialect can declare a tool the model may not call yet, and make it callable later.
+
+    The half a *wire* owns of the gate whose other half is the model's
+    (:attr:`~plyngent.kernel.lm.caps.Caps.tool_update`): a block that moves between requests is one the
+    endpoint has to accept, and a request that declares more than it offers is one it has to understand.
+    ``messages`` has both words and sets this; the other two dialects do not yet, and a round over one of
+    them assembles the block that grows, which is what every build before this one wrote.
+    """
+
     spells: frozenset[type] = frozenset({Off})
     """Which of :mod:`plyngent.kernel.lm.thinking`'s shapes this dialect can write, as one declaration and
     not three. A shape a route states for a model of this dialect that has no word for it is refused

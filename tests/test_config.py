@@ -24,7 +24,7 @@ from plyngent.kernel.command import DEFAULT_COMMAND_DENYLIST, Nudge
 from plyngent.kernel.journal import DEFAULT_CHECKPOINT_ROWS
 from plyngent.kernel.lm import ToolCalls
 from plyngent.kernel.lm.caps import DEFAULT_MAX_OUTPUT, NO_LIMIT
-from plyngent.kernel.lm.route import Posted, RouteWeb
+from plyngent.kernel.lm.route import Listed, Posted, RouteWeb
 from plyngent.kernel.lm.thinking import Adaptive, Budget, Effort, Level, Off, Toggle
 from plyngent.kernel.model import Request, User
 from plyngent.kernel.net.web import DEFAULT_TIMEOUT as WEB_TIMEOUT
@@ -558,7 +558,7 @@ def test_a_write_back_leaves_the_route_s_own_shape_where_it_was_stated(tmp_path:
     assert route is not None
 
     written = config.Writer(settings.source, settings.text).write_models(
-        route.name, route.described(("small", "large")), route.unlisted
+        route.name, route.described((Listed(name="small"), Listed(name="large"))), route.unlisted
     )
 
     assert written.problem is None

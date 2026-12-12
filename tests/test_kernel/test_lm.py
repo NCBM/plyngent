@@ -54,7 +54,7 @@ from plyngent.kernel.model import (
     ToolDecl,
     User,
 )
-from plyngent.kernel.toolresult import Status
+from plyngent.kernel.toolresult import Reach, Status
 from plyngent.kernel.trail import NOTICE_MARKER
 
 if TYPE_CHECKING:
@@ -74,12 +74,17 @@ TOOL = ToolDecl(name="listdir", schema=json.dumps({"type": "object", "properties
 """One tool declaration, as the canonical model keeps it: the schema is JSON text."""
 
 
-def _request(*, messages: tuple[User | Assistant | Result, ...] = CONVERSATION, system: str = SYSTEM) -> Request:
+def _request(
+    *,
+    messages: tuple[User | Assistant | Result, ...] = CONVERSATION,
+    system: str = SYSTEM,
+    tools: tuple[ToolDecl, ...] = (TOOL,),
+) -> Request:
     """The conversation above, as a request a turn would assemble."""
     return Request(
         system=system,
         messages=messages,
-        tools=(TOOL,),
+        tools=tools,
         route="local",
         cache_key="main:1:0",
     )
@@ -235,6 +240,127 @@ def test_a_prefix_key_travels_only_where_the_route_asks_for_one() -> None:
     no_prompt = _request(system="")
     tools_marked = _body(Messages(), no_prompt, caps=_caps(), cache=PrefixCache.BREAKPOINT)
     assert tools_marked["tools"][-1]["cache_control"] == {"type": "ephemeral"}
+
+
+def test_a_deferred_declaration_travels_marked_and_never_carries_the_breakpoint() -> None:
+    """``defer_loading`` names a group this request makes without letting the model call it yet.
+
+    The schema travels with it, because the whole point is that the prefix is written once: what changes
+    later is the *permission*, said in the conversation. An endpoint refuses a cache marker on a deferred
+    entry, so the breakpoint goes on the last one that is not deferred — and a block made only of deferred
+    declarations carries none, which is the case that would otherwise put the marker on the wrong entry.
+    """
+    plain = ToolDecl(name="listdir", schema=TOOL.schema)
+    held = ToolDecl(name="vcs_log", schema=TOOL.schema, deferred=True)
+
+    both = _body(Messages(), _request(system="", tools=(plain, held)), caps=_caps(), cache=PrefixCache.BREAKPOINT)
+    only = _body(Messages(), _request(system="", tools=(held,)), caps=_caps(), cache=PrefixCache.BREAKPOINT)
+
+    assert [one.get("defer_loading") for one in both["tools"]] == [None, True], "the flag is on the held one only"
+    assert "cache_control" not in both["tools"][-1], "an entry the endpoint will not cache carries no marker"
+    assert both["tools"][0]["cache_control"] == {"type": "ephemeral"}, "so the marker moved back to the one it can"
+    assert "cache_control" not in only["tools"][0], "a block of only deferred entries carries no marker at all"
+
+
+def test_a_reveal_travels_as_a_reference_beside_the_text_it_belongs_to() -> None:
+    """``tool_reference`` is what makes a deferred declaration callable, and it rides in the tool result.
+
+    The declarations were in front of the prompt from the first request, so what a reveal adds is
+    permission — and this dialect's word for it is a block in the answer of the call that did the revealing.
+    It comes before the text, because the text is what the model reads next and the reference is what the
+    tools it names now rest on.
+    """
+    reached = Result(
+        call="c2",
+        tool="tool_require",
+        text="showing 2 tools from vcs: vcs_log, vcs_status",
+        reached=(Reach(group="vcs", tools=("vcs_log", "vcs_status")),),
+    )
+    quiet = Result(call="c1", tool="listdir", text="a.txt")
+
+    body = _body(Messages(), _request(messages=(User(text="go"), reached, quiet)), caps=_caps())
+    blocks = body["messages"][0]["content"]
+
+    assert blocks[0] == {"type": "text", "text": "go"}
+    assert blocks[1:] == [
+        {
+            "type": "tool_result",
+            "tool_use_id": "c2",
+            "content": [
+                {"type": "tool_reference", "tool_name": "vcs_log"},
+                {"type": "tool_reference", "tool_name": "vcs_status"},
+                {"type": "text", "text": "showing 2 tools from vcs: vcs_log, vcs_status"},
+            ],
+        },
+        {"type": "tool_result", "tool_use_id": "c1", "content": "a.txt"},
+    ], "two results in one message, and the one that revealed nothing is still a string"
+
+
+def test_a_deferred_block_declares_the_search_a_model_asks_with() -> None:
+    """``responses`` has no ``defer_loading``: what it has is a tool the model searches with.
+
+    So a deferred round says two things — the definitions it is not offering yet are left out of ``tools``,
+    and one ``tool_search`` entry is added, which is the endpoint's word for "this model may ask me for
+    tools". A round that defers nothing writes neither, which is the block every build before this one did.
+    """
+    plain = ToolDecl(name="listdir", schema=TOOL.schema)
+    held = ToolDecl(name="vcs_log", schema=TOOL.schema, deferred=True)
+
+    both = _body(Responses(), _request(tools=(plain, held)), caps=_caps())
+    ordinary = _body(Responses(), _request(tools=(plain,)), caps=_caps())
+
+    assert [one.get("name") or one.get("type") for one in both["tools"]] == ["listdir", "tool_search"], (
+        "the definitions not yet offered are left out, and the search the model asks with takes their place"
+    )
+    assert [one.get("name") for one in ordinary["tools"]] == ["listdir"], "a round that defers nothing is unchanged"
+
+
+def test_a_tool_search_call_is_the_model_asking_for_a_group() -> None:
+    """This dialect's search is read as a call of ``tool_require``, which is this program's one door for it.
+
+    The query becomes the group's name: a phrase that names no group is answered by that tool the way any
+    other wrong name is — with the groups there are — so a search that found nothing still teaches a model
+    what it could have asked for.
+    """
+    answered = json.dumps(
+        {
+            "output": [
+                {"type": "message", "content": [{"type": "output_text", "text": "let me look"}]},
+                {"type": "tool_search_call", "call_id": "s1", "query": "vcs"},
+            ],
+            "stop_reason": "tool_calls",
+        }
+    ).encode()
+
+    reply = Responses().decode(answered)
+
+    assert reply.calls == (Call(id="s1", tool="tool_require", arguments='{"group": "vcs"}'),)
+
+
+def test_a_reveal_answers_the_search_with_the_definitions_it_found() -> None:
+    """``tool_search_output`` is where a deferred declaration becomes callable, so it carries definitions.
+
+    A name with no schema is an answer the model cannot act on, so the tools come from this request's own
+    declarations. One a provider's group brought is not in the block ahead of time, and is left out rather
+    than given an empty schema it would be refused for calling.
+    """
+    held = ToolDecl(name="vcs_log", schema=TOOL.schema, deferred=True)
+    reached = Result(
+        call="s1",
+        tool="tool_require",
+        text="showing 1 tool from vcs: vcs_log",
+        reached=(Reach(group="vcs", tools=("vcs_log", "mcp__echo__echo")),),
+    )
+
+    body = _body(Responses(), _request(messages=(User(text="go"), reached), tools=(held,)), caps=_caps())
+    item = body["input"][-1]
+
+    assert item["type"] == "tool_search_output"
+    assert item["call_id"] == "s1"
+    assert item["query"] == "vcs"
+    assert item["tools"] == [{"type": "function", "name": "vcs_log", "parameters": json.loads(TOOL.schema)}], (
+        "the declaration this request made, and nothing for a name it never declared"
+    )
 
 
 def test_thinking_is_written_in_the_shape_the_endpoint_was_told_about() -> None:

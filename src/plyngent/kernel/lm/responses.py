@@ -21,6 +21,7 @@ that carries a tool round's calls without the reasoning they came with.
 from __future__ import annotations
 
 import base64
+import json
 from typing import TYPE_CHECKING, override
 
 import msgspec
@@ -47,15 +48,23 @@ from plyngent.kernel.model import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator
+    from collections.abc import AsyncIterator, Mapping
     from typing import Any
 
     from plyngent.kernel.lm.caps import Caps
     from plyngent.kernel.lm.codec import Body
-    from plyngent.kernel.model import AnyMessage, Request
+    from plyngent.kernel.model import AnyMessage, Request, ToolDecl
 
 RESPONSES = "responses"
 """The word a route names this dialect by."""
+
+SEARCH_TOOL = "tool_require"
+"""The tool this dialect's ``tool_search_call`` becomes.
+
+This wire has a way for a model to say "show me the tools that match this" and no other; this program has
+one tool that shows a group, which is the same request from a model's side. Reading the item as a call of
+it keeps one path through the executor, and one answer to "how does a reveal happen".
+"""
 
 
 class Responses(Codec):
@@ -67,12 +76,17 @@ class Responses(Codec):
     optional_room: bool = True
     spells: frozenset[type] = frozenset({Off, Effort})
     sse: bool = True
+    deferral: bool = True
 
     @override
     def encode(self, request: Request, *, model: str, caps: Caps, cache: PrefixCache) -> Body:
         body: Body = {
             "model": model,
-            "input": [item for message in request.messages for item in _items(message)],
+            "input": [
+                item
+                for message in request.messages
+                for item in _items(message, {tool.name: tool for tool in request.tools})
+            ],
             "stream": caps.stream,
             "parallel_tool_calls": caps.tools is ToolCalls.PARALLEL,
         }
@@ -82,8 +96,15 @@ class Responses(Codec):
             body["instructions"] = request.system
         if request.tools:
             body["tools"] = [
-                {"type": "function", "name": tool.name, "parameters": schema(tool.schema)} for tool in request.tools
+                {"type": "function", "name": tool.name, "parameters": schema(tool.schema)}
+                for tool in request.tools
+                if not tool.deferred
             ]
+            if any(tool.deferred for tool in request.tools):
+                # The model's half of a deferred block: it asks, and the answer says what it found. Without
+                # this item the endpoint has no word for "these declarations became usable", and a deferred
+                # tool would stay uncallable however many results came back.
+                body["tools"].append({"type": "tool_search"})
         if cache is PrefixCache.IMPLICIT and request.cache_key:
             body["prompt_cache_key"] = request.cache_key
         if isinstance(caps.thinking, Effort):
@@ -194,13 +215,16 @@ def _ended(whole: Any, *, said: list[str], thought: list[str]) -> Reply:
     )
 
 
-def _items(message: AnyMessage) -> list[Body]:
+def _items(message: AnyMessage, tools: Mapping[str, ToolDecl]) -> list[Body]:
     """One canonical message as the one item this dialect has for it.
 
     One item each, unlike ``messages``: an answer that asked for two tools becomes an answer item and two
     ``function_call`` items, and each of them is addressed by its own ``call_id`` — so nothing has to be
     folded together at the front of the next turn. A notice is a ``developer`` message and needs no cap to
     say so: this vocabulary has that role and no other for a line the harness says.
+
+    ``tools`` is this request's declarations, and only a reveal needs them: a search's answer names the
+    tools it found, and a name without its schema is not a definition the model could call.
     """
     if isinstance(message, User):
         return [{"role": "user", "content": [{"type": "input_text", "text": message.text}]}]
@@ -218,7 +242,7 @@ def _items(message: AnyMessage) -> list[Body]:
             for call in message.calls
         )
         return said
-    return [_output(message)]
+    return [_output(message, tools)]
 
 
 def _thinked(thoughts: tuple[Thought, ...]) -> Body | None:
@@ -231,9 +255,37 @@ def _thinked(thoughts: tuple[Thought, ...]) -> Body | None:
     return {"type": "reasoning", "content": parts} if parts else None
 
 
-def _output(message: Result) -> Body:
-    """One tool's answer, with its pictures when there are any."""
+def _output(message: Result, tools: Mapping[str, ToolDecl]) -> Body:
+    """One tool's answer, with its pictures when there are any.
+
+    A result that made tools usable is written as ``tool_search_output``: on this dialect a reveal is the
+    client's half of a search the model asked for, and a deferred declaration became usable only when this
+    item came back. The tools it names are written as full definitions, taken from this request's own
+    declarations — a name alone would be an answer the model cannot call.
+    """
+    if message.reached:
+        return {
+            "type": "tool_search_output",
+            "call_id": message.call,
+            "query": message.reached[0].group,
+            "tools": [
+                {"type": "function", "name": tool.name, "parameters": schema(tool.schema)}
+                for reach in message.reached
+                for tool in (_declared(tools, name) for name in reach.tools)
+                if tool is not None
+            ],
+        }
     return {"type": "function_call_output", "call_id": message.call, "output": _told(message)}
+
+
+def _declared(tools: Mapping[str, ToolDecl], name: str) -> ToolDecl | None:
+    """This request's declaration of one name, or ``None`` when it came from a provider's group.
+
+    A provider's tools are not in the block ahead of time, so a reveal may name one this request never
+    declared. It is left out of the search's answer: an empty schema is a definition with no arguments, and
+    a call to it is refused.
+    """
+    return tools.get(name)
 
 
 def _told(message: Result) -> str | list[Body]:
@@ -277,16 +329,33 @@ def _thoughts(output: list[Any]) -> tuple[Thought, ...]:
 
 
 def _calls(output: list[Any]) -> tuple[Call, ...]:
-    """The calls the answer asked for, in the order the items arrived."""
-    return tuple(
-        Call(
-            id=as_text(item.get("call_id")),
-            tool=as_text(item.get("name")),
-            arguments=as_text(item.get("arguments")),
-        )
-        for item in (as_dict(one) for one in output)
-        if item.get("type") == "function_call"
-    )
+    """The calls the answer asked for, in the order the items arrived.
+
+    A ``tool_search_call`` is one of them, and it is read as a call of ``tool_require``: that is the tool
+    this program has for "show me a group", and the query a search carries is a group's name or a phrase
+    that names none — which that tool already answers by listing the groups there are. A call keeps one
+    path through the executor, and one answer to "how does a reveal happen", whichever dialect asked.
+    """
+    found: list[Call] = []
+    for item in (as_dict(one) for one in output):
+        kind = item.get("type")
+        if kind == "function_call":
+            found.append(
+                Call(
+                    id=as_text(item.get("call_id")),
+                    tool=as_text(item.get("name")),
+                    arguments=as_text(item.get("arguments")),
+                )
+            )
+        elif kind == "tool_search_call":
+            found.append(
+                Call(
+                    id=as_text(item.get("call_id")),
+                    tool=SEARCH_TOOL,
+                    arguments=json.dumps({"group": as_text(item.get("query"))}),
+                )
+            )
+    return tuple(found)
 
 
 def _usage(document: Any) -> Usage:

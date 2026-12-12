@@ -543,7 +543,8 @@ class Serving:
         if route is None:
             return Listing(id=number)
         try:
-            return Listing(id=number, route=route.name, ids=await route.listed(timeout=LISTED_TIMEOUT))
+            listed = await route.listed(timeout=LISTED_TIMEOUT)
+            return Listing(id=number, route=route.name, ids=tuple(one.name for one in listed))
         except ModelFailed as failed:
             return Listing(id=number, route=route.name, problem=_listing_problem(failed))
 

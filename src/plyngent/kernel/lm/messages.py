@@ -82,6 +82,7 @@ class Messages(Codec):
     pictures: bool = True
     spells: frozenset[type] = frozenset({Off, Budget, Adaptive})
     sse: bool = True
+    deferral: bool = True
 
     @override
     def encode(self, request: Request, *, model: str, caps: Caps, cache: PrefixCache) -> Body:
@@ -229,6 +230,11 @@ def _result(message: Result) -> Body:
 
     ``is_error`` is written because this dialect has the word and the status already says it: a result
     that failed reads as a failure to the model, and never as prose that happens to start with a dash.
+
+    A reveal travels here as ``tool_reference`` blocks. That is this dialect's word for "these tools are
+    callable from now on", and it is the half that makes a deferred block usable at all: the declarations
+    were in front of the prompt from the first request, so the model has their schemas and this is what
+    permits the call.
     """
     said: Body = {"type": "tool_result", "tool_use_id": message.call, "content": _told(message)}
     if message.status in {Status.REFUSED, Status.FAILED}:
@@ -237,14 +243,19 @@ def _result(message: Result) -> Body:
 
 
 def _told(message: Result) -> str | list[Body]:
-    """What a tool's answer carries: its text, or its text and its pictures when there are any.
+    """What a tool's answer carries: its text, its pictures, and the tools it made callable.
 
     Text stays a string when there is nothing beside it, because that is the shorter thing to write and
-    the one every provider reads most reliably.
+    the one every provider reads most reliably. A reference comes first when there is one: it is what the
+    blocks after it are now allowed to rely on.
     """
-    if not message.pictures:
+    if not message.reached and not message.pictures:
         return message.text
-    blocks: list[Body] = [{"type": "text", "text": message.text}]
+    blocks: list[Body] = [
+        {"type": "tool_reference", "tool_name": tool} for reach in message.reached for tool in reach.tools
+    ]
+    if message.text:
+        blocks.append({"type": "text", "text": message.text})
     blocks.extend(
         {
             "type": "image",
@@ -272,10 +283,22 @@ def _system(prompt: str, cache: PrefixCache) -> str | list[Body]:
 
 
 def _tools(request: Request, cache: PrefixCache) -> list[Body]:
-    """The tool block, with the breakpoint on its last entry when there is no system prompt to hold it."""
-    built: list[Body] = [{"name": tool.name, "input_schema": schema(tool.schema)} for tool in request.tools]
-    if cache is PrefixCache.BREAKPOINT and not request.system and built:
-        built[-1]["cache_control"] = {"type": "ephemeral"}
+    """The tool block, with the breakpoint on the last entry an endpoint will cache.
+
+    ``defer_loading`` marks a declaration this request makes without letting the model use it yet: the
+    group is named and its schema travels, and it becomes callable when the conversation reveals it. Those
+    entries are **not cacheable** — the endpoint refuses a marker on one — so the breakpoint goes on the
+    last entry that is not deferred, and a block made only of deferred ones carries none at all.
+    """
+    built: list[Body] = []
+    for tool in request.tools:
+        one: Body = {"name": tool.name, "input_schema": schema(tool.schema)}
+        if tool.deferred:
+            one["defer_loading"] = True
+        built.append(one)
+    plain = [one for one in built if not one.get("defer_loading")]
+    if cache is PrefixCache.BREAKPOINT and not request.system and plain:
+        plain[-1]["cache_control"] = {"type": "ephemeral"}
     return built
 
 

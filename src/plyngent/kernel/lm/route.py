@@ -37,7 +37,7 @@ from msgspec import Struct
 from msgspec.structs import replace
 
 from plyngent.kernel.failure import Failure, Retry
-from plyngent.kernel.lm.caps import Caps
+from plyngent.kernel.lm.caps import Caps, ToolUpdate
 from plyngent.kernel.lm.codec import FAILURE_STATUS, as_dict, as_list, as_text, decoded, of_status, refused
 from plyngent.kernel.model import Delta, Model, ModelFailed
 from plyngent.kernel.toolresult import OUTCOMES
@@ -108,6 +108,19 @@ class RouteWeb(Struct, frozen=True, kw_only=True):
     share: bool = False
     count: int | None = None
     timeout: float | None = None
+
+
+class Listed(Struct, frozen=True, kw_only=True):
+    """One model an endpoint's listing named, and what the same answer said about it.
+
+    Two facts from one document, and only one of them is the endpoint's to state about a *model* rather
+    than about its own behaviour: an id exists, and whether its tool block may change mid-conversation.
+    Room, window and pictures are not here because a listing does not state them anywhere this build
+    reads, and a row that carried them would be this build guessing with somebody else's authority.
+    """
+
+    name: str
+    tool_update: ToolUpdate = ToolUpdate.UNKNOWN
 
 
 class ModelEntry(Struct, frozen=True, kw_only=True):
@@ -214,7 +227,7 @@ class Route(Struct, frozen=True, kw_only=True):
             sent[name] = value.replace("{secret}", self.secret)
         return sent
 
-    def described(self, offered: tuple[str, ...]) -> tuple[ModelEntry, ...]:
+    def described(self, offered: tuple[Listed, ...]) -> tuple[ModelEntry, ...]:
         """This route's table for a listing that named *offered*, in the order the endpoint gave them.
 
         Three facts, and each of them is somebody's: *which* ids exist is the endpoint's, the order is the
@@ -222,20 +235,25 @@ class Route(Struct, frozen=True, kw_only=True):
         described keeps the caps somebody chose for it, and an id that is new is named with nothing stated,
         which is the row :attr:`unlisted` already describes.
 
+        The one thing that is neither a choice nor an id is what the answer said about an id's tool block:
+        **that is the endpoint's fact, so it is written down even for an id the file already describes**,
+        and it is the only field a listing may move. Everything else the file chose stays.
+
         The file's own rows are **replaced**, not added to: a write-back is "the endpoint says these are
         the ones it has", and keeping an id the endpoint no longer lists would build a table that says a
         retired model is offered. A person who wants one kept writes it down again.
         """
         known = {one.name: one.caps for one in self.models}
-        return tuple(ModelEntry(name=name, caps=known.get(name, self.unlisted)) for name in offered)
+        return tuple(ModelEntry(name=one.name, caps=_told(one, known.get(one.name, self.unlisted))) for one in offered)
 
-    async def listed(self, *, timeout: float | None = None) -> tuple[str, ...]:  # noqa: ASYNC109 — a read's deadline
-        """The ids this endpoint says it has, in the order it said them.
+    async def listed(self, *, timeout: float | None = None) -> tuple[Listed, ...]:  # noqa: ASYNC109 — a read's deadline
+        """The models this endpoint says it has, in the order it said them, with what it said about each.
 
         It is the one question a route asks that is not a conversation: an id is the endpoint's own fact,
         and a file that had to name them before it could ask anything is a file nobody can type from
-        memory. What comes back is ids and nothing else — a listing states no room, no window and no
-        picture — which is why the table it becomes is one row per id with :attr:`unlisted` behind it.
+        memory. What comes back is ids and the one capability a listing states — a listing states no
+        room, no window and no picture — which is why the table it becomes is one row per id with
+        :attr:`unlisted` behind it.
 
         ``timeout`` is how long this asking gets, and the caller owns it: a write-back is a person waiting
         for a file and a read is a client waiting for an answer, and the route's own ``timeout`` is the
@@ -258,7 +276,7 @@ class Route(Struct, frozen=True, kw_only=True):
         seconds = self.timeout if timeout is None else timeout
         deadline = monotonic() + seconds
         url = self.base.rstrip("/") + MODELS_PATH
-        ids: list[str] = []
+        found: list[Listed] = []
         seen: set[str] = set()
         after: str | None = None
         async with niquests.AsyncSession() as session:
@@ -268,14 +286,14 @@ class Route(Struct, frozen=True, kw_only=True):
                     raise _too_slow(url=url, seconds=seconds)
                 cursor = after
                 page, after = await self._read_page(session, url=url, after=cursor, seconds=left)
-                fresh = [one for one in page if one not in seen]
+                fresh = [one for one in page if one.name not in seen]
                 if cursor is not None and not fresh:
                     msg = f"{self.name} answered the page after {cursor!r} with ids it had already given"
                     raise ModelFailed(Failure.PROTOCOL, msg)
-                ids.extend(fresh)
-                seen.update(fresh)
+                found.extend(fresh)
+                seen.update(one.name for one in fresh)
                 if after is None:
-                    return tuple(ids)
+                    return tuple(found)
         msg = f"{self.name} was still saying it had more after {MAX_PAGES} pages"
         raise ModelFailed(Failure.PROTOCOL, msg)
 
@@ -286,8 +304,8 @@ class Route(Struct, frozen=True, kw_only=True):
         url: str,
         after: str | None,
         seconds: float,
-    ) -> tuple[tuple[str, ...], str | None]:
-        """One page of the listing: the ids it carried, and where the next page starts.
+    ) -> tuple[tuple[Listed, ...], str | None]:
+        """One page of the listing: the models it carried, and where the next page starts.
 
         ``after`` is the cursor the previous page ended on, and it is a query parameter rather than a path,
         so every compatible gateway still reads the same one path. The rest is the one request a listing
@@ -560,8 +578,8 @@ class Posted(Model):
                 raise _trouble(exc, url=url, seconds=route.timeout) from exc
 
 
-def _page(payload: bytes, *, where: str) -> tuple[tuple[str, ...], str | None]:
-    """One page of a listing: the ids it carried in order, and the id the next page starts after.
+def _page(payload: bytes, *, where: str) -> tuple[tuple[Listed, ...], str | None]:
+    """One page of a listing: the models it carried in order, and the id the next page starts after.
 
     ``None`` for the cursor is the answer saying this was the last page, which is also what a gateway with
     one page says by saying nothing: ``has_more`` is the only word about a next page, and a document
@@ -571,16 +589,51 @@ def _page(payload: bytes, *, where: str) -> tuple[tuple[str, ...], str | None]:
     document: a gateway that answered ``{"models": …}`` or one that put the ids in a bare list is a
     listing this build cannot read, and saying so beats a table of nothing. A row with no id is left out
     rather than refused: it names no model, so there is nothing a person could type.
+
+    A row may say more about the model than its name, and one thing there is read:
+    ``api_capabilities.anthropic_messages.tool_update``, which is whether this model's tool block may
+    change mid-conversation. It is read leniently — a word this build does not know is "nobody said",
+    because it is somebody else's vocabulary and a listing is not a thing to refuse over — and every
+    other value in the row is left alone: what room a model gets is this file's, and a listing that
+    started writing it would be answering a question nobody asked it.
     """
     listed = as_dict(decoded(payload, where=where))
     rows = as_list(listed.get("data"))
     if not rows:
         msg = f"{where} listed no models, and a listing without `data` is not one this build reads"
         raise ModelFailed(Failure.PROTOCOL, msg)
-    ids = tuple(name for name in (as_text(as_dict(row).get("id")) for row in rows) if name)
+    stated = tuple(one for one in (_stated(as_dict(row)) for row in rows) if one is not None)
     if not listed.get("has_more"):
-        return ids, None
-    return ids, as_text(listed.get("last_id")) or (ids[-1] if ids else None)
+        return stated, None
+    cursor = as_text(listed.get("last_id")) or (stated[-1].name if stated else None)
+    return stated, cursor
+
+
+def _stated(row: dict[str, Any]) -> Listed | None:
+    """One row of a listing: the id it names, and what the same row said about its tool block.
+
+    The capability is nested three tables down and everything on the way is somebody else's document, so
+    each step is read as "a table, or nothing" and a shape this build does not recognise becomes "nobody
+    said" — a listing is not a thing to refuse over a word it spelled differently.
+    """
+    name = as_text(row.get("id"))
+    if not name:
+        return None
+    said = as_text(as_dict(as_dict(row.get("api_capabilities")).get("anthropic_messages")).get("tool_update"))
+    known = {one.value: one for one in ToolUpdate}
+    return Listed(name=name, tool_update=known.get(said, ToolUpdate.UNKNOWN))
+
+
+def _told(one: Listed, caps: Caps) -> Caps:
+    """One model's caps with what the answer said about its tool block, and nothing else moved.
+
+    ``UNKNOWN`` keeps what the row already said: a file may state this capability by hand for an endpoint
+    whose listing says nothing, and a write-back that reset it to "nobody said" would erase the only place
+    that fact ever lived.
+    """
+    if one.tool_update is ToolUpdate.UNKNOWN:
+        return caps
+    return replace(caps, tool_update=one.tool_update)
 
 
 async def _chunks(response: Any) -> AsyncIterator[bytes]:

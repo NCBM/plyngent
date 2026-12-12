@@ -49,7 +49,7 @@ from plyngent.kernel.command import DEFAULT_COMMAND_DENYLIST, Nudge
 from plyngent.kernel.documents import KEEP_CHARS
 from plyngent.kernel.journal import DEFAULT_CHECKPOINT_ROWS
 from plyngent.kernel.lm import codec_named
-from plyngent.kernel.lm.caps import DEFAULT_MAX_OUTPUT, NO_LIMIT, Caps, ToolCalls
+from plyngent.kernel.lm.caps import DEFAULT_MAX_OUTPUT, NO_LIMIT, Caps, ToolCalls, ToolUpdate
 from plyngent.kernel.lm.route import DEFAULT_TIMEOUT, ModelEntry, PrefixCache, Route, Routes, RouteWeb
 from plyngent.kernel.lm.thinking import Off, ThinkingSpec, said
 from plyngent.kernel.mcp.server import McpServer
@@ -180,18 +180,32 @@ class SandboxFile(Struct, forbid_unknown_fields=True, kw_only=True):
             path_denylist=self.path_denylist,
             command_denylist=DEFAULT_COMMAND_DENYLIST | frozenset(self.command_denylist),
             nudge=(tools or ToolsFile()).nudge,
+            defer=(tools or ToolsFile()).defer,
+            defer_chat=(tools or ToolsFile()).defer_chat,
+            always=(tools or ToolsFile()).always,
         )
 
 
 class ToolsFile(Struct, forbid_unknown_fields=True, kw_only=True):
     """``[tools]``: what this program says about the tools it offers.
 
-    One key so far. ``nudge`` says whether a command whose job a tool already does is worth a sentence in
-    the result — on by default, because a model that runs ``cat`` has not been told what this program can
-    do, and a hint is how it is told. ``off`` is for a person who would rather see the commands.
+    ``nudge`` says whether a command whose job a tool already does is worth a sentence in the result — on
+    by default, because a model that runs ``cat`` has not been told what this program can do, and a hint is
+    how it is told. ``off`` is for a person who would rather see the commands.
+
+    ``defer``, ``defer_chat`` and ``always`` are E196's three, and they are about one thing: a tool block
+    that does not move. ``defer`` writes the whole catalog from the first request on ``messages`` and
+    ``responses``, where a declaration may be marked as not offered yet; a reveal then moves permission and
+    leaves the endpoint's cached prefix where it is. ``defer_chat`` says chat may take part on the terms that
+    dialect has: its list is rewritten when a group arrives, and the prefix with it, which is the cost of the
+    fallback and is expected. ``always`` is the names a person keeps out of the marks, on top of the
+    residents, which are never deferred because the call that asks for a group is one of them.
     """
 
     nudge: Nudge = Nudge.REMIND
+    defer: bool = False
+    defer_chat: bool = False
+    always: tuple[str, ...] = ()
 
 
 class TrashFile(Struct, forbid_unknown_fields=True, kw_only=True):
@@ -485,6 +499,7 @@ class ModelFile(Struct, forbid_unknown_fields=True, kw_only=True):
     max_output: Annotated[int, msgspec.Meta(ge=0)] | msgspec.UnsetType = msgspec.UNSET
     context_window: Annotated[int, msgspec.Meta(ge=0)] | msgspec.UnsetType = msgspec.UNSET
     stream: bool | msgspec.UnsetType = msgspec.UNSET
+    tool_update: ToolUpdate | msgspec.UnsetType = msgspec.UNSET
 
     def into_kernel(self, fallback: Caps) -> Caps:
         """One model's caps: what this row stated, and its route's row for every field it left out."""
@@ -495,6 +510,7 @@ class ModelFile(Struct, forbid_unknown_fields=True, kw_only=True):
             max_output=fallback.max_output if self.max_output is msgspec.UNSET else self.max_output,
             context_window=fallback.context_window if self.context_window is msgspec.UNSET else self.context_window,
             stream=fallback.stream if self.stream is msgspec.UNSET else self.stream,
+            tool_update=fallback.tool_update if self.tool_update is msgspec.UNSET else self.tool_update,
         )
 
 

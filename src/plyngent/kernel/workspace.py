@@ -131,6 +131,15 @@ class WorkspaceConfig:
     nudge: Nudge = Nudge.REMIND
     """Whether a command this program has a tool for is worth a sentence — see :class:`Nudge`."""
 
+    defer: bool = False
+    """Whether a round may write a tool block that does not move — see
+    :mod:`plyngent.kernel.deferral`, which is where the gates are read.
+    """
+    defer_chat: bool = False
+    """The same for the dialect that cannot mark an entry, whose list is rewritten on every reveal."""
+    always: tuple[str, ...] = ()
+    """The names a person keeps out of deferral, on top of the residents."""
+
 
 class Workspace:
     """One directory, and the rules for reading, writing and running under it.

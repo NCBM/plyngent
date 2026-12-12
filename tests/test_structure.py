@@ -1056,6 +1056,33 @@ def test_the_tool_block_is_a_function_of_the_tool_set() -> None:
     assert catalog.prompts() == ToolCatalog(reversed(BUILTIN)).prompts(), "the same set, the same bytes"
 
 
+def test_the_block_that_does_not_move_is_the_catalogs_own_and_not_the_sessions() -> None:
+    """A deferred block is a function of the program's table, so two sessions with different disclosures agree.
+
+    That is the whole point of it: the bytes in front of the prompt stop depending on what has been shown,
+    and a group arriving changes which entries the model may call. What a session cannot work without stays
+    ordinary — the call that asks for a group is one of them — and so does a name a person kept out.
+    """
+    catalog = ToolCatalog()
+    alone = catalog.view(frozenset())
+    shown = catalog.view({"fs"})
+
+    quiet = alone.offered(resident=catalog.resident)
+    talking = shown.offered(resident=catalog.resident)
+    kept = alone.offered(resident=catalog.resident, always=catalog.names()[:2])
+    offered_now = [one.name for one in quiet if not one.deferred]
+    offered_kept = [one.name for one in kept if not one.deferred]
+
+    assert [one.name for one in quiet] == list(catalog.names()), "every declaration, whether or not it is usable"
+    assert quiet == talking, "two sessions that have been shown different groups write the same block"
+    assert offered_now == [name for name in catalog.names() if name in catalog.resident], (
+        "everything a session cannot work without is offered, and nothing else is"
+    )
+    assert sorted(set(offered_kept) - set(offered_now)) == sorted(catalog.names()[:2]), (
+        "a name kept out by hand is offered too, so its schema can be cached from the first request"
+    )
+
+
 def _catalog():
     """The client's vocabulary, derived the one way it is ever derived."""
     return build(wire.KernelManifest(commands=wire.command_specs()))

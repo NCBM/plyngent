@@ -25,7 +25,8 @@ import pytest
 
 from plyngent.kernel.failure import Failure
 from plyngent.kernel.lm import Caps, Route, Routes
-from plyngent.kernel.lm.route import ModelEntry, Posted
+from plyngent.kernel.lm.caps import ToolUpdate
+from plyngent.kernel.lm.route import Listed, ModelEntry, Posted
 from plyngent.kernel.model import Delta, ModelFailed, Request, User
 from tests.loopback import Answer, answered, listed
 
@@ -236,9 +237,36 @@ async def test_a_route_asks_its_endpoint_which_ids_it_has(serve) -> None:
     base = site.says(listed("alpha", "beta"))
     route = Route(name="local", dialect="chat-completions", base=base, secret="s3cr3t")
 
-    assert await route.listed() == ("alpha", "beta")
+    assert [one.name for one in await route.listed()] == ["alpha", "beta"]
     assert site.asked == ["/models"], "one path, whatever the dialect is"
     assert site.headers[0]["authorization"] == "Bearer s3cr3t", "the listing carries the route's own credential"
+
+
+async def test_a_listing_reads_the_one_capability_a_row_may_state(serve) -> None:
+    """``api_capabilities.anthropic_messages.tool_update`` is whether the block may change mid-conversation.
+
+    It is the endpoint's fact and the only one of the row's values this build reads: what room a model gets
+    is the file's business, so a listing that started writing it would be answering a question nobody asked.
+    A word this build does not know is "nobody said", because a vocabulary somebody else owns is not a thing
+    to refuse a listing over.
+    """
+    site = serve()
+    base = site.says(
+        listed(
+            "alpha",
+            "beta",
+            "gamma",
+            tool_update={"alpha": "in-history", "beta": "leading-only", "gamma": "something-new"},
+        )
+    )
+
+    found = await Route(name="local", dialect="chat-completions", base=base).listed()
+
+    assert [(one.name, one.tool_update) for one in found] == [
+        ("alpha", ToolUpdate.IN_HISTORY),
+        ("beta", ToolUpdate.LEADING_ONLY),
+        ("gamma", ToolUpdate.UNKNOWN),
+    ]
 
 
 async def test_a_listing_this_build_cannot_read_is_a_failure_and_not_an_empty_table(serve) -> None:
@@ -267,7 +295,7 @@ async def test_a_listing_that_says_there_is_more_is_followed_to_its_last_page(se
     base = site.says(listed("alpha", "beta", more="beta"), listed("gamma"))
     route = Route(name="local", dialect="chat-completions", base=base)
 
-    assert await route.listed() == ("alpha", "beta", "gamma")
+    assert [one.name for one in await route.listed()] == ["alpha", "beta", "gamma"]
     assert site.asked == ["/models", "/models?after_id=beta"]
 
 
@@ -277,11 +305,11 @@ async def test_a_page_with_no_last_id_is_followed_from_the_last_id_it_did_give(s
     said = {"data": [{"id": "alpha"}, {"id": "beta"}], "has_more": True}
     base = site.says(Answer(body=json.dumps(said).encode()), listed("gamma"))
 
-    assert await Route(name="local", dialect="chat-completions", base=base).listed() == (
+    assert [one.name for one in await Route(name="local", dialect="chat-completions", base=base).listed()] == [
         "alpha",
         "beta",
         "gamma",
-    )
+    ]
     assert site.asked[-1] == "/models?after_id=beta"
 
 
@@ -313,11 +341,35 @@ def test_a_written_table_keeps_what_the_file_chose_and_adds_what_the_endpoint_li
         unlisted=fallback,
     )
 
-    described = route.described(("small", "fresh"))
+    described = route.described((Listed(name="small"), Listed(name="fresh")))
 
     assert [one.name for one in described] == ["small", "fresh"], "the endpoint's order, and only its ids"
     assert described[0].caps.max_output == 64, "the number somebody wrote for an id that still exists"
     assert described[1].caps is fallback, "and a new id is asked with the program's own numbers"
+
+
+def test_what_the_endpoint_said_about_a_tool_block_outranks_what_the_file_guessed() -> None:
+    """The one field a listing may move: whether this model's block can change mid-conversation.
+
+    It is not a choice somebody makes about an id, it is what the endpoint answered, so it is written down
+    even for an id the file already describes — and everything else the file chose stays exactly as it was.
+    An answer that said nothing leaves the file's own word alone, because a hand-written cell is the only
+    place that fact ever lived for an endpoint whose listing does not say it.
+    """
+    told = Caps(max_output=64, tool_update=ToolUpdate.LEADING_ONLY)
+    route = Route(
+        name="one",
+        dialect="messages",
+        base="http://x",
+        models=(ModelEntry(name="small", caps=told),),
+        unlisted=Caps(max_output=512),
+    )
+
+    described = route.described((Listed(name="small", tool_update=ToolUpdate.IN_HISTORY), Listed(name="fresh")))
+
+    assert described[0].caps.tool_update is ToolUpdate.IN_HISTORY, "what the endpoint answered, for an id it named"
+    assert described[0].caps.max_output == 64, "and the room somebody chose for it is still there"
+    assert described[1].caps.tool_update is ToolUpdate.UNKNOWN, "a row that said nothing states nothing"
 
 
 async def test_a_streamed_answer_is_read_as_it_arrives_and_not_when_it_is_over() -> None:

@@ -31,18 +31,17 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass
+from types import MappingProxyType
 from typing import TYPE_CHECKING
 
 from plyngent.kernel.client import CLIENT
 from plyngent.kernel.model import ToolDecl
 from plyngent.kernel.tools import code, document, fs, meta, net, process, session, skills, vcs
-from plyngent.kernel.toolspec import Mutation
+from plyngent.kernel.toolspec import Mutation, ToolSpec
 from plyngent.kernel.words import plural
 
 if TYPE_CHECKING:
     from collections.abc import Collection, Iterable, Mapping
-
-    from plyngent.kernel.toolspec import ToolSpec
 
 BUILTIN: tuple[ToolSpec, ...] = (
     *code.SPECS,
@@ -190,11 +189,16 @@ class ToolCatalog:
             visible = {name: spec for name, spec in visible.items() if spec.mutates == Mutation.NONE}
         return ToolView(
             specs=visible,
+            all=self._specs,
             groups=self.groups(),
             disclosed=frozenset(disclosed),
             available=tuple(available),
             gone=tuple(gone),
         )
+
+
+_NOTHING: Mapping[str, ToolSpec] = MappingProxyType({})
+"""No tools at all, for a view built without a catalog behind it — a test of what the prompt says."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -214,6 +218,12 @@ class ToolView:
     """
 
     specs: Mapping[str, ToolSpec]
+    all: Mapping[str, ToolSpec] = _NOTHING
+    """Every tool the program has, whether or not this session may call it.
+
+    The view needs it for the block that does not move: a deferred declaration is written from the first
+    request, so the text has to be a function of the *program's* table and not of this conversation.
+    """
     groups: tuple[tuple[str, tuple[str, ...]], ...] = ()
     disclosed: frozenset[str] = frozenset()
     available: tuple[tuple[str, str], ...] = ()
@@ -261,6 +271,30 @@ class ToolView:
     def prompts(self) -> tuple[ToolDecl, ...]:
         """The declarations a request carries — the same bytes the catalog would give for these tools."""
         return _declared(self.specs)
+
+    def offered(self, *, resident: Collection[str], always: Collection[str] = ()) -> tuple[ToolDecl, ...]:
+        """Every declaration the program has, with the ones this session may not call yet marked deferred.
+
+        This is the block that does not move. What it lists is the program's table, so the bytes are the
+        same from the first request on; a group arriving changes *which entries the model may call*, and the
+        conversation is where that permission is said.
+
+        What stays ordinary is what a session cannot work without — ``resident`` names those, and the call
+        that asks for a group is one of them — along with whatever a person kept out by hand. A provider's
+        group is not here at all: it has no tools until somebody asks, so it arrives the way it always did.
+
+        An entry stays marked deferred after its group arrives: what a reveal changes is whether the model
+        may *call* it, and that is said in the conversation. Clearing the mark would put the group's bytes
+        back in front of the prompt and throw away the cache this exists to keep.
+        """
+        return tuple(
+            ToolDecl(
+                name=name,
+                schema=json.dumps(self.all[name].schema(), sort_keys=True, separators=(",", ":")),
+                deferred=name not in resident and name not in always,
+            )
+            for name in sorted(self.all)
+        )
 
     def index(self) -> str:
         """The line that tells a model what it is not seeing, and whether there is anybody to ask.
