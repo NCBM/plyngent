@@ -33,7 +33,7 @@ if TYPE_CHECKING:
     from plyngent.wire.bind import Bind
     from plyngent.wire.command import AnyCommand
     from plyngent.wire.event import AnyEvent, Entry
-    from plyngent.wire.flow import Ack
+    from plyngent.wire.flow import Ack, Ping
     from plyngent.wire.manifest import KernelManifest
     from plyngent.wire.query import AnyQuery, AnyReply, LiveTurn
 
@@ -71,6 +71,18 @@ class KernelLink(Protocol):
 
     def ack(self, ack: Ack) -> None:
         """Say how far this client has rendered: the resume point and the heartbeat, one mark per tree."""
+
+    def pong(self, id_: int) -> bool:
+        """Answer the kernel's ping, repeating its number; ``False`` when the connection is gone.
+
+        Answered from wherever the client's transport reads, and never from its drawing: a client busy
+        in one long frame is alive, and a pong that waited behind that frame would say otherwise.
+        """
+        ...
+
+    def pings(self) -> AsyncIterator[Ping]:
+        """Read the kernel asking whether this client is still there."""
+        ...
 
     def answer(self, answer: AnyAnswer) -> bool:
         """Deliver an answer; ``False`` when nobody was waiting for that id, or the kind is wrong.

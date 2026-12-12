@@ -29,6 +29,13 @@ class Bind(Struct, frozen=True, kw_only=True):
     """
 
     protocol_version: int = PROTOCOL_VERSION
+    pings: bool = False
+    """Whether this client answers :attr:`~plyngent.wire.frame.Wire.PING`.
+
+    A client says so once, at the bind, because the kernel's own clock rests on it: a connection whose
+    client answers pings is judged by them, and one that said nothing is judged the way it always was.
+    A client that does not answer is never asked, so an old one is not hung up on for being old.
+    """
     workspace: str = ""
     """The tree this connection means when a command or a read names none, spelled the way the greeting
     spelled it; empty is *no default* — a client that names a tree on every command may say that, and a

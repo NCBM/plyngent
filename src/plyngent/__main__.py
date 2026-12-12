@@ -411,7 +411,7 @@ async def _connected(
         raise click.ClickException(str(exc)) from exc
     try:
         tree = _tree_of(asked, said=client.manifest.workspaces, at=at)
-        _ = client.bind(Bind(workspace=tree))
+        _ = client.bind(Bind(workspace=tree, pings=True))
         return await _talk(
             client,
             session=session,

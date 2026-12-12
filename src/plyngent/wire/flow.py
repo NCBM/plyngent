@@ -48,3 +48,21 @@ class Ack(Struct, frozen=True, kw_only=True):
     """Whether these marks are a claim about a connection that is gone — the first frame of a client that
     came back. Only the first claim on a connection is answered.
     """
+
+
+class Ping(Struct, frozen=True, kw_only=True):
+    """The kernel asking whether the client is still there, with a number to repeat back.
+
+    The round trip is what a connection's own clock is for. An ``Ack`` says how far a client has rendered
+    and is the heartbeat only for as long as there is something to be behind on, so a client that froze
+    while nothing was queued looked exactly like one that was fine. This asks the one question whose
+    absence means nothing is there, and it is answered from the client's transport and not its drawing.
+    """
+
+    id: int = 0
+
+
+class Pong(Struct, frozen=True, kw_only=True):
+    """The client saying it is there, repeating the number it was asked with."""
+
+    id: int = 0

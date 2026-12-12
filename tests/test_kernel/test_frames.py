@@ -17,7 +17,7 @@ from plyngent.wire.ask import By, FreeText, Invocation, ReadyAsk, Returned, Sett
 from plyngent.wire.bind import Bind
 from plyngent.wire.command import Submit
 from plyngent.wire.event import TurnStarted
-from plyngent.wire.flow import Ack, Mark
+from plyngent.wire.flow import Ack, Mark, Ping, Pong
 from plyngent.wire.frame import FrameError, Framer, Wire, encode
 from plyngent.wire.manifest import KernelManifest, WorkspaceRow
 
@@ -32,6 +32,8 @@ SAMPLES: tuple[tuple[Wire, object], ...] = (
     (Wire.QUESTION, FreeText(prompt="what next?")),
     (Wire.READY, ReadyAsk(id=1)),
     (Wire.SETTLED, Settled(id=1)),
+    (Wire.PING, Ping(id=4)),
+    (Wire.PONG, Pong(id=4)),
     (Wire.INVOCATION, Invocation(tool="lookup", arguments="{}")),
 )
 """One value per lane: the union each lane carries, as the smallest value it can be."""

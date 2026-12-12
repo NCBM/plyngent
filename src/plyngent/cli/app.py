@@ -384,6 +384,7 @@ class App:
             asyncio.create_task(self._events()),
             asyncio.create_task(self._questions()),
             asyncio.create_task(self._settlements()),
+            asyncio.create_task(self._ponging()),
             asyncio.create_task(self._invocations()),
         ]
         if self._send(Offer(tools=self.tools.offer)) is None:
@@ -607,6 +608,17 @@ class App:
         async for question in self.client.questions():
             await self._caught_up()
             _ = self.client.answer(await self._answered(question))
+
+    async def _ponging(self) -> None:
+        """Answer the kernel's ping, and answer it from here.
+
+        This is the only lane that says a client is alive while it is drawing nothing, so what it must not
+        do is wait for a drawing to finish: a frame that takes a second is one pong that arrives a second
+        late, and a client that is busy is still a client. Nothing is counted here — the round trip is the
+        kernel's, and all this side owes it is the number back.
+        """
+        async for ping in self.client.pings():
+            _ = self.client.pong(ping.id)
 
     async def _settlements(self) -> None:
         """Read the questions the kernel stopped waiting for, and wake whoever is holding one.

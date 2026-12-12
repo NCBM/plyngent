@@ -26,7 +26,7 @@ forever: a new lane is a new number, never a renumbering.
 | 0 | `hello` | kernel → client, once | the first frame on the stream, and never repeated |
 | 10 | `bind` | client → kernel, once | the client's first frame, before any command |
 | 1 | `command` | client → kernel | never dropped, never reordered |
-| 2 | `ack` | client → kernel | never dropped; it is the resume point and the heartbeat |
+| 2 | `ack` | client → kernel | never dropped; it is the resume point |
 | 3 | `answer` | client → kernel | never dropped; one per question |
 | 4 | `returned` | client → kernel | never dropped; one per call |
 | 5 | `event` | kernel → client | may be folded, and dropped if the client is presumed gone |
@@ -36,6 +36,8 @@ forever: a new lane is a new number, never a renumbering.
 | 9 | `reply` | kernel → client | the answer to one query, carrying its number |
 | 11 | `ready` | client → kernel | never dropped; one per question, and before its answer |
 | 12 | `settled` | kernel → client | never dropped; one per question the kernel stopped waiting for |
+| 13 | `ping` | kernel → client | one round trip; the connection's own clock |
+| 14 | `pong` | client → kernel | the answer to one ping, repeating its number |
 
 ## The handshake
 
@@ -343,6 +345,14 @@ keeps its own deadline instead.
   is presumed gone. Its questions are refused, its connection dropped, and the work it started is not.
   Silence is the connection's, so one ack of nothing but the clock would do — the numbers are what it has
   rendered, not the reason it is heard.
+- **`ping` and `pong`**: a client whose `bind` says `pings` is asked, once every `ack_interval`, to repeat
+  a number back, and is presumed gone when `dead_after` passes with no `pong`. That client is judged by the
+  round trip and by nothing else — the backlog rule above is what a client that declined is still judged
+  by, and being old is not the same as being gone. The round trip is the kernel's, so a client counts
+  nothing; its one obligation is to answer **from its transport and never from its drawing**, because a
+  client busy in one long frame is alive, and a pong queued behind that frame would say otherwise. This is
+  the only thing that sees a client which froze while nothing was queued, which is exactly a connection
+  holding a question for a person.
 
 ## What this document does not say
 

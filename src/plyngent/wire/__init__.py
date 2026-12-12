@@ -18,6 +18,7 @@ what                          direction       what a transport may do
 :class:`Settled`              kernel → client never dropped; this question is over, take the row down
 :class:`Invocation` / :class:`Returned`  both         the same lane and the same rules, for a tool
 :class:`Ack`                  client → kernel never dropped; it *is* the resume point
+:class:`Ping` / :class:`Pong`  both            one round trip, and the connection's own clock
 :class:`Query` / :class:`Reply`  both            correlated by a number, and answered once
 ============================  ==============  ===========================================
 
@@ -129,6 +130,8 @@ from plyngent.wire.event import WorkspaceClosed as WorkspaceClosed
 from plyngent.wire.event import WorkspaceRefused as WorkspaceRefused
 from plyngent.wire.flow import Ack as Ack
 from plyngent.wire.flow import Mark as Mark
+from plyngent.wire.flow import Ping as Ping
+from plyngent.wire.flow import Pong as Pong
 from plyngent.wire.link import KernelLink as KernelLink
 from plyngent.wire.link import KernelSide as KernelSide
 from plyngent.wire.manifest import CLIENT_OFFER as CLIENT_OFFER

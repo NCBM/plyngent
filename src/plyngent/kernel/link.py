@@ -74,6 +74,7 @@ from plyngent.wire.ask import (
     as_written,
     unanswered,
 )
+from plyngent.wire.flow import Ping, Pong
 from plyngent.wire.frame import Wire
 from plyngent.wire.manifest import KernelManifest
 from plyngent.wire.query import AnyQuery, AnyReply, Forest, LiveTurn, LiveTurns, Trajectory, Turns, Unanswered
@@ -425,8 +426,13 @@ class Link:
         self._next_id = 1
         self._closed = False
         self._dead = False
+        self._pings: bool = False
+        self._ping_id: int = 0
+        self._ponged: asyncio.Event = asyncio.Event()
+        self._heard_pong: float = 0.0
         self._claimed = False
         self._pump = None
+        self._beat: asyncio.Task[None] | None = None
 
     def start(self) -> None:
         """Begin reading what the other end sends back: acks, answers, and what its calls came to.
@@ -439,13 +445,47 @@ class Link:
         if self._pump is not None or self._closed:
             return
         self._pump = asyncio.get_running_loop().create_task(self._settling())
+        self._beat = asyncio.get_running_loop().create_task(self._heartbeat())
 
     async def _settling(self) -> None:
         """Read the lanes a client answers on, until the connection ends."""
         try:
-            _ = await asyncio.gather(self._acknowledging(), self._answering(), self._completing(), self._readying())
+            _ = await asyncio.gather(
+                self._acknowledging(), self._answering(), self._completing(), self._readying(), self._ponging()
+            )
         finally:
             self._vanished()
+
+    async def _ponging(self) -> None:
+        """Read the client's answers to the kernel's own question, and keep the moment of the last one."""
+        async for _pong in cast("AsyncIterator[Pong]", self._channel.read(Wire.PONG)):
+            self._heard_pong = self._now()
+            self._ponged.set()
+
+    async def _heartbeat(self) -> None:
+        """Ask whether the client is there, and hang up on one that stops answering.
+
+        Nothing else can tell: an ack is the heartbeat only while there is a backlog to be behind on, and
+        a question held for a person is a connection with nothing queued and nobody at the keyboard. So the
+        kernel drives this round trip itself, at the interval the manifest offers, and the client answers
+        without counting anything.
+
+        A client that said at its bind that it does not answer pings is never asked, and is judged the way
+        it always was (:meth:`gone`): being old is not the same as being gone.
+        """
+        while not self._closed:
+            await asyncio.sleep(self.manifest.ack_interval)
+            if not self._pings or self._closed:
+                continue
+            self._ping_id += 1
+            _ = self._channel.send(Wire.PING, Ping(id=self._ping_id))
+            self._ponged.clear()
+            try:
+                _ = await asyncio.wait_for(self._ponged.wait(), self.manifest.dead_after)
+            except TimeoutError:
+                if not self._closed:
+                    self._hang_up()
+                return
 
     def _vanished(self) -> None:
         """What the end of those lanes means: the client stopped being there, so no answer is coming.
@@ -707,8 +747,24 @@ class Link:
         if self._closed:
             return
         self._events.emit(self._counted(event.workspace).next(event))
-        if self._events.silent():
+        if self.gone():
             self._hang_up()
+
+    def _now(self) -> float:
+        """What this connection's clock reads, which is the loop's: no second clock is kept here."""
+        return asyncio.get_running_loop().time()
+
+    def gone(self) -> bool:
+        """Whether the client is presumed gone, which is one judgement and one place.
+
+        A client that answers pings is judged by them and by nothing else: its backlog may be long and its
+        drawing slow while it is perfectly there, and an ack says "keeping up" rather than "alive". One that
+        said at its bind that it does not answer them keeps the rule this build had before them — behind,
+        and quiet for longer than the budget allows.
+        """
+        if not self._pings:
+            return self._events.silent()
+        return self._now() - self._heard_pong > self.manifest.dead_after
 
     def bindings(self) -> AsyncIterator[Bind]:
         """Read what a client says it is, once per declaration — the lane is not dropped on close.
@@ -729,8 +785,13 @@ class Link:
         The lane is not dropped on close the way a question is, because it is not something the kernel
         waits on after it has been read: a declaration arrives at the head of the stream or it does not
         arrive at all.
+
+        What the client says about pings is kept here, because this is the one read of that declaration:
+        the heartbeat that rests on it (:meth:`_heartbeat`) starts asking after this returns.
         """
         async for declared in self.bindings():
+            self._pings = declared.pings
+            self._heard_pong = self._now()
             return declared
         return None
 
@@ -873,6 +934,18 @@ class Link:
         """
         return self._channel.send(Wire.BIND, bind)
 
+    def pong(self, id_: int) -> bool:
+        """Answer the kernel's ping, repeating its number; ``False`` when the connection is gone.
+
+        Handed over, because the round trip is the kernel's: the client counts nothing and decides nothing,
+        so the only thing it can get wrong is not answering.
+        """
+        return self._channel.send(Wire.PONG, Pong(id=id_))
+
+    def pings(self) -> AsyncIterator[Ping]:
+        """Read the kernel asking whether this client is still there."""
+        return cast("AsyncIterator[Ping]", self._channel.read(Wire.PING))
+
     def ack(self, ack: Ack) -> None:
         """Say how far this client has rendered: the resume point and the heartbeat, one mark per tree.
 
@@ -1010,10 +1083,14 @@ class Link:
             _ = self._pump.cancel()
             self._pump = None
         self._stop_the_clock()
+        if self._beat is not None:
+            _ = self._beat.cancel()
+            self._beat = None
         # A question that is still waiting is dropped, so the two lanes that
         # carry one are emptied before they are ended; the command lane is only ended, because what a
         # client already said is still the kernel's to read.
         self._channel.drop(Wire.QUESTION)
+        self._channel.drop(Wire.PING)
         self._channel.drop(Wire.SETTLED)
         self._channel.drop(Wire.INVOCATION)
         self._channel.close()

@@ -27,7 +27,7 @@ from plyngent.wire.ask import AnyAnswer, AnyAsk, Invocation, ReadyAsk, Returned,
 from plyngent.wire.bind import Bind
 from plyngent.wire.command import AnyCommand
 from plyngent.wire.event import AnyEvent, Batch
-from plyngent.wire.flow import Ack
+from plyngent.wire.flow import Ack, Ping, Pong
 from plyngent.wire.manifest import KernelManifest
 from plyngent.wire.query import AnyQuery, AnyReply
 
@@ -80,6 +80,15 @@ class Wire(StrEnum):
     """
     REPLY = "reply"
     """Kernel to client: the answer to one :attr:`QUERY`, carrying that query's number."""
+    PING = "ping"
+    """Kernel to client: are you still there, and a number to repeat back.
+
+    A round trip of its own, because the ack is the heartbeat only while there is a backlog to be behind
+    on: a client that froze with nothing queued was invisible, and a question held for a person is exactly
+    when nothing is queued. It is answered from the client's transport, never from its drawing.
+    """
+    PONG = "pong"
+    """Client to kernel: the number of the :attr:`PING` it is answering."""
     SETTLED = "settled"
     """Kernel to client: one question has been settled, so the row showing it is the client's to take down.
 
@@ -105,6 +114,8 @@ KINDS: dict[Wire, int] = {
     Wire.BIND: 10,
     Wire.READY: 11,
     Wire.SETTLED: 12,
+    Wire.PING: 13,
+    Wire.PONG: 14,
 }
 """The byte that names a lane. Written out, so adding a lane cannot quietly change what an old frame
 means at the other end of a socket.
@@ -128,6 +139,8 @@ _DECODERS: dict[Wire, msgspec.msgpack.Decoder[Any]] = {
     Wire.BIND: msgspec.msgpack.Decoder(Bind),
     Wire.READY: msgspec.msgpack.Decoder(ReadyAsk),
     Wire.SETTLED: msgspec.msgpack.Decoder(Settled),
+    Wire.PING: msgspec.msgpack.Decoder(Ping),
+    Wire.PONG: msgspec.msgpack.Decoder(Pong),
 }
 """One decoder per lane, because each lane's union is the set of values it may carry: a decoder shared
 by two lanes would be a body one of them was never allowed to send.

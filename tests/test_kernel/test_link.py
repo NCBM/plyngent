@@ -13,6 +13,7 @@ import asyncio
 from typing import TYPE_CHECKING
 
 import pytest
+from msgspec.structs import replace
 
 from plyngent.kernel.channel import InProcChannel
 from plyngent.kernel.ledger import Ledger
@@ -29,6 +30,7 @@ from plyngent.wire.ask import (
     Severity,
     Written,
 )
+from plyngent.wire.bind import Bind
 from plyngent.wire.command import Cancel, Open
 from plyngent.wire.event import Deleted, TurnStarted
 from plyngent.wire.flow import Ack, Mark
@@ -60,6 +62,83 @@ async def _written(asking: asyncio.Task[AnyAnswer]) -> str | None:
     answer = await asking
     assert isinstance(answer, Written), answer
     return answer.text
+
+
+def _quick(**overrides: float) -> KernelManifest:
+    """A manifest whose clocks are short enough for a test to wait through, and nothing else changed."""
+    return replace(KernelManifest(), **overrides)
+
+
+async def test_a_client_that_answers_pings_is_asked_and_the_answer_is_kept() -> None:
+    """The round trip is the connection's own clock, and the kernel is the one counting it."""
+    link = Link(InProcChannel(), manifest=_quick(ack_interval=0.01, dead_after=0.5))
+    link.start()
+    try:
+        _ = link.bind(Bind(pings=True))
+        assert (await link.declared()) is not None
+
+        ping = await asyncio.wait_for(anext(link.pings()), 1.0)
+        assert ping.id > 0, "the number is the kernel's, handed over for the client to repeat"
+
+        assert link.pong(ping.id) is True
+        await asyncio.sleep(0.02)
+
+        assert not link.gone(), "an answered round trip is a client that is there"
+    finally:
+        link.close()
+
+
+async def test_a_client_that_stops_answering_is_hung_up_on() -> None:
+    """A frozen client is the case no ack could catch: nothing is queued, and nothing is being drawn."""
+    link = Link(InProcChannel(), manifest=_quick(ack_interval=0.01, dead_after=0.03))
+    link.start()
+    try:
+        _ = link.bind(Bind(pings=True))
+        assert (await link.declared()) is not None
+
+        _ = await asyncio.wait_for(anext(link.pings()), 1.0)
+        for _ in range(200):
+            if link.dead:
+                break
+            await asyncio.sleep(0.005)
+
+        assert link.dead, "the client never answered, so the connection was dropped"
+    finally:
+        link.close()
+
+
+async def test_a_client_that_said_it_does_not_answer_pings_is_never_asked() -> None:
+    """Being old is not the same as being gone: a client that declined is judged the way it always was."""
+    link = Link(InProcChannel(), manifest=_quick(ack_interval=0.01, dead_after=0.03))
+    link.start()
+    try:
+        _ = link.bind(Bind())
+        assert (await link.declared()) is not None
+
+        with pytest.raises(TimeoutError):
+            _ = await asyncio.wait_for(anext(link.pings()), 0.2)
+
+        assert not link.dead, "and it is not dropped for not answering a question nobody asked it"
+    finally:
+        link.close()
+
+
+async def test_a_client_that_answers_pings_is_not_judged_by_its_backlog() -> None:
+    """Keeping up and being there are two facts, and the ack is only the first of them."""
+    link = Link(InProcChannel(), manifest=_quick(ack_interval=0.01, dead_after=0.5), backlog=1)
+    link.start()
+    try:
+        _ = link.bind(Bind(pings=True))
+        assert (await link.declared()) is not None
+
+        for _ in range(5):
+            link.emit(TurnStarted())
+        ping = await asyncio.wait_for(anext(link.pings()), 1.0)
+        assert link.pong(ping.id) is True
+
+        assert not link.gone(), "behind and answering is a slow client, and a slow client is a client"
+    finally:
+        link.close()
 
 
 async def test_an_answer_the_kernel_no_longer_wants_changes_nothing() -> None:

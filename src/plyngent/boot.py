@@ -1141,7 +1141,7 @@ def _begun(link: Link, *, declare: bool = True) -> KernelLink:
         )
         raise NoKernelError(msg)
     if declare:
-        _ = link.bind(Bind())
+        _ = link.bind(Bind(pings=True))
     return link
 
 
