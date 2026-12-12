@@ -316,6 +316,18 @@ def test_is_interpreter_ignores_version_suffix() -> None:
     assert not is_interpreter("")
 
 
+def test_a_command_named_by_its_path_is_a_script() -> None:
+    """``./build.sh`` is a file this workspace runs, and its text is what a person is shown."""
+    reasons = reasons_for(["./build.sh"])
+
+    assert [reason.kind for reason in reasons] == [Review.SCRIPT]
+    assert reasons[0].detail == "./build.sh"
+    assert [reason.kind for reason in reasons_for(["/bin/sh"])] == [Review.INTERPRETER], (
+        "an interpreter is one however it is spelled, and its code is where code always is"
+    )
+    assert reasons_for(["pytest", "-x"]) == (), "a name found on the path is not a file this build runs"
+
+
 def test_a_program_whose_argument_is_the_program_says_so() -> None:
     """``awk 'BEGIN{…}'`` and its family run what their first bare argument says, not a file."""
     for argv, script in (

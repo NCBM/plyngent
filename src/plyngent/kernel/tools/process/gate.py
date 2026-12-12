@@ -144,14 +144,15 @@ class CommandGate:
 def _code(node: Execution, env: Env, cwd: Path) -> Code:
     """The text this node is about to run, when its own command line says it runs text.
 
-    One answer for every way an interpreter is handed a program: the code on its line, the file it names,
-    the file its input comes from, the module it finds on its own path. A node that runs no interpreter
-    answers with nothing, and so does one whose command line this build cannot read — the question about
-    that one says so itself (:func:`~plyngent.kernel.command_scan.code_of`).
+    One answer for every way a program is handed a program: the code on an interpreter's line, the file it
+    names, the file its input comes from, the module it finds on its own path, and the script the command
+    *is* when it is named by a path (``./build.sh``). A node whose command line this build cannot read
+    answers with nothing — the question about that one says so itself
+    (:func:`~plyngent.kernel.command_scan.code_of`).
     """
     scan = unwrap_command(node.argv)
     if not is_interpreter(scan.base):
-        return Code()
+        return _script(scan.command[0], env, cwd=cwd) if "/" in scan.command[0] else Code()
     code = code_of(scan.command)
     if code.text or code.says:
         return code
@@ -171,7 +172,8 @@ def _script(path: str, env: Env, *, cwd: Path | None) -> Code:
 
     Read through the workspace, which is the only place that may refuse a path: a script outside the
     workspace is a file this build will not open, and a question that showed nothing would be asking
-    somebody to allow a program nobody can read.
+    somebody to allow a program nobody can read. A file with a null byte in it is a compiled program, and
+    the question says that rather than showing what a decoder makes of the bytes.
     """
     spelled = path if cwd is None else str(cwd / path)
     try:
@@ -179,9 +181,12 @@ def _script(path: str, env: Env, *, cwd: Path | None) -> Code:
     except PathRefused:
         return Code(says=f"its script {path} is not one this workspace may read, so its code is not here")
     try:
-        return Code(text=where.read_text(encoding="utf-8", errors="replace"))
+        raw = where.read_bytes()
     except OSError:
         return Code(says=f"its script {path} could not be read")
+    if b"\0" in raw[:8192]:
+        return Code(says=f"{path} is a compiled program, so its code is not here")
+    return Code(text=raw.decode("utf-8", "replace"))
 
 
 async def agreed(env: Env, argv: list[str], *, where: str = "", code: Code | None = None) -> Refused | tuple[str, ...]:
@@ -266,7 +271,7 @@ def _reason_says(reason: Reason, code: Code) -> str:
     the question, and the sentence points at it, or the reason's own quote of it is all there is; and when
     the code is a module or a file this build will not open, the question says that instead of nothing.
     """
-    if reason.kind is not Review.INTERPRETER:
+    if reason.kind not in {Review.INTERPRETER, Review.SCRIPT}:
         return reason.says()
     said = REVIEW_SAYS[reason.kind].format(about=reason.detail or "this call")
     if code.text:

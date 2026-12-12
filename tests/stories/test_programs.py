@@ -203,6 +203,44 @@ async def test_a_script_the_call_will_read_is_the_code_in_the_question(story_wit
     assert question.executable_code == "echo two\n", "a script is a file this call reads, and the person reads it too"
 
 
+async def test_a_script_the_call_runs_by_its_path_is_the_code_in_the_question(story_with: Scripted) -> None:
+    """``./say.sh`` is not an argument to an interpreter: it is the program, and its text is in the file."""
+    story = await story_with(
+        calling("execute", {"steps": [{"argv": ["./say.sh"]}], "intention": "run the note"}),
+        text("it said three"),
+    )
+    script = story.workspace / "say.sh"
+    _ = script.write_text("echo three\n", encoding="utf-8")
+    script.chmod(0o755)
+
+    await story.type("run the note")
+    await story.answer("y")
+    await story.finished()
+
+    (question,) = story.questions()
+    assert question.executable_code == "echo three\n", "the file the command is, is the code that runs"
+    assert question.prompt.endswith("./say.sh is a file this workspace runs as a program, and its code is below")
+
+
+async def test_a_compiled_program_run_by_its_path_is_named_and_not_shown(story_with: Scripted) -> None:
+    """Bytes are not text, and a question that decoded them would be showing somebody nonsense."""
+    story = await story_with(
+        calling("execute", {"steps": [{"argv": ["./tool"]}], "intention": "run the tool"}),
+        text("it ran"),
+    )
+    tool = story.workspace / "tool"
+    _ = tool.write_bytes(b"\x7fELF\x02\x01\x01\x00" + b"\x00" * 64)
+    tool.chmod(0o755)
+
+    await story.type("run the tool")
+    await story.answer("y")
+    await story.finished()
+
+    (question,) = story.questions()
+    assert question.executable_code == "", "there is nothing to show, and an empty block is honest"
+    assert question.prompt.endswith("./tool is a compiled program, so its code is not here")
+
+
 async def test_code_this_build_cannot_point_at_is_named_and_not_shown(story_with: Scripted) -> None:
     """``-m`` hands the interpreter a module: the code is on its own path, and the question says so."""
     if shutil.which("python3") is None:  # pragma: no cover — a module question needs a python to run

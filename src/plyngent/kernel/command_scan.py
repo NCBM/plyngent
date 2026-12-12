@@ -1119,6 +1119,8 @@ class Review(StrEnum):
     """The command takes something away that cannot be put back where it was."""
     ENVIRONMENT = "environment"
     """The command sets a variable that decides what code a program loads before it starts."""
+    SCRIPT = "script"
+    """The command is a file named by its path, and what runs is the text inside it."""
 
 
 REVIEW_SAYS: Mapping[Review, str] = {
@@ -1131,6 +1133,7 @@ REVIEW_SAYS: Mapping[Review, str] = {
     Review.ESCALATION: "{about} runs with rights this session does not have",
     Review.IRREVERSIBLE: "{about} cannot be undone",
     Review.ENVIRONMENT: "{about} decides what code a program loads before it starts",
+    Review.SCRIPT: "{about} is a file this workspace runs as a program",
 }
 """What each reason says, with ``{about}`` the program, wrapper or host it is about.
 One table because the kind is for a client and the sentence is for a person, and two places deciding
@@ -1223,6 +1226,10 @@ def reasons_for(argv: Sequence[str]) -> tuple[Reason, ...]:
         reasons.append(Reason(Review.OPTIONS, scan.unparsed))
     if is_interpreter(scan.base):
         reasons.append(Reason(Review.INTERPRETER, scan.base, code_of(scan.command).text))
+    elif "/" in scan.command[0]:
+        # A program named by its path is a file the workspace runs, so what it does is its text — and a build
+        # that declined to read it would be asking somebody to allow a program nobody can see.
+        reasons.append(Reason(Review.SCRIPT, scan.command[0]))
     reasons.extend(code_option_reasons(scan.command))
     reasons.extend(Reason(Review.DETACHED, name) for name in scan.self_review)
     quoted = {reason.text for reason in reasons if reason.text}

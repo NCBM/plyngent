@@ -132,7 +132,7 @@ def _body(result: ToolResult) -> str:
 
 async def test_with_nobody_to_ask_a_live_session_is_not_written_to(tmp_path, registry: PtyRegistry) -> None:
     ctx = _env(tmp_path, registry)
-    opened = await pty.open_pty(ctx, pty.OpenPtyArgs(command=["/bin/cat"]))
+    opened = await pty.open_pty(ctx, pty.OpenPtyArgs(command=["cat"]))
     assert opened.status is Status.OK, opened.summary
     session_id = int(_body(opened).split("session_id=")[1].splitlines()[0])
 
