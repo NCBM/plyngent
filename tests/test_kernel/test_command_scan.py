@@ -9,6 +9,7 @@ from plyngent.kernel.command_scan import (
     code_of,
     escalators_in_chain,
     git_is_irreversible,
+    installer_reason,
     is_a_command_line,
     is_interpreter,
     reasons_for,
@@ -301,6 +302,36 @@ def test_a_git_subcommand_that_cannot_be_undone_is_a_reason() -> None:
         scan = unwrap_command(argv)
         assert scan.wrappers == (), argv
         assert scan.base == argv[0], argv
+
+
+def test_an_installer_is_judged_by_its_word_and_not_its_name() -> None:
+    """``apt-get update`` and ``apt-get install`` are one program, and only one of them installs."""
+    for argv, about in (
+        (["dpkg", "-i", "x_1.0_all.deb"], "dpkg -i"),
+        (["rpm", "-ivh", "x.rpm"], "rpm -ivh"),
+        (["apt-get", "install", "-y", "x"], "apt-get install"),
+        (["dnf", "localinstall", "x.rpm"], "dnf localinstall"),
+        (["snap", "refresh", "x"], "snap refresh"),
+        (["pacman", "-Syu"], "pacman -Syu"),
+    ):
+        reason = installer_reason(argv)
+        assert reason is not None, argv
+        assert reason.kind is Review.PACKAGE, argv
+        assert reason.detail == about, argv
+
+    for quiet in (
+        ["apt-get", "update"],
+        ["apt-cache", "search", "x"],
+        ["rpm", "-q", "x"],
+        ["snap", "list"],
+        ["dpkg", "-l"],
+        ["dnf", "list", "installed"],
+    ):
+        assert installer_reason(quiet) is None, quiet
+        assert reasons_for(quiet) == (), f"{quiet} only reads, and reading asks nothing"
+
+    (reason,) = [one for one in reasons_for(["apt-get", "install", "x"]) if one.kind is Review.PACKAGE]
+    assert "scripts the package carries" in reason.says()
 
 
 def test_a_wrapper_with_nothing_to_run_starts_a_shell_of_its_own() -> None:

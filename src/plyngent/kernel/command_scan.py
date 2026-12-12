@@ -37,6 +37,7 @@ __all__ = [
     "code_of",
     "escalators_in_chain",
     "git_is_irreversible",
+    "installer_reason",
     "is_a_command_line",
     "is_interpreter",
     "reasons_for",
@@ -699,6 +700,51 @@ are a review reason: a yes to ``git`` cannot mean a yes to ``reset --hard``.
 """
 
 
+_INSTALLERS: dict[str, frozenset[str]] = {
+    "apk": frozenset({"add", "del"}),
+    "apt": frozenset({"install", "reinstall", "upgrade", "dist-upgrade", "remove", "purge"}),
+    "apt-get": frozenset({"install", "reinstall", "upgrade", "dist-upgrade", "remove", "purge"}),
+    "dnf": frozenset({"install", "localinstall", "reinstall", "upgrade", "remove", "erase"}),
+    "dpkg": frozenset({"-i", "--install", "--unpack"}),
+    "opkg": frozenset({"install", "upgrade", "remove"}),
+    "pacman": frozenset({"-S", "-U", "-R"}),
+    "pkg": frozenset({"install", "upgrade", "remove"}),
+    "rpm": frozenset({"-i", "-U", "--install", "--upgrade", "-e", "--erase"}),
+    "snap": frozenset({"install", "refresh", "remove"}),
+    "yum": frozenset({"install", "localinstall", "reinstall", "upgrade", "remove", "erase"}),
+    "zypper": frozenset({"in", "install", "rm", "remove", "up"}),
+}
+"""The installers this build will not answer for, and the words that make them installers.
+
+A package carries scripts of its own — ``preinst``, ``postinst``, a spec's ``%post`` — which run as
+whoever asked for the install and which nothing on the command line describes. That is the fact, and it
+is about *this* word rather than about the program: ``apt-get update``, ``rpm -q`` and ``snap list`` are
+the same binary reading the same indexes, and a question about them would teach a person to approve
+``apt`` without reading. So the words are the table, the way :data:`_GIT_IRREVERSIBLE` has them.
+
+``pacman -S`` counts inside a cluster, which is what makes ``-Syu`` an upgrade and also what makes a bare
+``-Ss`` search be asked about: a search being asked about is the cheap side of that trade.
+"""
+
+
+def installer_reason(command: Sequence[str]) -> Reason | None:
+    """The reason an installer cannot be answered for, or ``None`` when it only reads.
+
+    Read off the program's own argv the way git's is: the program is known, and what is at stake is the
+    word that follows it. Nothing here resolves a package name — whether the archive is one this machine
+    should trust is a question about a file, and this one is about the act of installing at all.
+    """
+    if not command:
+        return None
+    wanted = _INSTALLERS.get(_VERSION_SUFFIX.sub("", basename(command[0])))
+    if wanted is None:
+        return None
+    said = next((token for token in command[1:] if any(_word_in(token, word) for word in wanted)), None)
+    if said is None:
+        return None
+    return Reason(Review.PACKAGE, f"{basename(command[0])} {said}")
+
+
 @dataclass(frozen=True)
 class CommandString:
     """A command line a wrapper took as an option *value* (``env -S …``)."""
@@ -1215,6 +1261,8 @@ class Review(StrEnum):
     """The command writes a file that is already there, and what is in it now is gone afterwards."""
     SHELL = "shell"
     """The program is a shell when nothing is named for it, and what is typed into it is not read here."""
+    PACKAGE = "package"
+    """An installer runs the scripts the package carries, and nothing on the line says what they do."""
 
 
 REVIEW_SAYS: Mapping[Review, str] = {
@@ -1234,6 +1282,7 @@ REVIEW_SAYS: Mapping[Review, str] = {
     Review.SHELL: (
         "{about} opens a shell of its own when nothing is named to run, and nothing typed into it is read here"
     ),
+    Review.PACKAGE: "{about} runs the scripts the package carries, and nothing on this line says what they do",
 }
 """What each reason says, with ``{about}`` the program, wrapper or host it is about.
 One table because the kind is for a client and the sentence is for a person, and two places deciding
@@ -1368,13 +1417,22 @@ def reasons_for(argv: Sequence[str]) -> tuple[Reason, ...]:
         # A program ``find -exec`` runs is judged as the command it is, escalation and irreversibility
         # alike, because those judgements are the same ones about a different argv.
         reasons.extend(reasons_for(nested))
-    irreversible = git_is_irreversible(scan.command)
-    if irreversible is not None:
-        reasons.append(irreversible)
-    deleted = find_deletes(scan)
-    if deleted is not None:
-        reasons.append(deleted)
+    irreversibles = _undoable(scan)
+    if irreversibles:
+        reasons.extend(irreversibles)
     return tuple(dict.fromkeys(reasons))
+
+
+def _undoable(scan: UnwrappedCommand) -> tuple[Reason, ...]:
+    """The reasons this command cannot be taken back: what it removes, and what it installs over itself.
+
+    Three questions with three tables — ``find -delete`` takes away what its predicates matched,
+    :data:`_GIT_IRREVERSIBLE` names the words that rewrite what others already have, and
+    :data:`_INSTALLERS` the ones that run a package's own scripts. Read off the scan so a ``git`` behind
+    a wrapper is judged as the ``git`` it is.
+    """
+    asked = (git_is_irreversible(scan.command), installer_reason(scan.command), find_deletes(scan))
+    return tuple(one for one in asked if one is not None)
 
 
 def find_deletes(scan: UnwrappedCommand) -> Reason | None:
