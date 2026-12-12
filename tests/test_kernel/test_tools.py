@@ -27,7 +27,7 @@ from plyngent.kernel.catalog import ToolCatalog
 from plyngent.kernel.env import Env
 from plyngent.kernel.failure import Failure
 from plyngent.kernel.host import Host
-from plyngent.kernel.toolresult import ToolResult
+from plyngent.kernel.toolresult import Status, ToolResult
 from plyngent.kernel.tools import fs, session
 from plyngent.kernel.toolspec import ArgsError, Res
 from plyngent.wire.ask import AskSite, Confirmation
@@ -209,3 +209,47 @@ async def test_an_install_with_no_trash_is_answered_with_nothing_to_try(tmp_path
     assert "send2trash is not installed" in result.summary
     assert result.hints == (), "a broken install is no reason to offer an irreversible delete"
     assert kept.exists()
+
+
+async def test_a_directory_is_something_this_build_can_make(tmp_path) -> None:
+    """``write_file`` makes the parents a file needs; an empty directory had no call at all."""
+    result = await fs.create_directory(_env(tmp_path), fs.CreateDirectoryArgs(path="made"))
+
+    assert result.status is Status.OK
+    assert (tmp_path / "made").is_dir()
+    assert result.effects.changed == (tmp_path / "made",)
+
+
+async def test_a_chain_of_directories_is_one_call_when_it_is_asked_for(tmp_path) -> None:
+    """Without ``parents`` a typo in the middle fails; with it the whole chain is what was named."""
+    refused = await fs.create_directory(_env(tmp_path), fs.CreateDirectoryArgs(path="a/b/c"))
+
+    assert refused.status is not Status.OK, "one directory inside one that is not there is nothing mkdir does"
+    assert not (tmp_path / "a").exists()
+
+    made = await fs.create_directory(_env(tmp_path), fs.CreateDirectoryArgs(path="a/b/c", parents=True))
+
+    assert made.status is Status.OK
+    assert (tmp_path / "a" / "b" / "c").is_dir()
+
+
+async def test_a_directory_that_is_already_there_is_an_answer_and_not_a_write(tmp_path) -> None:
+    """Nothing is replaced by a directory existing, so the second call changes nothing it has to report."""
+    (tmp_path / "there").mkdir()
+
+    result = await fs.create_directory(_env(tmp_path), fs.CreateDirectoryArgs(path="there"))
+
+    assert result.status is Status.OK
+    assert result.summary == "already a directory: there"
+    assert result.effects.changed == (), "naming a directory that is there is not a change to it"
+
+
+async def test_a_file_where_the_directory_was_meant_is_the_worlds_answer(tmp_path) -> None:
+    """A name already taken by a file is nothing this call may replace, and no argument makes it one."""
+    _ = (tmp_path / "taken").write_text("x", encoding="utf-8")
+
+    result = await fs.create_directory(_env(tmp_path), fs.CreateDirectoryArgs(path="taken"))
+
+    assert result.status is Status.REFUSED
+    assert result.failure is Failure.BLOCKED
+    assert (tmp_path / "taken").read_text(encoding="utf-8") == "x"

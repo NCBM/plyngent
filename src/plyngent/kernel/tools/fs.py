@@ -376,6 +376,37 @@ async def new_temporary_workspace(env: Env, args: TemporaryArgs) -> ToolResult:
     return ToolResult.ok(f"temporary workspace: {made}")
 
 
+class CreateDirectoryArgs(ToolArgs, kw_only=True):
+    """Make a directory under the workspace, and the ones above it when asked to.
+
+    ``parents`` is what ``mkdir -p`` is: without it the call makes one directory inside one that is already
+    there, so a path with a typo in the middle fails instead of building a tree nobody named. A directory that
+    is already there is not an error and not a question — a directory existing is what the call wanted, and
+    nothing was replaced to get it.
+    """
+
+    path: str
+    parents: bool = False
+
+
+async def create_directory(env: Env, args: CreateDirectoryArgs) -> ToolResult:
+    workspace = env.workspace
+    try:
+        target = env.resolve(args.path, AccessMode.WRITE)
+    except PathRefused as exc:
+        return lifted(exc)
+    shown = display(target, root=workspace.root)
+    if target.is_dir():
+        return ToolResult.ok(f"already a directory: {shown}")
+    if target.exists():
+        return ToolResult.of(Failure.BLOCKED, f"not a directory: {args.path}")
+    try:
+        _ = await env.scope().blocking(target.mkdir, parents=args.parents)
+    except OSError as exc:
+        return ToolResult.of(Failure.of(exc), f"could not make it: {exc}", effects=Effects(changed=(target,)))
+    return ToolResult.ok(f"made {shown}", effects=Effects(changed=(target,)))
+
+
 GLOB = ToolSpec(
     name="glob_paths",
     group=Group.FS,
@@ -401,6 +432,19 @@ TREE = ToolSpec(
     run=tree,
     uses=Res.PATHS | Res.DOCUMENT,
     roles={"path": Role.READ},
+)
+
+CREATE_DIRECTORY = ToolSpec(
+    name="create_directory",
+    group=Group.FS,
+    args=CreateDirectoryArgs,
+    run=create_directory,
+    uses=Res.PATHS,
+    mutates=Mutation.WORKSPACE,
+    roles={"path": Role.WRITE},
+    # Making a directory is the lightest write there is: nothing can be replaced by a name that was not there,
+    # and a directory that is already there is answered rather than asked about.
+    severity=Severity.ROUTINE,
 )
 
 COPY = ToolSpec(
@@ -473,7 +517,17 @@ outright, with nothing derived: one "yes" for this host is enough, because the d
 is the thing that was agreed to and the host removes it again.
 """
 
-SPECS: tuple[ToolSpec, ...] = (GLOB, LISTDIR, TREE, COPY, MOVE, DELETE_PATH, REQUEST_ACCESS, TEMPORARY)
+SPECS: tuple[ToolSpec, ...] = (
+    GLOB,
+    LISTDIR,
+    TREE,
+    CREATE_DIRECTORY,
+    COPY,
+    MOVE,
+    DELETE_PATH,
+    REQUEST_ACCESS,
+    TEMPORARY,
+)
 
 
 # -- rendering ---------------------------------------------------------------------------------

@@ -123,7 +123,9 @@ rules show, and the answer ends with what it did not look at — a picture, a fi
 ignore rules keep back.""",
     Group.FS: """\
 Finding things: `listdir` shows one directory, `tree` shows a subtree, and `glob_paths` finds by glob
-under one directory. `copy_path`, `move_path` and `delete_path` change the tree; a delete goes to the
+under one directory. `create_directory` makes one, with `parents=true` for the whole chain above it — an empty
+directory is the one thing a writer cannot make, because `write_file` only creates the parents a file needs.
+`copy_path`, `move_path` and `delete_path` change the tree; a delete goes to the
 human's trash unless it is given `permanent=true`. A path outside the workspace is refused, and the
 refusal names the two calls that lift it: `request_directory_access` asks a person for this
 conversation, and `new_temporary_workspace` makes a scratch directory the host removes again.""",

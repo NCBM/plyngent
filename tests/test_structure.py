@@ -806,11 +806,11 @@ def test_a_session_starts_with_the_residents_and_is_told_what_is_missing() -> No
     assert everything_shown.index() == NOBODY, "a session with every group is told one thing: nobody to ask"
     assert not everything_shown.asks, "and the sentence is the group table's answer, not a second flag"
     assert nothing_shown.index() == (
-        "7 more groups (22 tools): code(1), document(1), fs(7), net(1), process(6), session(1), vcs(5) — "
+        "7 more groups (23 tools): code(1), document(1), fs(8), net(1), process(6), session(1), vcs(5) — "
         "use tool_require(group=…) to add one\n" + NOBODY
     ), "the index counts what *this* session cannot reach, and it is a function of the set"
     assert catalog.view({"document", "process", "session"}).index() == (
-        "4 more groups (14 tools): code(1), fs(7), net(1), vcs(5) — use tool_require(group=…) to add one\n" + NOBODY
+        "4 more groups (15 tools): code(1), fs(8), net(1), vcs(5) — use tool_require(group=…) to add one\n" + NOBODY
     ), "one group left reads as one group"
 
 
@@ -909,7 +909,7 @@ def test_a_tool_that_needs_a_backend_is_served_only_when_one_is_installed() -> N
     with_backend = ToolCatalog((*BUILTIN, *net_specs(Engines([every_verb]))))
 
     assert with_backend.view(()).index() == (
-        "7 more groups (24 tools): code(1), document(1), fs(7), net(3), process(6), session(1), vcs(5) — "
+        "7 more groups (25 tools): code(1), document(1), fs(8), net(3), process(6), session(1), vcs(5) — "
         "use tool_require(group=…) to add one\n" + NOBODY
     ), "the line counts what this kernel has, and it is a function of the set"
     assert {"client_fetch", "web_search", "web_fetch"} <= set(with_backend.names())
@@ -1452,11 +1452,12 @@ def _posed(spec: ToolSpec, args: object) -> tuple[Posture, Remember | None]:
 
 
 def test_every_tool_states_how_heavy_its_ordinary_use_is() -> None:
-    """One level per tool, read off ``uses``/``mutates`` — with one declared exception and its reason."""
+    """One level per tool, read off ``uses``/``mutates`` — with the declared exceptions and their reasons."""
     declared = {spec.name: spec.severity for spec in EVERY if spec.severity is not None}
 
-    assert declared == {"write_file": Severity.ROUTINE}, (
-        "creating a path is lighter than replacing one, and both are writes into the workspace"
+    assert declared == {"write_file": Severity.ROUTINE, "create_directory": Severity.ROUTINE}, (
+        "creating a path is lighter than replacing one, and both are writes into the workspace; a directory "
+        "cannot be replaced at all, because a name that is already a directory is answered and not written"
     )
     for spec in EVERY:
         reaches = spec.uses & (Res.HUMAN | Res.CLIENT | Res.EXEC) or spec.mutates & (

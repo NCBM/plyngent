@@ -55,6 +55,7 @@ _TOOLS: Mapping[str, str] = {
     "grep": "search",
     "head": "read",
     "ls": "listdir",
+    "mkdir": "create_directory",
     "mv": "move_path",
     "rg": "search",
     "rm": "delete_path",

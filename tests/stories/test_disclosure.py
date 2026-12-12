@@ -29,7 +29,10 @@ if TYPE_CHECKING:
     type Scripted = Callable[..., Awaitable[Story]]
 
 
-FS_TOOLS = "copy_path, delete_path, listdir, move_path, new_temporary_workspace, request_directory_access, tree"
+FS_TOOLS = (
+    "copy_path, create_directory, delete_path, listdir, move_path, new_temporary_workspace, "
+    "request_directory_access, tree"
+)
 """The names `tool_require(group="fs")` shows, in the order the table folds them: a story that says what
 arrived says all of it, because a listing that lost one would still pass a check for a prefix.
 """
@@ -83,7 +86,7 @@ async def test_asking_for_a_group_brings_its_tools_in_the_next_round(story_with:
     first, second, last = story.requests()
     assert "listdir" not in _names(first), "a group nobody asked for is not offered"
     assert _index(first) == (
-        "7 more groups (22 tools): code(1), document(1), fs(7), net(1), process(6), session(1), vcs(5) — "
+        "7 more groups (23 tools): code(1), document(1), fs(8), net(1), process(6), session(1), vcs(5) — "
         "use tool_require(group=…) to add one"
     ), "and the line says what is missing, because a group nobody mentions cannot be asked for"
     assert "listdir" in _names(second), "what one round asks for arrives in the next"
@@ -91,7 +94,7 @@ async def test_asking_for_a_group_brings_its_tools_in_the_next_round(story_with:
         "6 more groups (15 tools): code(1), document(1), net(1), process(6), session(1), vcs(5) — "
         "use tool_require(group=…) to add one"
     ), "a group that has arrived is not still described as missing"
-    assert f"tool_require ok: 7 tools from fs are usable from the next round: {FS_TOOLS}" in (story.screen()), (
+    assert f"tool_require ok: 8 tools from fs are usable from the next round: {FS_TOOLS}" in (story.screen()), (
         "the person and the model are told what became usable, by name"
     )
     assert "file\tnotes.txt" in _told_of(last), "and the tool it bought works in that same round"
@@ -142,7 +145,7 @@ async def test_two_asks_for_one_group_cost_one_change_of_the_tool_set(story_with
     (_, second) = story.requests()
     answers = [message.text.splitlines()[0] for message in second.messages if isinstance(message, Result)]
     assert answers == [
-        f"7 tools from fs are usable from the next round: {FS_TOOLS}",
+        f"8 tools from fs are usable from the next round: {FS_TOOLS}",
         "fs is already usable",
     ]
 
@@ -186,7 +189,7 @@ async def test_a_group_a_conversation_asked_for_is_still_shown_after_a_restart(t
     try:
         await first.type("I will need the file tools")
         await first.finished()
-        assert any(line.startswith("tool_require ok: 7 tools from fs are usable") for line in first.screen()), (
+        assert any(line.startswith("tool_require ok: 8 tools from fs are usable") for line in first.screen()), (
             first.screen()
         )
     finally:
