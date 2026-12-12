@@ -158,7 +158,9 @@ class SandboxFile(Struct, forbid_unknown_fields=True, kw_only=True):
 
     ``path_denylist`` is matched against a resolved path as a substring (``/secrets/``), and nothing
     lifts it, because it is the line drawn before anybody is
-    asked. ``command_denylist`` names programs a command policy has to ask about, and it is **added to**
+    asked. A command's own arguments are matched as they are written as well as when they resolve, since a
+    policy names places and a place is what somebody may be about to create. ``command_denylist`` names
+    programs a command policy has to ask about, and it is **added to**
     the ones this build ships with, which stay: a file that could take ``sudo`` off that
     list would be a way for a typo to run as root, and the safe direction for a list like this is to get
     longer.

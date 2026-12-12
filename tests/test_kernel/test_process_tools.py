@@ -109,6 +109,54 @@ async def test_with_nobody_to_ask_a_denylisted_program_is_refused_rather_than_ru
     assert result.failure is Failure.DENIED
 
 
+async def test_a_path_the_command_spells_is_refused_like_any_other_path(tmp_path, tmp_path_factory) -> None:
+    """A word a program is handed is a path nobody's ``roles`` table named, so the gate reads it itself."""
+    outside = tmp_path_factory.mktemp("outside")
+    secret = outside / "secret.txt"
+    secret.write_text("x", encoding="utf-8")
+
+    result = await execution.execute(
+        _env(tmp_path), execution.ExecuteArgs(steps=[Execution(argv=["cat", str(secret)])])
+    )
+
+    assert result.status is Status.REFUSED
+    assert result.failure is Failure.BLOCKED
+    assert [hint.tool for hint in result.hints] == ["request_directory_access", "new_temporary_workspace"], (
+        "the same two ways out as any other refusal, because it is the same refusal"
+    )
+
+
+async def test_a_destination_nobody_has_made_yet_is_judged_by_its_directory(tmp_path, tmp_path_factory) -> None:
+    outside = tmp_path_factory.mktemp("outside")
+
+    result = await execution.execute(
+        _env(tmp_path), execution.ExecuteArgs(steps=[Execution(argv=["touch", str(outside / "not-yet")])])
+    )
+
+    assert result.status is Status.REFUSED
+    assert result.failure is Failure.BLOCKED, "a file that does not exist is still a place"
+
+
+async def test_the_paths_this_machine_is_made_of_are_not_a_question(tmp_path) -> None:
+    result = await execution.execute(
+        _env(tmp_path), execution.ExecuteArgs(steps=[Execution(argv=["true", "/bin/sh", "/usr/lib"])])
+    )
+
+    assert result.status is Status.OK, "asking about the operating system every time is not a policy"
+
+
+async def test_a_denied_place_is_refused_before_anything_is_there_to_be_found(tmp_path) -> None:
+    ctx = _env(tmp_path)
+    ctx.workspace.configure(WorkspaceConfig(path_denylist=("/secrets/",)))
+
+    result = await execution.execute(
+        ctx, execution.ExecuteArgs(steps=[Execution(argv=["cat", "/secrets/nothing-yet"])])
+    )
+
+    assert result.status is Status.REFUSED
+    assert result.failure is Failure.DENIED, "a policy names places, and a place is what may be created next"
+
+
 def test_the_schema_shows_the_tree_rather_than_a_hand_written_validator() -> None:
     schema = execution.EXECUTE.schema()
 

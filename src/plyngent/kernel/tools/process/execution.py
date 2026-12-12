@@ -14,9 +14,11 @@ What this layer declares is the paths inside the tree: ``holds`` walks the nodes
 one reads and the file a ``pipe`` redirects into, because ``roles`` is a table of argument names and a
 tree has none to name. Those are the two files the gate resolves per node, so what a batch locks and
 what a command touches are one list — a directory a command runs in is deliberately not among them, since
-a lock is per path and ``sub`` says nothing about ``sub/x.txt``. What is still not declarable is the paths
-a *program* chooses while it runs: a call that spells no path and lets its argv decide is a call the
-scheduler cannot see, which is why two such calls that depend on each other are two answers.
+a lock is per path and ``sub`` says nothing about ``sub/x.txt``. The paths a *program* chooses while it
+runs stay undeclarable, and a call that spells no path and lets its argv decide is a call the scheduler
+cannot see, which is why two such calls that depend on each other are two answers. The ones its argv does
+spell are the gate's to judge (:mod:`~plyngent.kernel.argpaths`) — permission and locking are two
+questions about the same word, and only the first one can be answered here.
 """
 
 from __future__ import annotations

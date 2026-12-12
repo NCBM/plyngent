@@ -11,14 +11,22 @@ yes remembered for the rest of the host.
 Nothing here reads the arguments of a call to decide how dangerous it is. What a node may do is resolved
 by the workspace, which is the only place that can refuse a path; what it costs to ask is the policy's
 answer, and the two are joined here because this is the only place that sees both.
+
+The one thing read *out of* the arguments is which of them are paths at all, because a program is handed
+places the call never declared: ``cat /etc/shadow`` names nothing any tool's ``roles`` table saw. That is
+:mod:`~plyngent.kernel.argpaths`'s question and it is answered by the filesystem, so what comes back is
+"these words name things on this machine" and never "this command looks dangerous" — the workspace then
+refuses a place, exactly as it refuses a path any other tool spelled.
 """
 
 from __future__ import annotations
 
 import shlex
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 from plyngent.kernel.access import AccessMode
+from plyngent.kernel.argpaths import furniture, named_paths
 from plyngent.kernel.command import Allowed, NeedsHuman, NeedsReview, Nudge
 from plyngent.kernel.command_scan import REVIEW_SAYS, Code, Reason, Review, code_of, is_interpreter, unwrap_command
 from plyngent.kernel.failure import Failure
@@ -30,8 +38,6 @@ from plyngent.kernel.workspace import Denied, PathRefused
 from plyngent.wire.ask import Agreed, Confirmation, Severity, as_agreed
 
 if TYPE_CHECKING:
-    from pathlib import Path
-
     from plyngent.kernel.env import Env
     from plyngent.kernel.process import Execution
     from plyngent.kernel.session import Plan
@@ -76,12 +82,38 @@ class CommandGate:
             source = self.env.resolve(node.stdin.path, AccessMode.READ) if isinstance(node.stdin, FromFile) else None
         except PathRefused as exc:
             return _refused(exc)
+        spelled = self._spelled(node, cwd)
+        if spelled is not None:
+            return spelled
         code = _code(node, self.env, cwd)
         self._suggest(node.argv)
         refused = await self._allowed(node.argv, code=code)
         if refused is not None:
             return refused
         return Permit(cwd=cwd, sink=sink, source=source)
+
+    def _spelled(self, node: Execution, cwd: Path) -> Refused | None:
+        """The paths this node's own argv names, refused before anything is asked about the program.
+
+        A command's arguments are the one place a path reaches the machine without a tool's ``roles``
+        table having named it, so what a word names is settled here
+        (:mod:`~plyngent.kernel.argpaths`) — and settled before the program question, because "this is
+        not a path this workspace may touch" is not something a yes to the program could answer.
+
+        The denylist is matched on the word as written, before the filesystem is asked anything: a
+        pattern names a place, and a place is what somebody may be about to create.
+        """
+        for named in named_paths(node.argv, cwd=cwd, exempt=furniture()):
+            matched = self.workspace.denied_by(Path(named.path))
+            if matched is not None:
+                return _refused(Denied(Path(named.path), matched))
+            if named.need is None:
+                continue
+            try:
+                _ = self.env.resolve(named.path, named.need)
+            except PathRefused as exc:
+                return _refused(exc)
+        return None
 
     def _suggest(self, argv: list[str]) -> None:
         """Keep the sentence this command earns, once per tool, however many of them a tree runs.

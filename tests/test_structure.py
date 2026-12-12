@@ -382,6 +382,10 @@ def test_only_the_loader_reads_the_environment() -> None:
     not what the program does, and setting them where a terminal was reading is a worse picture,
     not different behaviour. Any other reader — a value that quietly changed because of how the program
     was launched — arrives here as a failure.
+
+    ``argpaths.py:furniture`` reads for a reason of its own, and not one about this program: ``PATH`` is
+    where *this machine* keeps programs, so it is where a path may be without being anybody's business.
+    It says where things are, never what the program does, and it reads nothing else.
     """
     readers = {found for path in _modules_of(plyngent) for found in _environment_readers(path)}
 
@@ -392,9 +396,10 @@ def test_only_the_loader_reads_the_environment() -> None:
         "line.py:_composed",
         "__main__.py:_plainly_asked",
         "__main__.py:_color",
+        "argpaths.py:furniture",
     }, (
         "the loader, the two places a child is handed an environment, the person's editor, "
-        "and the two facts about a stream"
+        "the two facts about a stream, and where the machine keeps its programs"
     )
 
 
