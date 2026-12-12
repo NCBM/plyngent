@@ -303,6 +303,25 @@ def test_a_git_subcommand_that_cannot_be_undone_is_a_reason() -> None:
         assert scan.base == argv[0], argv
 
 
+def test_a_shell_is_an_interpreter_however_obscure_its_name() -> None:
+    """``posh``/``sash``/``rc``/``tclsh`` are shells, and where each keeps its code is its own row."""
+    for argv, text, path in (
+        (["posh", "-c", "/bin/sh"], "/bin/sh", ""),
+        (["sash", "-c", "exec /bin/sh"], "exec /bin/sh", ""),
+        (["rc", "-c", "exec /bin/sh"], "exec /bin/sh", ""),
+        (["tclsh", "setup.tcl"], "", "setup.tcl"),
+    ):
+        code = code_of(argv)
+        assert code.text == text, argv
+        assert code.path == path, argv
+        assert [reason.kind for reason in reasons_for(argv)] == [Review.INTERPRETER], argv
+
+    for bare in (["posh"], ["sash"], ["rc"], ["tclsh"]):
+        (reason,) = reasons_for(bare)
+        assert reason.kind is Review.INTERPRETER, "a shell with nothing to run is still running a shell"
+        assert code_of(bare).stdin, bare
+
+
 def test_is_interpreter_ignores_version_suffix() -> None:
     assert is_interpreter("python")
     assert is_interpreter("python3.12")

@@ -91,6 +91,7 @@ _INTERPRETERS: frozenset[str] = frozenset(
         "oksh",
         "perl",
         "php",
+        "posh",
         "powershell",
         "pry",
         "psql",
@@ -99,13 +100,16 @@ _INTERPRETERS: frozenset[str] = frozenset(
         "python2",
         "python3",
         "r",
+        "rc",
         "redis-cli",
         "rscript",
         "ruby",
+        "sash",
         "scala",
         "sed",
         "sh",
         "sqlite3",
+        "tclsh",
         "tcsh",
         "xonsh",
         "yash",
@@ -260,11 +264,20 @@ _SYNTAX: dict[str, _Syntax] = {
         values=frozenset({"-I", "-M", "-E", "-0", "-F", "-d"}), code=frozenset({"-e"}), module=frozenset({"-m"})
     ),
     "php": _Syntax(values=frozenset({"-c", "-d", "-l"}), code=frozenset({"-r"}), script=frozenset({"-f"})),
+    "posh": _SHELL,
     "python": _Syntax(values=frozenset({"-X", "-W"}), code=frozenset({"-c"}), module=frozenset({"-m"})),
+    # Plan 9's shell takes its command line with ``-c`` and has none of the option values the Bourne
+    # family has, so it is its own row rather than ``_SHELL``: a table that ate the word after ``-o``
+    # would hide the script behind it.
+    "rc": _Syntax(code=frozenset({"-c"})),
     "rscript": _Syntax(code=frozenset({"-e"})),
     "ruby": _RUBY,
+    "sash": _SHELL,
     "sed": _Syntax(code=frozenset({"-e"}), script=frozenset({"-f"}), bare=True),
     "sh": _SHELL,
+    # ``tclsh ?file?``: the script is a bare argument and there is no option that carries code, so the row
+    # is empty — which is what makes ``tclsh setup.tcl`` name a file and a bare ``tclsh`` say it reads stdin.
+    "tclsh": _Syntax(),
     "tcsh": _SHELL,
     "xonsh": _SHELL,
     "yash": _SHELL,
