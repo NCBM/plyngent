@@ -316,6 +316,61 @@ def test_is_interpreter_ignores_version_suffix() -> None:
     assert not is_interpreter("")
 
 
+def test_a_program_whose_argument_is_the_program_says_so() -> None:
+    """``awk 'BEGIN{…}'`` and its family run what their first bare argument says, not a file."""
+    for argv, script in (
+        (["awk", 'BEGIN{system("id")}', "/etc/passwd"], 'BEGIN{system("id")}'),
+        (["gawk", "-F:", "{print $1}", "f"], "{print $1}"),
+        (["sed", "s/a/b/e", "notes.txt"], "s/a/b/e"),
+        (["dc", "-e", "!sh"], "!sh"),
+        (["expect", "-c", "exec sh"], "exec sh"),
+        (["octave", "--eval", "system('id')"], "system('id')"),
+    ):
+        code = code_of(argv)
+        assert code.text == script, argv
+        assert code.path == "", f"{argv} names its program, and no file"
+        assert is_interpreter(argv[0]), argv
+        assert [reason.kind for reason in reasons_for(argv)] == [Review.INTERPRETER], argv
+
+
+def test_an_option_that_carries_code_is_a_reason_whatever_its_spelling() -> None:
+    """``vim -c ':!sh'``, ``-c':!sh'`` and ``--cmd=':!sh'`` are one fact written three ways."""
+    for argv in (
+        ["vim", "-c", ":!sh"],
+        ["vim", "-c:!sh"],
+        ["vim", "--cmd=:!sh"],
+        ["gdb", "-ex", "shell id", "/bin/true"],
+        ["emacs", "--eval", '(term "/bin/sh")'],
+        ["tar", "--checkpoint-action=exec=sh", "x.tar"],
+        ["rpm", "--eval", "%{lua:os.execute('sh')}"],
+    ):
+        reasons = [reason for reason in reasons_for(argv) if reason.kind is Review.COMMAND_STRING]
+        assert len(reasons) == 1, argv
+        assert reasons[0].text, f"{argv} shows the code its option carries"
+
+    assert reasons_for(["vim", "notes.txt"]) == (), "a file an editor opens is not code"
+    assert reasons_for(["gdb", "/bin/true"]) == (), "a binary a debugger opens is not code"
+
+
+def test_a_program_a_wrapper_runs_as_a_positional_is_the_program_that_runs() -> None:
+    """``chrt 1 /bin/sh`` is a shell, and the positionals before it are the wrapper's own."""
+    for argv in (
+        ["chrt", "1", "/bin/sh"],
+        ["chroot", "/", "/bin/sh"],
+        ["distcc", "/bin/sh"],
+        ["aa-exec", "-p", "unconfined", "/bin/sh"],
+        ["taskset", "0x3", "/bin/sh"],
+        ["choom", "-n", "0", "/bin/sh"],
+        ["cpulimit", "-l", "100", "--", "/bin/sh"],
+        ["setpriv", "--reuid=0", "/bin/sh"],
+        ["nsenter", "-t", "1", "/bin/sh"],
+        ["unshare", "--map-user=0", "/bin/sh"],
+        ["aoss", "/bin/sh"],
+    ):
+        assert unwrap_command(argv).base == "sh", argv
+        assert [reason.kind for reason in reasons_for(argv)] == [Review.INTERPRETER], argv
+
+
 def test_a_program_a_find_option_runs_is_read_out_of_the_arguments() -> None:
     """The command is ``find``, and the program it runs is not named as the command."""
     scan = unwrap_command(["find", ".", "-name", "*.pyc", "-exec", "rm", "{}", ";"])

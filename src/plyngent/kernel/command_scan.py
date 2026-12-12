@@ -57,14 +57,22 @@ _RUN_LAUNCHERS: frozenset[str] = frozenset(
 # code (``grep -c`` / ``od -c`` is a plain flag, never a block of code).
 _INTERPRETERS: frozenset[str] = frozenset(
     {
+        "ash",
+        "awk",
         "bash",
+        "bpftrace",
         "bun",
         "cmd",
         "csh",
         "dash",
+        "dc",
         "deno",
+        "elvish",
+        "expect",
         "fish",
+        "gawk",
         "ghci",
+        "guile",
         "ipython",
         "ipython3",
         "irb",
@@ -72,10 +80,15 @@ _INTERPRETERS: frozenset[str] = frozenset(
         "julia",
         "ksh",
         "lua",
+        "mawk",
+        "mksh",
         "mongo",
         "mysql",
+        "nawk",
         "node",
         "nodejs",
+        "octave",
+        "oksh",
         "perl",
         "php",
         "powershell",
@@ -87,11 +100,15 @@ _INTERPRETERS: frozenset[str] = frozenset(
         "python3",
         "r",
         "redis-cli",
+        "rscript",
         "ruby",
         "scala",
+        "sed",
         "sh",
         "sqlite3",
         "tcsh",
+        "xonsh",
+        "yash",
         "zsh",
     }
 )
@@ -203,45 +220,113 @@ class _Syntax:
     code: frozenset[str] = frozenset()
     module: frozenset[str] = frozenset()
     script: frozenset[str] = frozenset()
+    bare: bool = False
+    """Its first bare argument is the program text (``awk 'BEGIN{…}'``), and not a file it reads."""
 
 
 _SHELL = _Syntax(values=frozenset({"-o", "-O"}), code=frozenset({"-c"}))
 _NODE = _Syntax(values=frozenset({"-r", "-C"}), code=frozenset({"-e", "-p"}))
 _RUBY = _Syntax(values=frozenset({"-I", "-C", "-r", "-E", "-0", "-W"}), code=frozenset({"-e"}))
+_AWK = _Syntax(values=frozenset({"-F", "-i", "-v"}), code=frozenset({"-e"}), script=frozenset({"-f"}), bare=True)
+"""The awk family: ``-e`` carries the program, ``-f`` names a file that does, and a bare argument is the
+program, which is what makes ``awk 'BEGIN{system("sh")}' /etc/passwd`` a command that runs code.
+"""
 
 _SYNTAX: dict[str, _Syntax] = {
+    "ash": _SHELL,
+    "awk": _AWK,
     "bash": _SHELL,
+    "bpftrace": _Syntax(code=frozenset({"-c", "-e"})),
     "bun": _NODE,
     "csh": _SHELL,
     "dash": _SHELL,
+    "dc": _Syntax(code=frozenset({"-e"})),
     "deno": _NODE,
+    "elvish": _SHELL,
+    "expect": _Syntax(values=frozenset({"-d"}), code=frozenset({"-c"}), script=frozenset({"-f"})),
     "fish": _SHELL,
+    "gawk": _AWK,
+    "guile": _Syntax(values=frozenset({"-L"}), code=frozenset({"-c"})),
     "irb": _RUBY,
     "ksh": _SHELL,
+    "mawk": _AWK,
+    "mksh": _SHELL,
+    "nawk": _AWK,
     "node": _NODE,
     "nodejs": _NODE,
+    "octave": _Syntax(code=frozenset({"--eval"})),
+    "oksh": _SHELL,
     "perl": _Syntax(
         values=frozenset({"-I", "-M", "-E", "-0", "-F", "-d"}), code=frozenset({"-e"}), module=frozenset({"-m"})
     ),
     "php": _Syntax(values=frozenset({"-c", "-d", "-l"}), code=frozenset({"-r"}), script=frozenset({"-f"})),
     "python": _Syntax(values=frozenset({"-X", "-W"}), code=frozenset({"-c"}), module=frozenset({"-m"})),
+    "rscript": _Syntax(code=frozenset({"-e"})),
     "ruby": _RUBY,
+    "sed": _Syntax(code=frozenset({"-e"}), script=frozenset({"-f"}), bare=True),
     "sh": _SHELL,
     "tcsh": _SHELL,
+    "xonsh": _SHELL,
+    "yash": _SHELL,
     "zsh": _SHELL,
 }
 """Where each family names the text it runs, by version-stripped basename. A family that is not here is
 one this build does not read, and a question about it says nothing about code rather than guessing.
 """
 
+CODE_OPTIONS: dict[str, frozenset[str]] = {
+    "aria2c": frozenset({"--on-bt-download-complete", "--on-download-complete", "--on-download-error"}),
+    "busctl": frozenset({"--address", "--machine"}),
+    "emacs": frozenset({"--eval"}),
+    "gdb": frozenset({"-ex", "-iex"}),
+    "nvim": frozenset({"-c", "--cmd"}),
+    "rpm": frozenset({"--eval"}),
+    "tar": frozenset({"--checkpoint-action", "--to-command", "--use-compress-program", "-I"}),
+    "vim": frozenset({"-c", "--cmd"}),
+}
+"""Programs whose *option* carries code, and which options those are.
+
+None of these is an interpreter: the bare argument is a file to edit, a binary to debug, an archive to read.
+What runs is the value of one option — ``vim -c ':!sh'``, ``gdb -ex 'shell sh'``, ``tar --to-command=…`` — and
+that value is what a person is shown. A program whose whole argument is the program itself is in
+:data:`_SYNTAX` with ``bare``, which is a different fact and a different sentence.
+"""
+
+
+def code_option_reasons(command: Sequence[str]) -> tuple[Reason, ...]:
+    """The options on *command* whose value is code this build does not read through.
+
+    Read by the option's name and not by a ``getopt`` spec of each program: an editor's flags are a table
+    nobody keeps whole, and a flag this build has not heard of must not hide the option beside it. The three
+    spellings are the ones ``getopt`` would accept — ``-c value``, ``-cvalue`` and ``--cmd=value``.
+    """
+    if not command:
+        return ()
+    base = basename(command[0])
+    wanted = CODE_OPTIONS.get(_VERSION_SUFFIX.sub("", base))
+    if wanted is None:
+        return ()
+    reasons: list[Reason] = []
+    for at, token in enumerate(command[1:], start=1):
+        for option in sorted(wanted):
+            if token == option:
+                value = command[at + 1] if at + 1 < len(command) else ""
+            elif token.startswith(option + "="):
+                value = token[len(option) + 1 :]
+            elif token.startswith(option) and not option.startswith("--") and len(token) > len(option):
+                value = token[len(option) :]
+            else:
+                continue
+            reasons.append(Reason(Review.COMMAND_STRING, f"{base} {option}", value))
+            break
+    return tuple(reasons)
+
+
 # Privilege escalation: these run with rights the session itself does not have,
 # so a call that reaches one is refused outright.
 ESCALATION_PROGRAMS: frozenset[str] = frozenset({"doas", "pkexec", "run0", "su", "sudo", "systemd-run"})
 # ``FOO=bar`` in front of a program (env/sudo style).
 _ASSIGNMENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*=")
-
-# A bare duration, as ``timeout`` takes: ``5``, ``1.5``, ``30s``.
-_DURATION = re.compile(r"[0-9]+(?:\.[0-9]+)?[smhd]?")
 
 # Every wrapper's own options, spelled the way ``getopt`` reads them: a short
 # option with ``:`` (``u:``) takes a value, a bare one is a flag, and a long
@@ -259,8 +344,9 @@ class _Spec:
     long: tuple[str, ...] = ()
     command_opts: frozenset[str] = frozenset()
     """Options whose value is a command line the wrapper runs (``env -S``)."""
-    duration: bool = False
-    """Takes a bare duration of its own before its command (``timeout 5 cmd``)."""
+    bare: int = 0
+    """How many positional arguments of its own come before the command (``timeout 5 cmd``,
+    ``chroot / /bin/sh``, ``chrt 1 /bin/sh``)."""
     launcher: bool = False
     """``<launcher> run <program>``: only the ``run`` form wraps a program."""
     remote: bool = False
@@ -336,7 +422,7 @@ _WRAPPERS: dict[str, _Spec] = {
     "timeout": _Spec(
         short="k:s:v",
         long=("foreground", "kill-after=", "preserve-status", "signal="),
-        duration=True,
+        bare=1,
     ),
     "watch": _Spec(
         short="bcdeghn:prtvx",
@@ -370,6 +456,81 @@ _WRAPPERS: dict[str, _Spec] = {
             "replace=",
             "show-limits",
             "verbose",
+        ),
+    ),
+    # Programs whose first non-option argument is itself a program they run, with a positional of their own
+    # in front of it: the same judgement ``timeout`` gets, and the reason a bare ``/bin/sh`` here is not a
+    # file this build reads. Only the options a mistake could not hide behind are declared, because an
+    # option this table does not know is a reason to ask (``_parse_options``).
+    "aa-exec": _Spec(short="ip:n", long=("immediate", "namespace=", "profile=")),
+    "aoss": _Spec(),
+    "chrt": _Spec(short="abdefimoprRvTP:D:", bare=1),
+    "choom": _Spec(short="n:p:", long=("adjust=", "pid=")),
+    "chroot": _Spec(long=("groups=", "skip-chdir", "userspec="), bare=1),
+    "cpulimit": _Spec(short="bel:m:p:z", long=("background", "exe=", "limit=", "path=", "pid=", "quiet")),
+    "distcc": _Spec(short="j:o:", long=("compiler=", "hosts=", "jobs=", "output=")),
+    "nsenter": _Spec(
+        short="acC:FGnprSt:Uuw",
+        long=(
+            "all",
+            "cgroup",
+            "cgroup=",
+            "ipc",
+            "mount",
+            "no-fork",
+            "pid",
+            "preserve-credentials",
+            "root=",
+            "setgid=",
+            "setuid=",
+            "target=",
+            "time",
+            "user",
+            "uts",
+            "wd=",
+        ),
+    ),
+    "setarch": _Spec(short="hvR", long=("help", "list", "version"), bare=1),
+    "setpriv": _Spec(
+        long=(
+            "apparmor-profile=",
+            "bounding-set=",
+            "clear-groups",
+            "groups=",
+            "inh-caps=",
+            "no-new-privs",
+            "regid=",
+            "reuid=",
+            "reset-env",
+            "selinux-label=",
+        )
+    ),
+    "taskset": _Spec(short="apc", long=("all-tasks", "cpu-list", "pid"), bare=1),
+    "unshare": _Spec(
+        short="aC:FcfiKmnopPrRsSTuUvw",
+        long=(
+            "all",
+            "boottime=",
+            "cgroup",
+            "cgroup=",
+            "fork",
+            "ipc",
+            "kill-child",
+            "keep-caps",
+            "map-group=",
+            "map-user=",
+            "monotonic=",
+            "mount",
+            "mount-proc",
+            "net",
+            "pid",
+            "propagation=",
+            "root=",
+            "setgroups=",
+            "time",
+            "user",
+            "uts",
+            "wd=",
         ),
     ),
 }
@@ -575,7 +736,9 @@ def code_of(command: Sequence[str]) -> Code:
     at = _script_at(command, syntax)
     if isinstance(at, Code):
         return at
-    return Code(stdin=True) if at >= len(command) else Code(path=command[at])
+    if at >= len(command):
+        return Code(stdin=True)
+    return Code(text=command[at]) if syntax.bare else Code(path=command[at])
 
 
 def _script_at(command: Sequence[str], syntax: _Syntax) -> int | Code:
@@ -597,18 +760,74 @@ def _script_at(command: Sequence[str], syntax: _Syntax) -> int | Code:
 
 
 def _past_option(command: Sequence[str], index: int, syntax: _Syntax) -> int | Code:
-    """Where the walk looks next after the option at *index*, or the answer a command with no file gives."""
+    """Where the walk looks next after the option at *index*, or the answer a command with no file gives.
+
+    The three spellings ``getopt`` accepts are read alike, because a program handed ``-e'BEGIN{…}'`` carries
+    the same code as one handed ``-e 'BEGIN{…}'``: the value may be the next argument, written on after the
+    option, or written after an ``=``. The four kinds are asked in the order that tells them apart, since an
+    option is one of them and the first that answers is the answer.
+    """
     token = command[index]
     value = command[index + 1] if index + 1 < len(command) else ""
-    if token in syntax.code:
-        return Code(text=value) if value else Code(stdin=True)
-    if token in syntax.module:
-        return Code(says=f"its code is the module {value!r}, which is not a file in this workspace")
-    if token in syntax.script:
-        return index + 1
-    if token in syntax.values:
-        return index + 2
+    for answer in (
+        _code_at(token, value, syntax),
+        _module_at(token, value, syntax),
+        _script_at_option(token, index, syntax),
+        _values_at(token, index, syntax),
+    ):
+        if answer is not None:
+            return answer
     return Code(says=f"the option {token} is not one this build knows, so where its code is, is a guess")
+
+
+def _code_at(token: str, value: str, syntax: _Syntax) -> Code | None:
+    """The code *token* carries as an option value, when it is one of the code options."""
+    for option in sorted(syntax.code):
+        if token == option:
+            return Code(text=value) if value else Code(stdin=True)
+        inline = _inline(token, option)
+        if inline is not None:
+            return Code(text=inline)
+    return None
+
+
+def _module_at(token: str, value: str, syntax: _Syntax) -> Code | None:
+    """What the question says about a module named on the command line, when one is."""
+    for option in sorted(syntax.module):
+        named = value if token == option else _inline(token, option)
+        if named is not None:
+            return Code(says=f"its code is the module {named!r}, which is not a file in this workspace")
+    return None
+
+
+def _script_at_option(token: str, index: int, syntax: _Syntax) -> int | Code | None:
+    """Where the file an option names begins, or the file itself when it is written inside the option."""
+    for option in sorted(syntax.script):
+        if token == option:
+            return index + 1
+        inline = _inline(token, option)
+        if inline is not None:
+            return Code(path=inline)
+    return None
+
+
+def _values_at(token: str, index: int, syntax: _Syntax) -> int | None:
+    """Where the walk looks after an option that eats a value and means nothing else."""
+    for option in sorted(syntax.values):
+        if token == option:
+            return index + 2
+        if _inline(token, option) is not None:
+            return index + 1
+    return None
+
+
+def _inline(token: str, option: str) -> str | None:
+    """The value *token* carries inside itself for *option*, or ``None`` when it carries none."""
+    if token.startswith(option + "="):
+        return token[len(option) + 1 :]
+    if not option.startswith("--") and token.startswith(option) and len(token) > len(option):
+        return token[len(option) :]
+    return None
 
 
 def escalators_in_chain(argv: Sequence[str]) -> tuple[str, ...]:
@@ -810,11 +1029,19 @@ def _spec_for(name: str) -> _Spec | None:
 
 
 def _skip_prefixes(parts: list[str], index: int, spec: _Spec) -> int:
-    """Skip the ``FOO=bar`` assignments and the bare duration a wrapper takes first."""
+    """Skip the ``FOO=bar`` assignments and the positional arguments a wrapper takes before its command.
+
+    A positional of the wrapper's own is how a wrapper names what it works on rather than what it runs:
+    ``timeout 5 cmd`` waits five seconds, ``chroot / /bin/sh`` changes root to ``/``. The skip stops at a
+    token that starts with ``-``, because that is an option the wrapper did not declare and the step
+    after this one answers for it.
+    """
     while index < len(parts) and _ASSIGNMENT.match(parts[index]):
         index += 1
-    if spec.duration and index < len(parts) and _DURATION.fullmatch(parts[index]):
+    skipped = 0
+    while skipped < spec.bare and index < len(parts) and not parts[index].startswith("-"):
         index += 1
+        skipped += 1
     return index
 
 
@@ -996,6 +1223,7 @@ def reasons_for(argv: Sequence[str]) -> tuple[Reason, ...]:
         reasons.append(Reason(Review.OPTIONS, scan.unparsed))
     if is_interpreter(scan.base):
         reasons.append(Reason(Review.INTERPRETER, scan.base, code_of(scan.command).text))
+    reasons.extend(code_option_reasons(scan.command))
     reasons.extend(Reason(Review.DETACHED, name) for name in scan.self_review)
     quoted = {reason.text for reason in reasons if reason.text}
     reasons.extend(
