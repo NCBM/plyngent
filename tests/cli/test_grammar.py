@@ -198,6 +198,30 @@ def test_completion_of_an_option_says_what_the_option_takes() -> None:
     assert offered[0].display_meta_text == "the conversation to act on"
 
 
+def test_completion_of_an_option_value_comes_from_the_option_itself() -> None:
+    """``--inherit`` is declared as a choice, so the choice is what is offered after it — space or ``=``."""
+    completer = SlashCompleter(_catalog())
+
+    after = list(completer.get_completions(Document("/new --inherit "), CompleteEvent()))
+    inline = list(completer.get_completions(Document("/new --inherit=ap"), CompleteEvent()))
+
+    assert [one.text for one in after] == ["approvals", "none"], "every value the option takes, in name order"
+    assert [one.text for one in inline] == ["approvals"], "and the part after the equals is what was typed"
+
+
+def test_a_positional_is_completed_in_its_own_slot() -> None:
+    """The slot being typed is the one that answers, and an option's value fills none of them."""
+    completer = SlashCompleter(_catalog())
+
+    offered = [one.text for one in completer.get_completions(Document("/space "), CompleteEvent())]
+    filled = [one.text for one in completer.get_completions(Document("/space add "), CompleteEvent())]
+    still = [one.text for one in completer.get_completions(Document("/goal --depth 2 "), CompleteEvent())]
+
+    assert {"add", "drop", "list"} <= set(offered), "the verb is offered before anything is typed"
+    assert set(filled) == {"--path", "--label", "--session"}, "the verb is filled, so only options are left"
+    assert {"off", "on"} <= set(still), "a value given to an option left the mode still to be typed"
+
+
 def test_a_command_whose_argument_no_line_can_carry_is_withheld() -> None:
     """A tuple of objects has no spelling on a line, and offering it would build a value the kernel refuses."""
     catalog = _catalog()

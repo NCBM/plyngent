@@ -78,7 +78,7 @@ from plyngent.wire.event import GoalMode, PlanMode, SpaceVerb, TurnKind
 from plyngent.wire.query import AnyQuery, Grants, Listed, Models, Plugins, Query, Routes, Skills, Trajectory, Turns
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterator
+    from collections.abc import Callable, Iterator, Sequence
     from pathlib import Path
 
     from prompt_toolkit.document import Document
@@ -698,25 +698,86 @@ def _help_of(command: click.Command, word: str) -> str:
 def _taken(command: click.Command, tail: str) -> Iterator[Completion]:
     """What one command's half-typed argument may still become.
 
-    Two shapes, read off the same click command the parser uses: a value its bare argument accepts
-    (``/goal o``), or the name of one of its options (``/goal --mod``).
+    Three shapes, read off the same click command the parser uses: the value of an option that takes one
+    (``/new --inherit ``), the name of an option (``/new --ses``), and the value of the positional being
+    typed (``/goal o``). A value comes from the parameter itself — a ``click.Choice`` lists its own, and a
+    parameter with a ``shell_complete`` callback answers for itself — so a command that gains a value
+    gains a completion, and no list is kept in two places.
     """
-    if not tail.startswith("--"):
-        for value in _chosen(command):
-            if value.startswith(tail):
-                yield Completion(value, start_position=-len(tail))
+    ctx = click.Context(command)
+    params = list(command.get_params(ctx))
+    typing = "" if tail.endswith(" ") else tail.rsplit(maxsplit=1)[-1] if tail else ""
+    settled = tail[: len(tail) - len(typing)].split()
+    inline, _, part = typing.partition("=")
+    if part and inline.startswith("-"):
+        wanted = _option_named(params, inline)
+        if wanted is not None:
+            yield from _values(wanted, ctx, part, width=len(part))
         return
-    for param in command.get_params(click.Context(command)):
-        if isinstance(param, click.Option) and param.opts[0].startswith(tail):
-            yield Completion(param.opts[0], start_position=-len(tail), display_meta=param.help or "")
+    taking = _option_named(params, settled[-1]) if settled else None
+    if taking is not None:
+        yield from _values(taking, ctx, typing)
+        return
+    if typing.startswith("-") or not typing:
+        yield from _options(params, typing)
+        if typing.startswith("-"):
+            return
+    flat = 0
+    for param in params:
+        if isinstance(param, click.Argument):
+            if flat == _given(params, settled):
+                yield from _values(param, ctx, typing)
+                return
+            flat += 1
 
 
-def _chosen(command: click.Command) -> tuple[str, ...]:
-    """The values a command's bare argument accepts, in one stable order."""
-    for param in command.get_params(click.Context(command)):
-        if isinstance(param, click.Argument) and isinstance(param.type, click.Choice):
-            return tuple(sorted(str(choice) for choice in param.type.choices))
-    return ()
+def _options(params: Sequence[click.Parameter], typing: str) -> Iterator[Completion]:
+    """The options of one command that start with what was typed, with what each one does."""
+    for param in params:
+        if isinstance(param, click.Option):
+            for opt in (*param.opts, *param.secondary_opts):
+                if opt.startswith(typing):
+                    yield Completion(opt, start_position=-len(typing), display_meta=param.help or "")
+
+
+def _values(param: click.Parameter, ctx: click.Context, typing: str, *, width: int = 0) -> Iterator[Completion]:
+    """The values *param* itself says it accepts, filtered by what was typed.
+
+    ``width`` is how much of the line an accepted value replaces, which is the whole of what was typed
+    except after an ``=``: there the option's name stays and only the part behind it is swapped.
+
+    A ``click.Choice`` is offered in name order rather than declaration order: its members are an enum's,
+    whose order says nothing a person reading a list of them is after.
+    """
+    found = list(param.shell_complete(ctx, typing))
+    if isinstance(param.type, click.Choice):
+        found.sort(key=lambda one: one.value)
+    for one in found:
+        yield Completion(one.value, start_position=-(width or len(typing)), display_meta=one.help or "")
+
+
+def _option_named(params: Sequence[click.Parameter], token: str) -> click.Option | None:
+    """The option *token* spells, or ``None`` when it is not one of this command's."""
+    for param in params:
+        if isinstance(param, click.Option) and token in (*param.opts, *param.secondary_opts):
+            return param
+    return None
+
+
+def _given(params: Sequence[click.Parameter], settled: Sequence[str]) -> int:
+    """How many of the positional arguments the tokens already typed have filled."""
+    filled = 0
+    eating = False
+    for token in settled:
+        if eating:
+            eating = False
+            continue
+        option = _option_named(params, token)
+        if option is not None:
+            eating = not option.is_flag
+        elif not token.startswith("-"):
+            filled += 1
+    return filled
 
 
 # -- the words, declared -------------------------------------------------------------
@@ -953,7 +1014,7 @@ class SlashCompleter(Completer):
             yield from self._mentions(text)
             return
         head, _, tail = text.partition(" ")
-        if not tail:
+        if not tail and not text.endswith(" "):
             yield from self._words(head, text)
             return
         found = self._catalog.word(head[len(SLASH) :])
