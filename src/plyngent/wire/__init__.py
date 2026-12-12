@@ -17,6 +17,7 @@ what                          direction       what a transport may do
 :class:`ReadyAsk`             client → kernel never dropped; this question has reached a person
 :class:`Settled`              kernel → client never dropped; this question is over, take the row down
 :class:`Invocation` / :class:`Returned`  both         the same lane and the same rules, for a tool
+:class:`CallSettled`          kernel → client never dropped; this call is over, take the form down
 :class:`Ack`                  client → kernel never dropped; it *is* the resume point
 :class:`Ping` / :class:`Pong`  both            one round trip, and the connection's own clock
 :class:`Query` / :class:`Reply`  both            correlated by a number, and answered once
@@ -42,6 +43,7 @@ that sent several at once tells which of its own questions an answer belongs to.
 from __future__ import annotations
 
 from plyngent.wire.ask import DEFAULT_ASK_TIMEOUT_SECONDS as DEFAULT_ASK_TIMEOUT_SECONDS
+from plyngent.wire.ask import DEFAULT_CALL_TIMEOUT_SECONDS as DEFAULT_CALL_TIMEOUT_SECONDS
 from plyngent.wire.ask import SEVERITIES as SEVERITIES
 from plyngent.wire.ask import SILENCE as SILENCE
 from plyngent.wire.ask import Agreed as Agreed
@@ -50,6 +52,7 @@ from plyngent.wire.ask import AnyAsk as AnyAsk
 from plyngent.wire.ask import Ask as Ask
 from plyngent.wire.ask import AskSite as AskSite
 from plyngent.wire.ask import By as By
+from plyngent.wire.ask import CallSettled as CallSettled
 from plyngent.wire.ask import Confirmation as Confirmation
 from plyngent.wire.ask import FreeText as FreeText
 from plyngent.wire.ask import Grades as Grades

@@ -108,7 +108,7 @@ if TYPE_CHECKING:
 
     from plyngent.cli.announce import Announcements
     from plyngent.cli.line import Line, LineEditor
-    from plyngent.wire.ask import AnyAnswer, AnyAsk
+    from plyngent.wire.ask import AnyAnswer, AnyAsk, Invocation, Returned
     from plyngent.wire.command import AnyCommand
     from plyngent.wire.event import AnyEvent
     from plyngent.wire.link import KernelLink
@@ -252,6 +252,10 @@ class App:
         self._settled_by: By | None = None
         self._settled_id: int = 0
         self._settled_up: asyncio.Event = asyncio.Event()
+        # The same for a call: one is up at a time here, and the id is kept because a notice can arrive
+        # after this client already sent its answer.
+        self._call_settled_id: int = 0
+        self._call_settled_up: asyncio.Event = asyncio.Event()
         # Whether there is a person in front of this run to ask. A pipe is nobody, and a program that
         # waits for an answer nobody types is worse than one that says what it could have meant.
         self.interactive = interactive
@@ -384,6 +388,7 @@ class App:
             asyncio.create_task(self._events()),
             asyncio.create_task(self._questions()),
             asyncio.create_task(self._settlements()),
+            asyncio.create_task(self._call_settlements()),
             asyncio.create_task(self._ponging()),
             asyncio.create_task(self._invocations()),
         ]
@@ -631,6 +636,17 @@ class App:
             self._settled_id, self._settled_by = settled.id, settled.by
             self._settled_up.set()
 
+    async def _call_settlements(self) -> None:
+        """Read the calls the kernel stopped waiting for, and wake whoever is holding the form.
+
+        The same lane as :meth:`_settlements`, for the other kind of asking: a call's own clock runs out
+        while a person is halfway through a block, and the kernel has already written what that silence
+        amounted to. A form left standing would take the rest of an answer nobody will read.
+        """
+        async for settled in self.client.call_settlements():
+            self._call_settled_id = settled.id
+            self._call_settled_up.set()
+
     async def _caught_up(self) -> None:
         """Wait until every event already received has been drawn, and give up if the lane is gone.
 
@@ -834,9 +850,43 @@ class App:
         The same cursor answers these: a tool of this client's is a question to a person here, and one
         cursor is what keeps them from drawing over each other. A name this client does not have is
         answered too — the kernel is waiting, and silence would cost it the whole deadline.
+
+        The call is also raced against the kernel's own clock (:meth:`_call_over`): a call this client is
+        still filling in is one the kernel may have stopped waiting for, and the rows go down when it has.
+        The answer is sent either way — a result the kernel no longer wants is dropped where every arrival
+        is (:meth:`~plyngent.kernel.link.Link.completed`), and a client that stayed silent would be one thing
+        the kernel could not tell from a client that died.
         """
         async for invocation in self.client.invocations():
-            _ = self.client.completed(await dispatch(self.tools, self.editor, invocation))
+            _ = self.client.completed(await self._take_call(invocation))
+
+    async def _take_call(self, invocation: Invocation) -> Returned:
+        """One call's work, or its take-down, whichever the kernel does first."""
+        running = asyncio.create_task(dispatch(self.tools, self.editor, invocation))
+        over = asyncio.create_task(self._call_over(invocation.id))
+        try:
+            done, _ = await asyncio.wait({running, over}, return_when=asyncio.FIRST_COMPLETED)
+            if running in done:
+                return running.result()
+            self.editor.let_go()
+            return await running
+        finally:
+            for task in (running, over):
+                _ = task.cancel()
+            _ = await asyncio.gather(running, over, return_exceptions=True)
+
+    async def _call_over(self, id_: int) -> None:
+        """Wait until the kernel has stopped waiting for this call.
+
+        The same shape as :meth:`_over`, and the same reason for clearing before reading: a notice for an
+        earlier call is neither waited for nor mistaken for this one. There is no answer to come back with —
+        a call's silence was written by the kernel's clock, and this end owes it only the take-down.
+        """
+        while True:
+            self._call_settled_up.clear()
+            if self._call_settled_id == id_:
+                return
+            _ = await self._call_settled_up.wait()
 
     # -- what the human says -------------------------------------------------------
 

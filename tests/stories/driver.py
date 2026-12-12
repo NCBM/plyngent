@@ -275,6 +275,7 @@ class Story:
         pty: Limits | None = None,
         turn: Turn | None = None,
         deadline: float | None = None,
+        call_deadline: float | None = None,
         grades: Grades | None = None,
         policy: Policy | None = None,
         announce: Announcements | None = None,
@@ -321,10 +322,11 @@ class Story:
         smaller one here, so no registry of its own is built.
 
         ``deadline`` is how long the connection waits for a client that has not taken a question up yet,
-        and how long a call it was asked to run may take — a story about one lost call costs a hundredth
-        of a second, where half a minute is the default. ``grades`` is how long a question of each level
-        gets: a story about a question timing out says the level's hundredth of a second here, and every
-        level is ``None`` until a story says otherwise, which is a question waiting for a person.
+        and ``call_deadline`` is how long a call it was asked to run may take — a story about one lost
+        call costs a hundredth of a second, where ten minutes is the default. ``grades`` is how long a
+        question of each level gets: a story about a question timing out says the level's hundredth of a
+        second here, and every level is ``None`` until a story says otherwise, which is a question waiting
+        for a person.
 
         ``config`` is a settings value — the answer :func:`plyngent.config.load` gives a file — and it is
         the program's own door: a story that hands one is a story about a program started from a file, and
@@ -368,6 +370,7 @@ class Story:
             "pty": pty is not None,
             "turn": turn is not None,
             "deadline": deadline is not None,
+            "call_deadline": call_deadline is not None,
             "grades": grades is not None,
             "thoughts": thoughts is not None,
         }
@@ -397,6 +400,7 @@ class Story:
                     turn=Turn() if turn is None else turn,
                 ),
                 deadline=deadline,
+                call_deadline=call_deadline,
                 grades=grades,
                 components=components,
             )

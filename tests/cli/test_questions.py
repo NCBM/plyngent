@@ -17,7 +17,19 @@ from plyngent.cli.line import Cancelled, EndOfInput, Line, Typed, answer_to
 from plyngent.cli.policy import Policy
 from plyngent.kernel.channel import InProcChannel
 from plyngent.kernel.link import Link
-from plyngent.wire.ask import AnyAnswer, AnyAsk, By, Confirmation, FreeText, ReadyAsk, Settled, Severity, Written
+from plyngent.wire.ask import (
+    AnyAnswer,
+    AnyAsk,
+    By,
+    CallSettled,
+    Confirmation,
+    FreeText,
+    Invocation,
+    ReadyAsk,
+    Settled,
+    Severity,
+    Written,
+)
 from plyngent.wire.frame import Wire
 from plyngent.wire.manifest import KernelManifest
 
@@ -239,3 +251,60 @@ async def test_a_deadline_takes_the_question_down_instead_of_leaving_it_standing
 
     assert answered.by is By.TIMEOUT, "the deadline passed, so the silence is the clock's"
     assert editor.let_go_calls == 1, "and the prompt was taken down through its own exit, not cancelled away"
+
+
+async def test_a_call_the_kernel_gave_up_on_takes_its_form_down() -> None:
+    """A call is a form somebody is halfway through, so the kernel says when it is no longer wanted.
+
+    The client answers anyway — a client that stayed silent would be one thing the kernel could not tell
+    from one that died — and what it answers is "nothing was written", which is what a form taken down
+    half filled in amounts to.
+    """
+    channel = InProcChannel()
+    link = Link(channel, manifest=KernelManifest())
+    editor = _TakingDown()
+    app = _app(link, editor)
+    reading = asyncio.create_task(app._call_settlements())
+    asking = asyncio.create_task(
+        app._take_call(Invocation(id=6, tool="ask_user", arguments='{"questions": [{"ask": "free-text"}]}'))
+    )
+    try:
+        await _until_asked(editor)
+
+        _ = channel.send(Wire.CALL_SETTLED, CallSettled(id=6))
+        answered = await asyncio.wait_for(asking, 1.0)
+
+        assert editor.let_go_calls == 1, (
+            "the form belongs to this client, and this client is the only one that draws it"
+        )
+        assert (answered.id, answered.ok, answered.text) == (6, False, ""), (
+            "half a form is not an answer, and the kernel already decided what its silence meant"
+        )
+    finally:
+        for task in (asking, reading):
+            _ = task.cancel()
+        _ = await asyncio.gather(asking, reading, return_exceptions=True)
+
+
+async def test_a_call_the_kernel_is_still_waiting_for_leaves_the_form_up() -> None:
+    """One call is up at a time here, and a notice naming another id is not this one's."""
+    channel = InProcChannel()
+    link = Link(channel, manifest=KernelManifest())
+    editor = _TakingDown()
+    app = _app(link, editor)
+    reading = asyncio.create_task(app._call_settlements())
+    asking = asyncio.create_task(
+        app._take_call(Invocation(id=6, tool="ask_user", arguments='{"questions": [{"ask": "free-text"}]}'))
+    )
+    try:
+        await _until_asked(editor)
+
+        _ = channel.send(Wire.CALL_SETTLED, CallSettled(id=9))
+        await asyncio.sleep(0.01)
+
+        assert editor.let_go_calls == 0, "the form on screen is a different call"
+        assert not asking.done(), "and it is still waiting for the person in front of it"
+    finally:
+        for task in (asking, reading):
+            _ = task.cancel()
+        _ = await asyncio.gather(asking, reading, return_exceptions=True)

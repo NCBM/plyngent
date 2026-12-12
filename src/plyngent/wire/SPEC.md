@@ -38,6 +38,7 @@ forever: a new lane is a new number, never a renumbering.
 | 12 | `settled` | kernel → client | never dropped; one per question the kernel stopped waiting for |
 | 13 | `ping` | kernel → client | one round trip; the connection's own clock |
 | 14 | `pong` | client → kernel | the answer to one ping, repeating its number |
+| 15 | `call_settled` | kernel → client | never dropped; one per call the kernel stopped waiting for |
 
 ## The handshake
 
@@ -319,9 +320,18 @@ a kernel that cannot run them must not be told about them. The offer is a comman
 `returned` (`ok`, `text`).
 
 Two rules a client must be written against. `returned.text` is untrusted: it reaches the model as prose
-and nothing in it is read as a status, a path, or a next step. And a call in flight is *not* released by a
-disconnect the way a question is — a dropped connection is often the gap before a reconnect, so the call
-keeps its own deadline instead.
+and nothing in it is read as a status, a path, or a next step. And a call's deadline is the call's own, not
+the clock a question's backlog is measured against: a call is a person in front of a form, and a form half
+filled in is somebody thinking.
+
+A connection that ends answers the call it was carrying — `ok: false`, at once — because no result can
+reach the kernel over a channel that is closed, and a turn held for one is a turn held for nothing. The
+deadline above is for a connection that is alive and silent.
+
+When that deadline runs out the kernel sends `call_settled` (`{id}`), which is `settled` for the other kind
+of asking, and for the same reason — the client is the only end that can take the rows down. It means the
+kernel has already decided what that silence amounted to, so a client must not answer it with `returned` as
+though it had finished: a result for an id nothing waits on is dropped, and the decision stands.
 
 ## Reconnecting, and being gone
 

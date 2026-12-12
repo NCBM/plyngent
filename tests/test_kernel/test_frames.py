@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import pytest
 
-from plyngent.wire.ask import By, FreeText, Invocation, ReadyAsk, Returned, Settled, Written
+from plyngent.wire.ask import By, CallSettled, FreeText, Invocation, ReadyAsk, Returned, Settled, Written
 from plyngent.wire.bind import Bind
 from plyngent.wire.command import Submit
 from plyngent.wire.event import TurnStarted
@@ -32,6 +32,7 @@ SAMPLES: tuple[tuple[Wire, object], ...] = (
     (Wire.QUESTION, FreeText(prompt="what next?")),
     (Wire.READY, ReadyAsk(id=1)),
     (Wire.SETTLED, Settled(id=1)),
+    (Wire.CALL_SETTLED, CallSettled(id=1)),
     (Wire.PING, Ping(id=4)),
     (Wire.PONG, Pong(id=4)),
     (Wire.INVOCATION, Invocation(tool="lookup", arguments="{}")),

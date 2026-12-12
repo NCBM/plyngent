@@ -55,7 +55,7 @@ from plyngent.kernel.tools.net import net_specs
 from plyngent.kernel.tools.skills import skill_specs
 from plyngent.kernel.turn import Turn
 from plyngent.kernel.workspace import MAX_TREES, WorkspaceConfig
-from plyngent.wire.ask import DEFAULT_ASK_TIMEOUT_SECONDS, Grades
+from plyngent.wire.ask import DEFAULT_ASK_TIMEOUT_SECONDS, DEFAULT_CALL_TIMEOUT_SECONDS, Grades
 from plyngent.wire.bind import Bind
 from plyngent.wire.event import Refusal
 from plyngent.wire.frame import Wire
@@ -239,6 +239,7 @@ class _Kernel:
     share: _Share
     defaults: _Defaults
     patience: float | None
+    call_patience: float | None
     graded: Grades
     trees: dict[Path, _Tree]
     ledgers: dict[str, Ledger]
@@ -269,6 +270,7 @@ class _Kernel:
         defaults: _Defaults,
         *,
         patience: float | None,
+        call_patience: float | None,
         graded: Grades,
     ) -> None:
         self.assembly = assembly
@@ -277,6 +279,7 @@ class _Kernel:
         self.share = share
         self.defaults = defaults
         self.patience = patience
+        self.call_patience = call_patience
         self.graded = graded
         self.trees = {}
         self.ledgers = {}
@@ -676,6 +679,7 @@ class Installed:
                 ledger=self._kernel.events,
                 ledgers=self._kernel.ledgers,
                 timeout=self._kernel.patience,
+                call_timeout=self._kernel.call_patience,
                 grades=self._kernel.graded,
             )
             connection, task = _connected(self._kernel, link)
@@ -750,6 +754,7 @@ async def install(
     model: Model | None = None,
     program: Configured = UNCONFIGURED,
     deadline: float | None = None,
+    call_deadline: float | None = None,
     grades: Grades | None = None,
     versions: bool = True,
     components: Iterable[Declaration] = (),
@@ -787,10 +792,12 @@ async def install(
     a path, or ``None`` for one this process invents because nobody has to find it. An address a *person*
     names arrives from the command line.
 
-    ``deadline`` is how long a question to a person, or a call to one of the client's own tools, may
-    wait before it counts as unanswered. It belongs to the connection, so it is
-    set where the connection is built, and ``None`` is the transport's own default.
-    ``versions`` is whether a call that changed something leaves a version behind. ``True`` is the store
+    ``deadline`` is how long a question may sit queued behind another one before the connection counts
+    the client as not keeping up, and ``call_deadline`` is how long one of the client's own tools may
+    take to come back — a form somebody is filling in is that clock and not the first one. Both belong
+    to the connection, so they are set where the connection is built, and ``None`` in either place is
+    that clock's own default. ``versions`` is whether a call that changed something leaves a version
+    behind. ``True`` is the store
     this build ships with — a bare repository beside the journal
     (:func:`~plyngent.kernel.history.history_path`) — and it is kept only where this machine has a git
     to keep it with, so a machine without one records *what* changed. That degradation
@@ -814,6 +821,7 @@ async def install(
         program=program,
         versions=versions,
         deadline=deadline,
+        call_deadline=call_deadline,
         grades=grades,
         components=components,
     )
@@ -839,6 +847,7 @@ async def install(
             ledger=kernel.events,
             ledgers=kernel.ledgers,
             timeout=kernel.patience,
+            call_timeout=kernel.call_patience,
             grades=kernel.graded,
         )
         client = _begun(link)
@@ -944,6 +953,7 @@ async def serve(
     model: Model | None = None,
     program: Configured = UNCONFIGURED,
     deadline: float | None = None,
+    call_deadline: float | None = None,
     grades: Grades | None = None,
     versions: bool = True,
     components: Iterable[Declaration] = (),
@@ -969,6 +979,7 @@ async def serve(
         program=program,
         versions=versions,
         deadline=deadline,
+        call_deadline=call_deadline,
         grades=grades,
         components=components,
     )
@@ -1026,6 +1037,7 @@ async def _assembled(
     program: Configured,
     versions: bool,
     deadline: float | None,
+    call_deadline: float | None,
     grades: Grades | None,
     components: Iterable[Declaration] = (),
 ) -> _Kernel:
@@ -1080,6 +1092,7 @@ async def _assembled(
         _Share(table, web_engines, plan, specs, secrets.token_hex(8), asked, program.skills),
         _Defaults(qualifier=host, program=program, versions=versions),
         patience=DEFAULT_ASK_TIMEOUT_SECONDS if deadline is None else deadline,
+        call_patience=DEFAULT_CALL_TIMEOUT_SECONDS if call_deadline is None else call_deadline,
         graded=Grades() if grades is None else grades,
     )
     # The process-level parts, before any tree: which tools this program can give is not a fact about a
@@ -1200,6 +1213,7 @@ def _opened(
     ledger: Ledger,
     ledgers: dict[str, Ledger],
     timeout: float | None = DEFAULT_ASK_TIMEOUT_SECONDS,
+    call_timeout: float | None = DEFAULT_CALL_TIMEOUT_SECONDS,
     grades: Grades | None = None,
 ) -> Link:
     """The kernel's half of one connection: the link it reads, started, ready to be served.
@@ -1209,7 +1223,15 @@ def _opened(
     counts are the trees' and the map is the kernel's own object, so a client reads numbers that neither
     restart when its connection does nor stop at the tree that happened to be open first.
     """
-    link = Link(channel, manifest=manifest, ledger=ledger, ledgers=ledgers, timeout=timeout, grades=grades)
+    link = Link(
+        channel,
+        manifest=manifest,
+        ledger=ledger,
+        ledgers=ledgers,
+        timeout=timeout,
+        call_timeout=call_timeout,
+        grades=grades,
+    )
     link.start()
     return link
 
@@ -1245,6 +1267,7 @@ def _accepted(kernel: _Kernel, near: local.SocketChannel, *, manifest: KernelMan
         ledger=kernel.events,
         ledgers=kernel.ledgers,
         timeout=kernel.patience,
+        call_timeout=kernel.call_patience,
         grades=kernel.graded,
     )
     connection, task = _connected(kernel, link)

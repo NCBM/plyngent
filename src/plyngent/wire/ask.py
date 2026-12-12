@@ -61,9 +61,18 @@ if TYPE_CHECKING:
 DEFAULT_ASK_TIMEOUT_SECONDS = 30.0
 """How long a connection waits for a client, and nothing about how long a question waits for a person.
 
-It is the clock on what has not reached anybody yet — a question still queued behind another one — and
-the clock on a call a client was asked to run. Neither is a person thinking: that is the question's own
-``timeout``, which no level hands out by default.
+It is the clock on what has not reached anybody yet: a question still queued behind another one. That is
+not a person thinking — a question put to somebody has its own ``timeout``, which no level hands out by
+default.
+"""
+
+DEFAULT_CALL_TIMEOUT_SECONDS = 600.0
+"""How long a connection waits for one of the client's own tools to come back.
+
+A different clock from the one above, and for a different reason. A call is a person in front of a form:
+the client answers it by asking whoever is there, one question at a time, and a form nobody has finished
+signing is not a client that is behind. Ten minutes is long enough for somebody to read a block and
+decide, and short enough that a frontend which never answers does not hold a turn open all afternoon.
 """
 
 
@@ -486,3 +495,18 @@ class Returned(Struct, frozen=True, kw_only=True):
     id: int = 0
     ok: bool = False
     text: str = ""
+
+
+class CallSettled(Struct, frozen=True, kw_only=True):
+    """One call the kernel has stopped waiting for, and which nobody on this client has to answer.
+
+    The other half of :class:`Settled`, for the other kind of asking. A call is a form somebody is in the
+    middle of filling in, and the kernel ends it on that call's own clock; the client is the only end that
+    can take the form down, so it has to be told. Without this the rows stand for a wait that is over, and
+    what the person then types is an answer to nothing.
+
+    It carries no ``Returned``: the kernel already wrote what the silence amounted to, and a result
+    arriving after that would be a second answer to one call (:meth:`~plyngent.kernel.link.Link.invoke`).
+    """
+
+    id: int = 0

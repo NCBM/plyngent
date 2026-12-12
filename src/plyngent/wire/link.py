@@ -29,7 +29,7 @@ from typing import TYPE_CHECKING, Protocol
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
 
-    from plyngent.wire.ask import AnyAnswer, AnyAsk, Invocation, Returned, Settled
+    from plyngent.wire.ask import AnyAnswer, AnyAsk, CallSettled, Invocation, Returned, Settled
     from plyngent.wire.bind import Bind
     from plyngent.wire.command import AnyCommand
     from plyngent.wire.event import AnyEvent, Entry
@@ -129,6 +129,14 @@ class KernelLink(Protocol):
 
     def invocations(self) -> AsyncIterator[Invocation]:
         """Read what the kernel wants this client to run, oldest first — the same lane as questions."""
+        ...
+
+    def call_settlements(self) -> AsyncIterator[CallSettled]:
+        """Read which calls the kernel has stopped waiting for, oldest first.
+
+        The other half of :meth:`invocations`, and the same argument as :meth:`settled`: a call the kernel
+        gave up on is a form nobody has to finish, and the client is the only end that can take it down.
+        """
         ...
 
     async def query(self, query: AnyQuery) -> AnyReply:

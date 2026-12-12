@@ -21,6 +21,7 @@ from plyngent.kernel.link import Link
 from plyngent.wire.ask import (
     Agreed,
     By,
+    CallSettled,
     Confirmation,
     FreeText,
     Invocation,
@@ -41,10 +42,21 @@ if TYPE_CHECKING:
 
 
 def _link(
-    ledger: Ledger | None = None, *, manifest: KernelManifest | None = None, ledgers: dict[str, Ledger] | None = None
+    ledger: Ledger | None = None,
+    *,
+    manifest: KernelManifest | None = None,
+    ledgers: dict[str, Ledger] | None = None,
+    call_timeout: float | None = 0.5,
 ) -> Link:
     """One connection to nothing in particular: a channel, and the link the kernel's half would hold."""
-    link = Link(InProcChannel(), manifest=manifest, ledger=ledger, ledgers=ledgers, timeout=0.5)
+    link = Link(
+        InProcChannel(),
+        manifest=manifest,
+        ledger=ledger,
+        ledgers=ledgers,
+        timeout=0.5,
+        call_timeout=call_timeout,
+    )
     link.start()
     return link
 
@@ -197,6 +209,109 @@ async def test_a_result_the_kernel_stopped_waiting_for_is_dropped() -> None:
         assert link.completed(Returned(id=invocation.id, ok=True)) is True, (
             "the connection still takes a result; there is nothing left to give it to"
         )
+    finally:
+        link.close()
+
+
+async def test_a_call_the_clock_ended_is_said_out_loud() -> None:
+    """The client holds the form, so the client is the one that has to be told the call is over."""
+    link = _link()
+    try:
+        read = asyncio.create_task(anext(link.call_settlements()))
+        called = asyncio.create_task(link.invoke(Invocation(tool="lookup", arguments="{}")))
+        invocation = await anext(link.invocations())
+
+        assert await called == Returned(ok=False)
+        assert await asyncio.wait_for(read, 1.0) == CallSettled(id=invocation.id), (
+            "one frame, naming the call whose form is standing"
+        )
+    finally:
+        link.close()
+
+
+async def test_a_call_that_was_answered_says_nothing_about_being_over() -> None:
+    """Nothing was given up on, so there is no form to take down and no frame to send."""
+    link = _link()
+    try:
+        read = asyncio.create_task(anext(link.call_settlements()))
+        called = asyncio.create_task(link.invoke(Invocation(tool="lookup", arguments="{}")))
+        invocation = await anext(link.invocations())
+
+        assert link.completed(Returned(id=invocation.id, ok=True, text="Biscuit")) is True
+        assert await called == Returned(id=invocation.id, ok=True, text="Biscuit")
+        await asyncio.sleep(0.01)
+        assert not read.done(), "a call that came back was never given up on"
+        read.cancel()
+    finally:
+        link.close()
+
+
+async def test_a_call_is_still_waiting_long_after_the_backlog_clock_would_have_given_up() -> None:
+    """The two clocks are two: a form somebody is filling in outlives a queue that is not moving.
+
+    A call is a person, and the connection's ``timeout`` is about a client that is behind. Reading them
+    as one number would end every call at the moment a queued question would have been given up on,
+    while the person was still reading the form.
+    """
+    link = Link(InProcChannel(), timeout=0.02, call_timeout=5.0)
+    link.start()
+    try:
+        called = asyncio.create_task(link.invoke(Invocation(tool="lookup", arguments="{}")))
+        invocation = await anext(link.invocations())
+        await asyncio.sleep(0.1)
+
+        assert not called.done(), "the backlog clock does not end a call"
+        assert link.completed(Returned(id=invocation.id, ok=True, text="Biscuit")) is True
+        assert await called == Returned(id=invocation.id, ok=True, text="Biscuit"), "and the answer stands"
+    finally:
+        link.close()
+
+
+async def test_a_call_that_is_never_answered_ends_at_its_own_deadline() -> None:
+    """With no clock on a call at all, nobody waiting on it is nobody to give up on it."""
+    link = _link(call_timeout=None)
+    try:
+        called = asyncio.create_task(link.invoke(Invocation(tool="lookup", arguments="{}")))
+        _ = await anext(link.invocations())
+        await asyncio.sleep(0.1)
+
+        assert not called.done(), "no deadline is not a deadline that already passed"
+        called.cancel()
+    finally:
+        link.close()
+
+
+async def test_a_closed_connection_ends_the_call_it_was_carrying() -> None:
+    """The channel is shut with the connection, so an answer cannot come and the wait must not run on.
+
+    The call's own deadline is for a client that is alive and silent. Over a closed channel there is no
+    such client, and a turn behind this call would pay the whole of it for an answer that cannot arrive.
+    """
+    link = Link(InProcChannel(), call_timeout=30.0)
+    link.start()
+    called = asyncio.create_task(link.invoke(Invocation(tool="lookup", arguments="{}")))
+    invocation = await anext(link.invocations())
+
+    link.close()
+
+    assert await asyncio.wait_for(called, 1.0) == Returned(ok=False), "released now, not in thirty seconds"
+    assert link.completed(Returned(id=invocation.id, ok=True, text="late")) is False, (
+        "and there was never a way for that answer to arrive"
+    )
+
+
+async def test_a_connection_whose_far_end_vanished_ends_the_call_too() -> None:
+    """The same fact with the other cause: the lanes ended, so nothing this client sends can be read."""
+    channel = InProcChannel()
+    link = Link(channel, call_timeout=30.0)
+    link.start()
+    try:
+        called = asyncio.create_task(link.invoke(Invocation(tool="lookup", arguments="{}")))
+        _ = await anext(link.invocations())
+
+        channel.close()
+
+        assert await asyncio.wait_for(called, 1.0) == Returned(ok=False)
     finally:
         link.close()
 

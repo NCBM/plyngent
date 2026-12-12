@@ -23,7 +23,7 @@ from typing import TYPE_CHECKING, Any
 
 import msgspec
 
-from plyngent.wire.ask import AnyAnswer, AnyAsk, Invocation, ReadyAsk, Returned, Settled
+from plyngent.wire.ask import AnyAnswer, AnyAsk, CallSettled, Invocation, ReadyAsk, Returned, Settled
 from plyngent.wire.bind import Bind
 from plyngent.wire.command import AnyCommand
 from plyngent.wire.event import AnyEvent, Batch
@@ -89,6 +89,12 @@ class Wire(StrEnum):
     """
     PONG = "pong"
     """Client to kernel: the number of the :attr:`PING` it is answering."""
+    CALL_SETTLED = "call_settled"
+    """Kernel to client: one call has been settled, so the form showing it is the client's to take down.
+
+    The other kind of asking, and the same reason for a lane of its own: a call nobody is waiting for any
+    more must not leave a form standing to be filled in for nothing.
+    """
     SETTLED = "settled"
     """Kernel to client: one question has been settled, so the row showing it is the client's to take down.
 
@@ -116,6 +122,7 @@ KINDS: dict[Wire, int] = {
     Wire.SETTLED: 12,
     Wire.PING: 13,
     Wire.PONG: 14,
+    Wire.CALL_SETTLED: 15,
 }
 """The byte that names a lane. Written out, so adding a lane cannot quietly change what an old frame
 means at the other end of a socket.
@@ -139,6 +146,7 @@ _DECODERS: dict[Wire, msgspec.msgpack.Decoder[Any]] = {
     Wire.BIND: msgspec.msgpack.Decoder(Bind),
     Wire.READY: msgspec.msgpack.Decoder(ReadyAsk),
     Wire.SETTLED: msgspec.msgpack.Decoder(Settled),
+    Wire.CALL_SETTLED: msgspec.msgpack.Decoder(CallSettled),
     Wire.PING: msgspec.msgpack.Decoder(Ping),
     Wire.PONG: msgspec.msgpack.Decoder(Pong),
 }

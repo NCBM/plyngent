@@ -17,8 +17,9 @@ The streams differ in exactly one thing, and it is the reason they are separate 
   would leave the kernel waiting on an answer nobody can give, and its deadline would turn that into
   a silent refusal. So it is not an event and it is not folded.
 * ``invocations`` — the same lane for the other kind of asking: a tool the client offered, called and
-  answered. Never dropped either, and it differs from ``questions`` in exactly one rule — a
-  disconnect does not answer a call that is in flight, it lets the deadline do it.
+  answered. Never dropped either, and it differs from ``questions`` in what its clock means: a person
+  reading a form is not a client falling behind, so a call gets its own longer one, and a connection that
+  ends releases the call rather than letting that clock run out on nobody.
 * ``ready`` — client to kernel: one question has reached the person it was put to. It is the clock's
   starting gun and nothing else, which is why it is not a value on the question lane: only a client
   can see a person, and a kernel that counted from the moment it handed the question over would be
@@ -49,6 +50,7 @@ from plyngent.kernel.events import Human
 from plyngent.kernel.ledger import Ledger
 from plyngent.wire.ask import (
     DEFAULT_ASK_TIMEOUT_SECONDS,
+    DEFAULT_CALL_TIMEOUT_SECONDS,
     SILENCE,
     Agreed,
     AnyAnswer,
@@ -56,6 +58,7 @@ from plyngent.wire.ask import (
     Ask,
     AskSite,
     By,
+    CallSettled,
     Confirmation,
     FreeText,
     Grades,
@@ -356,11 +359,13 @@ class Link:
     decision.
 
     ``timeout`` is this connection's own clock for one thing only: a question still queued behind
-    another one, which is a client that is not keeping up rather than a person thinking. ``grades`` is
-    what each level of question gets, and every level is ``None`` until a program says otherwise, so a
-    question put to a person waits for them. The two are read together in :meth:`_patience`. A
-    question's own clock starts when the client says it reached a person (:meth:`ready`); until then
-    it is backlogged, and this connection's clock covers the backlog as a whole (:meth:`_expiring`).
+    another one, which is a client that is not keeping up rather than a person thinking. ``call_timeout``
+    is the other one: how long a client's own tool gets to come back, counted from the moment it was asked
+    (:meth:`invoke`). ``grades`` is what each level of question gets, and every level is ``None`` until a
+    program says otherwise, so a question put to a person waits for them. The last two are read together
+    in :meth:`_patience`. A question's own clock starts when the client says it reached a person
+    (:meth:`ready`); until then it is backlogged, and this connection's clock covers the backlog as a
+    whole (:meth:`_expiring`).
     """
 
     manifest: KernelManifest
@@ -378,6 +383,7 @@ class Link:
     _changed: asyncio.Event
     _backlog_since: float | None
     _timeout: float | None
+    _call_timeout: float | None
     _grades: Grades
     _next_id: int
     _closed: bool
@@ -395,6 +401,7 @@ class Link:
         backlog: int = DEFAULT_BACKLOG,
         batch_items: int = DEFAULT_BATCH_ITEMS,
         timeout: float | None = DEFAULT_ASK_TIMEOUT_SECONDS,
+        call_timeout: float | None = DEFAULT_CALL_TIMEOUT_SECONDS,
         grades: Grades | None = None,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
@@ -422,6 +429,7 @@ class Link:
         self._changed = asyncio.Event()
         self._backlog_since = None
         self._timeout = timeout
+        self._call_timeout = call_timeout
         self._grades = Grades() if grades is None else grades
         self._next_id = 1
         self._closed = False
@@ -491,8 +499,9 @@ class Link:
         """What the end of those lanes means: the client stopped being there, so no answer is coming.
 
         It is the same statement as :meth:`close` and a different cause — the kernel did not decide this
-        one. Every wait for an answer is refused, because nobody can give one; a call in flight keeps its
-        own deadline instead, since the work may still be going on somewhere.
+        one. Every wait for an answer is refused, because nobody can give one: a question is given up on
+        as one nobody was asked, a call with nothing made of it, and a read with the lane that carried it
+        ended.
 
         In one process the two ends are one object, so the lanes end here only when :meth:`close` ends
         them; over a socket they end when the far end's stream does, and that is the whole difference.
@@ -501,10 +510,25 @@ class Link:
             return
         self._closed = True
         self._stop_the_clock()
+        self._nobody_can_answer()
+
+    def _nobody_can_answer(self) -> None:
+        """End every wait whose answer can no longer arrive: the questions, the calls, and the reads.
+
+        A call belongs here for the reason a question does, and its own deadline does not argue against
+        it: that clock is for a client that is alive and silent — somebody reading a form — and a
+        connection that has ended is neither. Once the channel is closed this end cannot receive a result
+        at all (:meth:`completed` answers ``False``), so waiting on is waiting for something that cannot
+        come, and the turn behind it waits too.
+        """
         for waiting in tuple(self._waiting.values()):
             if not waiting.future.done():
                 waiting.future.set_result(unanswered(waiting.question, by=By.NOBODY))
         self._waiting.clear()
+        for call in tuple(self._running.values()):
+            if not call.done():
+                call.set_result(Returned(ok=False))
+        self._running.clear()
         self._unanswered()
 
     def _unanswered(self) -> None:
@@ -885,9 +909,18 @@ class Link:
         that is gone from one that is slow, and which of the two it was changes nothing about what the
         caller owes its history — an unanswered call is a failure either way.
 
-        Unlike a question, a call is *not* released when the connection closes: a disconnect is often
-        the gap before a reconnect, and turning it into a verdict on a call that may still be running
-        is exactly what a deadline is for (:meth:`close`).
+        The deadline is ``call_timeout`` and not the connection's backlog clock: a call is a person in
+        front of a form, and a form half filled in is somebody thinking rather than a client that is
+        behind. ``None`` is no clock at all, which is what a run with nobody watching says.
+
+        That clock is for a connection that is alive and silent. One that has ended releases the call at
+        once (:meth:`_nobody_can_answer`), because no result can reach this end any more: waiting on would
+        be a turn held for an answer the closed channel has already made impossible.
+
+        A call the clock ended is also *said* to the client (:data:`Wire.CALL_SETTLED`), which is the one
+        thing a question's silence never needed to be told twice about: a question's row is one line a
+        person is reading, and a call's is a form they may be halfway through. The lane is sent only when
+        the deadline is what ended the wait — a call this connection closed under has no client to tell.
         """
         if self._closed:
             return Returned(ok=False)
@@ -899,8 +932,10 @@ class Link:
         self._running[id_] = waiter
         _ = self._channel.send(Wire.INVOCATION, invocation)
         try:
-            return await asyncio.wait_for(waiter, self._timeout)
+            return await asyncio.wait_for(waiter, self._call_timeout)
         except TimeoutError:
+            if not self._closed:
+                _ = self._channel.send(Wire.CALL_SETTLED, CallSettled(id=id_))
             return Returned(ok=False)
         finally:
             _ = self._running.pop(id_, None)
@@ -993,6 +1028,14 @@ class Link:
         """Read what the kernel wants this client to run, oldest first — the same lane as questions."""
         return cast("AsyncIterator[Invocation]", self._channel.read(Wire.INVOCATION))
 
+    def call_settlements(self) -> AsyncIterator[CallSettled]:
+        """Read which calls the kernel has stopped waiting for, oldest first.
+
+        The other half of :meth:`invoke`: a call its own clock ended is one nobody has to finish, and the
+        client is the only end that can take the form down.
+        """
+        return cast("AsyncIterator[CallSettled]", self._channel.read(Wire.CALL_SETTLED))
+
     async def query(self, query: AnyQuery) -> AnyReply:
         """Ask the kernel to tell this client something, and wait for that one answer.
 
@@ -1067,14 +1110,12 @@ class Link:
         return self._dead
 
     def close(self) -> None:
-        """End the connection: the lanes stop, and questions still in flight are refused.
+        """End the connection: the lanes stop, and every wait still in flight is ended with them.
 
-        A question that is still queued is dropped, because nobody could act
-        on the answer: the turn that asked it is not waiting for it any more.
-
-        A call in flight is the one exception, and being the exception is the reason the two kinds are
-        two kinds: it is left to its own deadline, so a client that
-        vanished does not decide what happened to work it may still be doing.
+        A question that is still queued is dropped, because nobody could act on the answer: the turn that
+        asked it is not waiting for it any more. A call in flight is the same fact and not an exception —
+        the channel it would have answered on is closed here, so what a call's own deadline would
+        eventually produce is produced now (:meth:`_nobody_can_answer`).
         """
         if self._closed:
             return
@@ -1094,11 +1135,7 @@ class Link:
         self._channel.drop(Wire.SETTLED)
         self._channel.drop(Wire.INVOCATION)
         self._channel.close()
-        for waiting in tuple(self._waiting.values()):
-            if not waiting.future.done():
-                waiting.future.set_result(unanswered(waiting.question, by=By.NOBODY))
-        self._waiting.clear()
-        self._unanswered()
+        self._nobody_can_answer()
 
     # -- being gone ----------------------------------------------------------------
 
