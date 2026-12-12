@@ -41,6 +41,7 @@ __all__ = [
     "is_a_command_line",
     "is_interpreter",
     "reasons_for",
+    "subcommand_reason",
     "unwrap_command",
 ]
 
@@ -745,6 +746,38 @@ def installer_reason(command: Sequence[str]) -> Reason | None:
     return Reason(Review.PACKAGE, f"{basename(command[0])} {said}")
 
 
+_TEXT_WORDS: dict[str, frozenset[str]] = {
+    "csvtool": frozenset({"call"}),
+}
+"""Programs whose word takes a command line as its next argument (``csvtool call '/bin/sh;false'``).
+
+The text is what a person is shown, the way ``env -S`` is: this build declines to read it through, and a
+question that quoted the words would let them decide.
+"""
+
+
+def subcommand_reason(command: Sequence[str]) -> Reason | None:
+    """The reason a program's own word carries, or ``None`` when this is not one of them.
+
+    Two shapes, read off the argv behind the program: a word that *is* the act (``ansible-test shell``),
+    and a word whose next argument is a command line this build declines to read (``csvtool call``).
+    Matched as exact words, because a subcommand is a word and a cluster is a flags' business.
+    """
+    if not command:
+        return None
+    base = _VERSION_SUFFIX.sub("", basename(command[0]))
+    for token in command[1:]:
+        if (base, token) in _WORD_MEANS:
+            return Reason(_WORD_MEANS[(base, token)], f"{base} {token}")
+    words = _TEXT_WORDS.get(base)
+    if words is None:
+        return None
+    for at, token in enumerate(command[1:], start=1):
+        if token in words:
+            return Reason(Review.COMMAND_STRING, f"{base} {token}", command[at + 1] if at + 1 < len(command) else "")
+    return None
+
+
 @dataclass(frozen=True)
 class CommandString:
     """A command line a wrapper took as an option *value* (``env -S …``)."""
@@ -1265,6 +1298,17 @@ class Review(StrEnum):
     """An installer runs the scripts the package carries, and nothing on the line says what they do."""
 
 
+_WORD_MEANS: dict[tuple[str, str], Review] = {
+    ("ansible-test", "shell"): Review.SHELL,
+    ("code", "tunnel"): Review.EGRESS,
+}
+"""Programs whose first word decides it, with what that word means.
+
+``ansible-test shell`` opens a shell and ``code tunnel`` publishes one here to a service elsewhere;
+neither names a program on its command line, and neither is a fact about the program as a whole —
+``ansible-test units`` and ``code .`` are the same binaries doing their ordinary work.
+"""
+
 REVIEW_SAYS: Mapping[Review, str] = {
     Review.INTERPRETER: "{about} runs code given on its own command line",
     Review.DETACHED: "{about} starts something that outlives this call, so its output never comes back",
@@ -1401,6 +1445,7 @@ def reasons_for(argv: Sequence[str]) -> tuple[Reason, ...]:
         # that declined to read it would be asking somebody to allow a program nobody can see.
         reasons.append(Reason(Review.SCRIPT, scan.command[0]))
     reasons.extend(code_option_reasons(scan.command))
+    reasons.extend(_subordinate(scan.command))
     reasons.extend(egress_reasons(argv))
     reasons.extend(Reason(Review.DETACHED, name) for name in scan.self_review)
     quoted = {reason.text for reason in reasons if reason.text}
@@ -1421,6 +1466,12 @@ def reasons_for(argv: Sequence[str]) -> tuple[Reason, ...]:
     if irreversibles:
         reasons.extend(irreversibles)
     return tuple(dict.fromkeys(reasons))
+
+
+def _subordinate(command: Sequence[str]) -> tuple[Reason, ...]:
+    """The reason a program's own word carries, when it carries one."""
+    found = subcommand_reason(command)
+    return () if found is None else (found,)
 
 
 def _undoable(scan: UnwrappedCommand) -> tuple[Reason, ...]:

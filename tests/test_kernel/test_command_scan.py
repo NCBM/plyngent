@@ -334,6 +334,19 @@ def test_an_installer_is_judged_by_its_word_and_not_its_name() -> None:
     assert "scripts the package carries" in reason.says()
 
 
+def test_a_program_whose_word_is_the_act_says_so() -> None:
+    """``ansible-test shell`` and ``csvtool call`` are judged by the word, and the word alone."""
+    (called,) = reasons_for(["csvtool", "call", "/bin/sh;false", "/etc/hosts"])
+    assert called.kind is Review.COMMAND_STRING, "the value is a command line, and it is shown as one"
+    assert called.text == "/bin/sh;false"
+
+    assert [reason.kind for reason in reasons_for(["ansible-test", "shell"])] == [Review.SHELL]
+    assert [reason.kind for reason in reasons_for(["code", "tunnel", "--name", "x"])] == [Review.EGRESS]
+
+    for ordinary in (["ansible-test", "units"], ["code", "."], ["csvtool", "cat", "a.csv", "a.csv"]):
+        assert reasons_for(ordinary) == (), f"{ordinary} is the program doing its ordinary work"
+
+
 def test_a_wrapper_with_nothing_to_run_starts_a_shell_of_its_own() -> None:
     """``chroot /`` and ``script -q /dev/null`` name no program because their use *is* a session."""
     for argv, about in (
