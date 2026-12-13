@@ -6,10 +6,12 @@ The shape is four steps at each spacing and then a wider one — five seconds fo
 four times, and so on — so the wait is short while a wobble is worth waiting out and never becomes
 nothing at all for a run left alone overnight.
 
-Two functions and no state. :func:`delay` is the ladder itself: the number of seconds before attempt
+Two functions and no state, plus the one place a wait the endpoint asked for is folded in.
+:func:`delay` is the ladder itself: the number of seconds before attempt
 *n*, from one. :func:`again` is the one read of a program's `[turn] retry_depth` — how many attempts it
-allows, with a negative count meaning "until somebody stops it". A caller keeps the count by reading
-the log rather than by remembering, which is why nothing here holds any.
+allows, with a negative count meaning "until somebody stops it". :func:`waiting` is the number a turn
+actually sits through. A caller keeps the count by reading the log rather than by remembering, which is why
+nothing here holds any.
 """
 
 from __future__ import annotations
@@ -61,6 +63,16 @@ def again(depth: int, attempt: int) -> bool:
     at all, the reading every ``[turn]`` number gives zero.
     """
     return depth < 0 or attempt < depth
+
+
+def waiting(attempt: int, *, asked: float | None = None) -> float:
+    """How many seconds to sit through before attempt *attempt*: the ladder, or what the endpoint asked.
+
+    ``asked`` is a ``Retry-After`` the endpoint sent. The larger of the two wins, because a meter that says
+    a minute knows something the ladder does not, and the wait is capped like every other one here: the end
+    of the ladder is a number this build chose, and a claim from the other side does not lengthen it.
+    """
+    return min(CAP, max(delay(attempt), asked or 0.0))
 
 
 def _gap(rung: int) -> float:

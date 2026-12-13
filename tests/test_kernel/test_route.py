@@ -85,7 +85,7 @@ async def test_a_route_posts_the_dialects_body_to_the_dialects_path(serve) -> No
 async def test_a_busy_server_is_asked_again_and_a_refusal_is_not(serve) -> None:
     """The outcome table decides, and it decides the same way a tool's retry does.
 
-    ``429`` is ``BUSY`` — the world can fix that — so the delays a route carries are spent asking again;
+    A ``429`` is ``RATE`` — the world can fix that — so the delays a route carries are spent asking again;
     ``401`` is ``PERMISSION``, which no amount of asking lifts, so the second attempt is not made. The
     server counts the requests, because "it did not try again" is the assertion with no screen.
     """
@@ -97,6 +97,31 @@ async def test_a_busy_server_is_asked_again_and_a_refusal_is_not(serve) -> None:
 
     assert reply.text == "hello"
     assert len(site.asked) == 2
+
+    refusing = serve()
+    base = refusing.says(Answer(status=401, body=b'{"error": {"message": "no key"}}'), _answered({}))
+    with pytest.raises(ModelFailed) as told:
+        _ = await Posted(Routes([_route(base, attempts=(0.0, 0.0))])).respond(_request())
+
+    assert told.value.failure is Failure.PERMISSION
+    assert "no key" in told.value.says
+    assert len(refusing.asked) == 1
+
+
+async def test_the_wait_a_rate_limit_asks_for_reaches_the_turn(serve) -> None:
+    """An endpoint that says how long to wait is telling this side something the ladder cannot know.
+
+    The header is read once, where the status is, and travels on the failure as a number: what a retry
+    does with it is the turn's business, and this pins only that the number arrives.
+    """
+    site = serve()
+    base = site.says(Answer(status=429, body=b'{"error": {"message": "slow down"}}', headers={"Retry-After": "60"}))
+
+    with pytest.raises(ModelFailed) as told:
+        _ = await Posted(Routes([_route(base)])).respond(_request())
+
+    assert told.value.failure is Failure.RATE
+    assert told.value.after == 60.0
 
     refusing = serve()
     base = refusing.says(Answer(status=401, body=b'{"error": {"message": "no key"}}'), _answered({}))

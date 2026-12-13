@@ -92,6 +92,10 @@ class Failing:
 
     failure: Failure
     says: str
+    after: float | None = None
+    """The wait the endpoint asked for, when the step is a refusal that carried one: the number a rate
+    limit's ``Retry-After`` turns into, which a story cannot work out for itself.
+    """
 
 
 @dataclass(frozen=True, slots=True)
@@ -257,5 +261,5 @@ async def _settled(step: Answer) -> Reply:
     if isinstance(step, Cut):
         raise ModelFailed(step.failure, step.says)
     if isinstance(step, Failing):
-        raise ModelFailed(step.failure, step.says)
+        raise ModelFailed(step.failure, step.says, after=step.after)
     return step.reply if isinstance(step, Streamed) else step

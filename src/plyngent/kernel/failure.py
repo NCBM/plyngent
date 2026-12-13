@@ -60,6 +60,10 @@ class Failure(StrEnum):
     refused, reset or aborted, or the host was not reachable. The same request may arrive there on the
     second try, so it is asked again as it was.
     """
+    RATE = "rate"
+    """The endpoint is metering this caller and said to come back later, with the wait it wants when it
+    said one. The request was the right one, so it is sent again after at least that long.
+    """
     PROTOCOL = "protocol"
     """The endpoint answered, and the answer is one this build does not read: a body or a frame that is
     not the dialect's JSON, or a document whose shape the dialect cannot walk.

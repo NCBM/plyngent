@@ -369,8 +369,9 @@ class Paused:
 
     ``attempt`` is which retry this is, counting from one, and ``depth`` how many this program allows —
     a client draws "1/4" out of the two, and a negative depth as "one of as many as it takes". The
-    seconds are worked out where the retry is decided (:func:`plyngent.kernel.retry.delay`), so the
-    turn says and waits for one number and cannot disagree with itself.
+    seconds are worked out where the retry is decided (:func:`plyngent.kernel.retry.delay`, and the wait an
+    endpoint asked for when it asked for a longer one), so the turn says and waits for one number and
+    cannot disagree with itself.
     """
 
     attempt: int
@@ -394,6 +395,10 @@ class TurnEnd:
     acted: bool
     reason: str = ""
     failure: Failure | None = None
+    after: float | None = None
+    """The wait the endpoint asked for, when it asked for one: the one number a retry cannot work out for
+    itself, because it belongs to the other side's meter.
+    """
 
 
 class Giving(Protocol):
@@ -489,6 +494,7 @@ class TurnRunner:
         self._emit(TurnStarted(session=session, turn=ctx.turn_id, begin_after=ctx.begin_after, kind=ctx.kind))
         reason = ""
         failure: Failure | None = None
+        after: float | None = None
         ended = ""
         try:
             if ctx.kind is TurnKind.COMPACT:
@@ -525,6 +531,7 @@ class TurnRunner:
             # nobody awaits, and the one place that prints is a terminal the kernel may not write to.
             failure = unmet.failure
             reason = unmet.says
+            after = unmet.after
             await self._attempted(state, unmet)
         except Exception:
             # A turn that raised is a bug, and the turn still has to stop being the session's live one:
@@ -534,7 +541,7 @@ class TurnRunner:
             raise
         finally:
             ended = await self._closing(state, reason=reason, failure=failure)
-        return TurnEnd(ends_at=ended, acted=self._calls > 0, reason=reason, failure=failure)
+        return TurnEnd(ends_at=ended, acted=self._calls > 0, reason=reason, failure=failure, after=after)
 
     async def _opening(self, state: TurnState, text: str, paused: Paused | None) -> TurnState:
         """What a turn that talks does before its first round: wait when it is a retry, and write the line.

@@ -67,7 +67,7 @@ from plyngent.kernel.notices import (
 )
 from plyngent.kernel.paths import display, normalize
 from plyngent.kernel.providing import Brought, Tools
-from plyngent.kernel.retry import again, delay
+from plyngent.kernel.retry import again, waiting
 from plyngent.kernel.running import TooManyTurns
 from plyngent.kernel.session import Session
 from plyngent.kernel.space import point, unpoint
@@ -198,13 +198,13 @@ _KERNELS_OWN: dict[TurnKind, Refusal] = {
 ``Submit`` asking for the kind is refused with the reason that belongs to it.
 """
 
-RETRIED: frozenset[Failure] = frozenset({Failure.TIMEOUT, Failure.BUSY, Failure.STREAM, Failure.NETWORK})
+RETRIED: frozenset[Failure] = frozenset({Failure.TIMEOUT, Failure.BUSY, Failure.STREAM, Failure.NETWORK, Failure.RATE})
 """The kinds of trouble a whole turn is asked again for.
 
-Each is the world's answer rather than the request's: the endpoint was slow, it was busy, it stopped
-talking part-way, or the connection never carried the request there. A failure the same request would meet
-again — arguments, a key that was refused, a directory that is not there — is left where it is, because
-waiting changes none of them.
+Each is the world's answer rather than the request's: the endpoint was slow, it was busy, it is metering
+this caller, it stopped talking part-way, or the connection never carried the request there. A failure the
+same request would meet again — arguments, a key that was refused, a directory that is not there — is left
+where it is, because waiting changes none of them.
 """
 
 
@@ -1627,10 +1627,15 @@ class Serving:
     async def _retried(self, turned: TurnCtx, end: TurnEnd) -> tuple[TurnCtx, str, Paused] | None:
         """The turn a failure asks for, when the world is what failed, and how long it waits first.
 
-        Four kinds are tried again, and each is the world's answer rather than the request's: an endpoint
-        that timed out, one that was busy, a stream that stopped early, and a connection that never carried
-        the request. What is left is left where it is — a turn somebody stopped is an end of its own, and a
-        request written wrong meets the same refusal however often it is sent.
+        Five kinds are tried again, and each is the world's answer rather than the request's: an endpoint
+        that timed out, one that was busy, one that is metering this caller, a stream that stopped early,
+        and a connection that never carried the request. What is left is left where it is — a turn somebody
+        stopped is an end of its own, and a request written wrong meets the same refusal however often it
+        is sent.
+
+        The wait is the ladder's, and the endpoint's own number wins when it asked for more: a meter that
+        says sixty seconds knows something the ladder does not. It is capped like every other wait here,
+        because a number the other side chose is still a number this side waits out.
 
         How deep the run already is comes off the log, and not out of a session: the attempts at the
         tail of the chain are the turns that were asked and got nothing, so a kernel restarted halfway
@@ -1650,7 +1655,8 @@ class Serving:
             started = await session.begin_turn(asker=turned.asker, begin_after=end.ends_at, kind=TurnKind.RETRY)
         except ValueError, TooManyTurns:
             return None
-        return started, "", Paused(attempt=made, seconds=delay(made), depth=turned.host.retry_depth)
+        waited = waiting(made, asked=end.after)
+        return started, "", Paused(attempt=made, seconds=waited, depth=turned.host.retry_depth)
 
     async def _attempts(self, session: Session) -> int:
         """How many turns in a row have been asked and got no answer, read off the log's tail.

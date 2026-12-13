@@ -39,6 +39,10 @@ class Answer:
     """Whether this body may also be sent as frames when the request asked for a stream. A listing is not
     an answer to a turn, so it is never framed however the request reads; an answer always is.
     """
+    headers: dict[str, str] = field(default_factory=dict)
+    """The headers this answer carries beyond the two the framing needs — ``Retry-After`` is the one a
+    test asserts, because a wait the endpoint names is a number only the other side knows.
+    """
 
 
 @dataclass
@@ -94,12 +98,16 @@ def handler(site: Site) -> type[BaseHTTPRequestHandler]:
                 self.send_response(answer.status)
                 self.send_header("Content-Type", "text/event-stream")
                 self.send_header("Content-Length", str(len(said)))
+                for name, value in answer.headers.items():
+                    self.send_header(name, value)
                 self.end_headers()
                 self.wfile.write(said)
                 return
             self.send_response(answer.status)
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(answer.body)))
+            for name, value in answer.headers.items():
+                self.send_header(name, value)
             self.end_headers()
             self.wfile.write(answer.body)
 

@@ -727,22 +727,40 @@ def test_a_route_that_asks_for_no_limit_leaves_the_field_out_of_the_request() ->
 def test_a_refused_request_keeps_the_status_kind_and_the_endpoints_words() -> None:
     """One status→kind table for every dialect, and the sentence the endpoint actually said.
 
-    ``429`` is ``BUSY`` and ``401`` is ``PERMISSION`` — that is what those numbers mean for every
+    ``429`` is ``RATE`` and ``401`` is ``PERMISSION`` — that is what those numbers mean for every
     endpoint there is, whatever a dialect says; and the sentence is the endpoint's own,
     because a sentence invented here would be a guess about somebody else's reason.
     """
     body = b'{"error": {"type": "rate_limit", "message": "slow down"}}'
 
-    busy = refused(Messages(), body, status=429, where="messages")
+    metered = refused(Messages(), body, status=429, where="messages")
     denied = refused(Chat(), b'{"error":{"message":"no key"}}', status=401, where="chat-completions")
 
-    assert isinstance(busy, ModelFailed)
-    assert busy.failure is Failure.BUSY
-    assert str(busy) == "messages answered 429: slow down"
+    assert isinstance(metered, ModelFailed)
+    assert metered.failure is Failure.RATE
+    assert str(metered) == "messages answered 429: slow down"
+    assert metered.after is None, "this endpoint named no wait, so the ladder is what the retry has"
     assert denied.failure is Failure.PERMISSION
     assert of_status(503) is Failure.BUSY
     assert of_status(413) is Failure.LIMIT
     assert of_status(418) is Failure.PROTOCOL
+
+
+def test_the_wait_a_rate_limit_asks_for_is_read_from_the_header() -> None:
+    """``Retry-After`` in seconds is the one number the retry takes from the other side.
+
+    The header's other spelling is a date, which is a claim about a clock this side cannot check; a
+    build that read one would sit out whatever the difference between two machines happened to be.
+    """
+    body = b'{"error": {"message": "slow down"}}'
+
+    asked = refused(Messages(), body, status=429, where="messages", headers={"Retry-After": "60"})
+    dated = refused(
+        Messages(), body, status=429, where="messages", headers={"Retry-After": "Wed, 21 Oct 2015 07:28:00 GMT"}
+    )
+
+    assert asked.after == 60.0
+    assert dated.after is None
 
 
 def test_a_body_that_is_not_an_answer_is_a_protocol_failure() -> None:

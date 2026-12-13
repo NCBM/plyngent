@@ -476,6 +476,22 @@ async def test_a_connection_the_wire_dropped_is_asked_again(story_with: Scripted
     assert "it worked" in story.screen(), "the second attempt is the one that answered"
 
 
+async def test_a_rate_limit_is_waited_out_as_long_as_the_endpoint_asked(story_with: Scripted) -> None:
+    """A meter that says how long to wait outranks the ladder, and the wait is said before it starts.
+
+    The turn is stopped during the wait, so what is asserted is the sentence rather than a minute of
+    silence: the number on the screen is the one the endpoint sent.
+    """
+    story = await story_with(Failing(Failure.RATE, "local answered 429: slow down", after=90.0), text("it worked"))
+
+    await story.type("a thought")
+    await story.until("Turn 2 auto-retry 1/4 in 90s")
+    await story.press("ctrl-c")
+    await story.until("Turn 2 finished: you stopped it")
+
+    assert "Turn 2 auto-retry 1/4 in 90s" in story.screen(), "the endpoint's number, and not the ladder's five"
+
+
 async def test_a_stop_during_the_wait_ends_the_turn_before_it_asks(story_with: Scripted) -> None:
     """The wait sits inside the retried turn, so a stop reaches it and nothing is asked again.
 

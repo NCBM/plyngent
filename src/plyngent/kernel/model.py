@@ -365,15 +365,20 @@ class ModelFailed(Exception):  # noqa: N818 — the asking failed, and the turn 
     kind, and the one sentence a person reads. What is deliberately absent is a retry decision: whether
     to ask again is the call policy's, and it lives next to the asking (:mod:`plyngent.kernel.lm`), not
     at the raise site.
+
+    ``after`` is the wait the endpoint asked for, in seconds, when it asked for one: it is the one number
+    the retry cannot work out for itself, because it belongs to the other side's meter.
     """
 
     failure: Failure
     says: str
+    after: float | None
 
-    def __init__(self, failure: Failure, says: str) -> None:
+    def __init__(self, failure: Failure, says: str, *, after: float | None = None) -> None:
         super().__init__(says)
         self.failure = failure
         self.says = says
+        self.after = after
 
 
 class Model(ABC):

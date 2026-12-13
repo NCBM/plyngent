@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import pytest
 
-from plyngent.kernel.retry import CAP, DEFAULT_RETRY_DEPTH, again, delay
+from plyngent.kernel.retry import CAP, DEFAULT_RETRY_DEPTH, again, delay, waiting
 
 
 def test_the_ladder_is_four_steps_at_a_time_and_then_wider() -> None:
@@ -56,3 +56,16 @@ def test_the_default_is_four_attempts_inside_a_minute() -> None:
 def test_the_ladder_never_goes_backwards(attempt: int) -> None:
     """A wait that got shorter would be a retry storm wearing a ladder's name."""
     assert delay(attempt + 1) > delay(attempt)
+
+
+def test_the_wait_is_the_ladder_unless_the_endpoint_asked_for_more() -> None:
+    """A ``Retry-After`` that is longer than the rung wins, and the cap still holds both of them.
+
+    The endpoint knows how long its meter wants; this side knows how long it is willing to wait. The wait
+    taken is the larger of the two numbers the first question gives, and no more than the second.
+    """
+    assert waiting(1) == delay(1) == 5.0
+    assert waiting(1, asked=None) == 5.0, "an endpoint that named no wait leaves the ladder alone"
+    assert waiting(1, asked=60.0) == 60.0, "the endpoint asked for longer than the first rung"
+    assert waiting(1, asked=1.0) == 5.0, "and a shorter one is a number this side already beats"
+    assert waiting(200, asked=86_400.0) == CAP, "a claim from the other side does not outlast the cap"

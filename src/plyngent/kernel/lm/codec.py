@@ -29,7 +29,7 @@ from plyngent.kernel.lm.thinking import Off
 from plyngent.kernel.model import ModelFailed
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator
+    from collections.abc import AsyncIterator, Mapping
     from typing import Any
 
     from plyngent.kernel.lm.caps import Caps
@@ -48,12 +48,13 @@ _STATUS: dict[int, Failure] = {
     409: Failure.ARGS,
     413: Failure.LIMIT,
     422: Failure.ARGS,
-    429: Failure.BUSY,
+    429: Failure.RATE,
 }
 """What an HTTP status means in the closed set, for the statuses that mean something specific.
 ``409`` and ``422`` are ``ARGS`` because they say the request was wrong, which for a model call means
 this kernel built it wrongly; everything in the 500s is ``BUSY`` because a
-server that is unwell is the one thing trying again can fix.
+server that is unwell is the one thing trying again can fix; ``429`` is ``RATE`` because the endpoint
+itself said when to come back.
 """
 
 
@@ -163,10 +164,35 @@ def of_status(status: int) -> Failure:
     return Failure.BUSY if status >= _SERVER_ERRORS else Failure.PROTOCOL
 
 
-def refused(codec: Codec, payload: bytes, *, status: int, where: str) -> ModelFailed:
-    """A refused request, as the value the turn reports: what kind, and what the endpoint said."""
+def waiting(headers: Mapping[str, str] | None) -> float | None:
+    """The seconds a ``Retry-After`` header asks the caller to wait, and ``None`` when it says nothing.
+
+    Only a count of seconds is read. The header's other spelling is a date, and a date is compared against
+    a clock on the other machine: one whose clock disagrees sends a caller to wait for ever or not at all.
+    """
+    if not headers:
+        return None
+    told = (headers.get("Retry-After") or "").strip()
+    return float(told) if told.isdigit() else None
+
+
+def refused(
+    codec: Codec,
+    payload: bytes,
+    *,
+    status: int,
+    where: str,
+    headers: Mapping[str, str] | None = None,
+) -> ModelFailed:
+    """A refused request, as the value the turn reports: what kind, what the endpoint said, and how long
+    it asked the caller to wait before asking again.
+    """
     said = codec.explain(payload).strip()
-    return ModelFailed(of_status(status), f"{where} answered {status}" + (f": {said}" if said else ""))
+    return ModelFailed(
+        of_status(status),
+        f"{where} answered {status}" + (f": {said}" if said else ""),
+        after=waiting(headers),
+    )
 
 
 def decoded(payload: bytes, *, where: str) -> Any:
