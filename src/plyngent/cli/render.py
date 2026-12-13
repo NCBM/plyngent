@@ -122,6 +122,14 @@ DEFAULT_FOCUS = "main"
 
 CODE_INDENT = "  "
 
+LONG_BLOCK = 24
+"""How many lines of code a question shows under its sentence before the block goes to a screen of its own.
+
+One screen of an ordinary terminal is about this many rows once the sentence, the prompt and the status
+line have their own. The number is a threshold for a *shape*, not a limit on what may be read: past it the
+person is offered the whole text in a pager, and nothing is shortened.
+"""
+
 THOUGHT_ROWS = 5
 """The most rows a thought is drawn in: the room a region gives it, and the whole of it, however much is said.
 
@@ -1630,7 +1638,8 @@ def question_line(ask: AnyAsk, *, focus: str = DEFAULT_FOCUS) -> str:
     """
     match ask:
         case Confirmation(prompt=prompt, default=default):
-            return _joined(ask.session, focus, f"{prompt} [{_offered(default=default)}]{_weighed(ask)}")
+            counted = _how_long(ask)
+            return _joined(ask.session, focus, f"{prompt}{counted} [{_offered(default=default)}]{_weighed(ask)}")
         case Selection(prompt=prompt, options=options, default=default):
             choices = "/".join(options)
             return _joined(ask.session, focus, f"{prompt} ({choices}){_many(ask)}{_suggested(default)}")
@@ -1648,8 +1657,35 @@ def code_block(ask: AnyAsk) -> str:
     Two spaces added: enough to read as one block, and no room taken from a line a
     narrow terminal would have to wrap anyway.
     """
+    return "\n".join(f"{CODE_INDENT}{one}" for one in code_lines(ask))
+
+
+def code_lines(ask: AnyAsk) -> tuple[str, ...]:
+    """The code this question is about, as the lines it is — the text a screen of its own would show.
+
+    Kept whole and unwrapped: a person agrees to the text the kernel sends, so nothing here reflows it.
+    """
     code = ask.executable_code if isinstance(ask, Confirmation) else ""
-    return "\n".join(f"{CODE_INDENT}{one}" for one in code.splitlines())
+    return tuple(code.splitlines())
+
+
+def read_on_its_own(ask: AnyAsk) -> bool:
+    """Whether this question's code is too long to stand under its sentence.
+
+    A block longer than the screen cannot be read where the question stands: it pushes the sentence off the
+    top and leaves the terminal's scrollback holding what nobody asked for. Past the threshold the sentence
+    goes up alone, with the block's length in it and a way to read the whole of it.
+    """
+    return len(code_lines(ask)) > LONG_BLOCK
+
+
+def _how_long(ask: Confirmation) -> str:
+    """How long the block is, when the block is being read somewhere other than under this sentence.
+
+    The number is what tells a person whether opening the whole text is worth a keystroke. A block that
+    fits under the sentence says nothing here: its rows are the count.
+    """
+    return f" it is {len(code_lines(ask))} lines" if read_on_its_own(ask) else ""
 
 
 def _many(ask: Selection) -> str:

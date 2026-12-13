@@ -12,10 +12,13 @@ from plyngent.cli.render import (
     _PERSIST_SENTENCES,
     _REFUSALS,
     _STOPPED_BY,
+    LONG_BLOCK,
     Shown,
+    code_lines,
     notice,
     question,
     question_line,
+    read_on_its_own,
     render,
     styled,
     unfinished,
@@ -173,6 +176,26 @@ def test_a_question_about_code_shows_the_code_under_its_sentence() -> None:
     assert question(asked) == "run this program? [y/n]\n  for name in names:\n      print(name)"
     assert question_line(asked) == "run this program? [y/n]", (
         "a frontend with somewhere else to put the code asks the sentence alone"
+    )
+
+
+def test_a_block_at_the_threshold_is_still_shown_under_its_sentence() -> None:
+    """The threshold is a number of rows, and a block of exactly that many is one a person reads here."""
+    asked = Confirmation(prompt="run this script?", executable_code="\n".join("word" for _ in range(LONG_BLOCK)))
+
+    assert not read_on_its_own(asked)
+    assert question_line(asked) == "run this script? [y/n]"
+    assert question(asked).count("\n") == LONG_BLOCK, "the sentence and every row of the block"
+
+
+def test_a_block_past_the_threshold_says_how_long_it_is_and_is_read_elsewhere() -> None:
+    """Past it the sentence stands alone, with the one number that decides whether to open the whole text."""
+    asked = Confirmation(prompt="run this script?", executable_code="\n".join("word" for _ in range(LONG_BLOCK + 1)))
+
+    assert read_on_its_own(asked)
+    assert question_line(asked) == f"run this script? it is {LONG_BLOCK + 1} lines [y/n]"
+    assert code_lines(asked) == tuple("word" for _ in range(LONG_BLOCK + 1)), (
+        "the pager is handed the text as the lines it is, with nothing reflowed"
     )
 
 
