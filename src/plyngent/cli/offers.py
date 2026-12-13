@@ -134,6 +134,7 @@ def _question(raw: Mapping[str, Any], *, title: str) -> Confirmation | FreeText 
                 severity=Severity(str(raw.get("severity") or Severity.CONFIRM)),
                 label=label,
                 executable_code=_text(raw, "executable_code"),
+                language=_text(raw, "language"),
             )
         case "selection" if options:
             return Selection(

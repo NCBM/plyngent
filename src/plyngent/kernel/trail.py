@@ -409,6 +409,7 @@ class Consent(Struct, tag=CONSENT_TAG, frozen=True, kw_only=True):
 
     ``executable_code`` is the code the person was shown, when the question was about code: what they
     agreed to is the text they read, and a row holding only the sentence would not say which program ran.
+    ``language`` is what that text was written in, so a reader of this row can show it as it was shown.
     """
 
     turn: int = 0
@@ -418,6 +419,7 @@ class Consent(Struct, tag=CONSENT_TAG, frozen=True, kw_only=True):
     severity: str = ""
     question: str = ""
     executable_code: str = ""
+    language: str = ""
     by: str = ""
     policy: str = ""
     accepted: bool | None = None

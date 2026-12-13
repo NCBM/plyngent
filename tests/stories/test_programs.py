@@ -178,6 +178,7 @@ async def test_the_code_a_shell_will_run_is_in_the_question_and_in_the_record(st
 
     (question,) = story.questions()
     assert question.executable_code == "echo one", "the text that will run is the text that was shown"
+    assert question.language == "sh", "and what it is written in, said by the side that knows the tool"
     assert question.prompt.endswith("runs code given on its own command line, and its code is below")
     assert any("  echo one" in line for line in story.notices()), "and the block is on the screen under the sentence"
     rows = [row.payload for row in await story.host.trail.entries(story.session)]
@@ -185,6 +186,7 @@ async def test_the_code_a_shell_will_run_is_in_the_question_and_in_the_record(st
     assert (consent.tool, consent.executable_code) == ("execute", "echo one"), (
         "the record says which program the person was shown, and not only that they said yes"
     )
+    assert consent.language == "sh", "and it says what the text was written in, so a reader can paint it"
 
 
 async def test_a_script_the_call_will_read_is_the_code_in_the_question(story_with: Scripted) -> None:

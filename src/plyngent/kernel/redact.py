@@ -138,12 +138,16 @@ class Redaction:
 
         ``executable_code`` is the half that matters most here — it is the command itself, it is shown to a
         person before it runs and written into the journal after — and a credential somebody typed into one
-        is exactly the case this exists for.
+        is exactly the case this exists for. ``language`` is copied as it stands: a redacted question is the
+        same question, and the name of a language is not something a rule of words covers.
         """
         if not self.words:
             return question
         if isinstance(question, Confirmation):
             return replaced(
-                question, prompt=self.text(question.prompt), executable_code=self.text(question.executable_code)
+                question,
+                prompt=self.text(question.prompt),
+                executable_code=self.text(question.executable_code),
+                language=question.language,
             )
         return replaced(question, prompt=self.text(question.prompt))

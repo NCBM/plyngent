@@ -267,10 +267,16 @@ class Confirmation(Ask, tag="confirmation", frozen=True, kw_only=True):
     question, which is about an action. It carries that code as it will run, and
     nothing here trims it: how much of it one screen shows is the client's own business, because the person
     agreeing to a program is agreeing to the text they were shown.
+
+    ``language`` is what that text is written in, said by the producer because the producer is the only side
+    that knows: the tool asking for ``sh -c`` knows it is a shell command and a client reading the question
+    does not. Empty means nobody said, and a client that is not told paints the text as plain — a guess from
+    the words would be worse than no colour at all.
     """
 
     default: bool | None = None
     executable_code: str = ""
+    language: str = ""
 
 
 class Selection(Ask, tag="selection", frozen=True, kw_only=True):

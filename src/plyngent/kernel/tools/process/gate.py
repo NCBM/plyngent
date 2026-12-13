@@ -100,7 +100,9 @@ class CommandGate:
         extra = tuple(Reason(Review.OVERWRITE, display(one, root=cwd)) for one in over)
         shown = "\n\n".join(part for part in (code.text, _contents(over, self.env, cwd=cwd)) if part)
         if shown:
-            code = Code(text=shown)
+            # What is shown may be more than the code — a file about to be replaced, a hook — and then it is
+            # not one language any more, so only a block that is the code keeps the name of one.
+            code = Code(text=shown, language=code.language if not over else "")
         self._suggest(node.argv)
         refused = await self._allowed(node.argv, code=code, hooks=hooks, extra=extra)
         if refused is not None:
@@ -291,7 +293,13 @@ async def agreed(
         about = Code(text=unread.text) if unread is not None else code or code_of(unwrap_command(argv).command)
         if not about.text and code is not None:
             about = code
-        answer = await _asked(env, _review_prompt(argv, verdict, where=where, code=about), text=about.text, plan=plan)
+        answer = await _asked(
+            env,
+            _review_prompt(argv, verdict, where=where, code=about),
+            text=about.text,
+            language=about.language,
+            plan=plan,
+        )
         if not answer.accepted:
             return _refusal(answer, about=f"running {shlex.join(argv)}", plan=plan.on)
         if unread is not None and not plan.on and not isinstance(verdict, NeedsHuman):
@@ -328,19 +336,23 @@ def _with_reasons(verdict: Verdict, reasons: tuple[Reason, ...]) -> NeedsHuman |
     return NeedsReview(reasons)
 
 
-async def _asked(env: Env, prompt: str, *, plan: Plan, text: str = "") -> Agreed:
+async def _asked(env: Env, prompt: str, *, plan: Plan, text: str = "", language: str = "") -> Agreed:
     """Put one question to a person, at the level a program is, and answer what they said.
 
     The level is the heaviest either way: a program is the thing this build is most careful about. Plan
     mode puts a deadline of its own on the question, because a run nobody is watching must not wait
     forever, and the question says here what that deadline means: nobody answering is not permission to
     run a program.
+
+    ``language`` is what the text is written in, said because this is the side that knows: it came from the
+    family of interpreter the command names, and a client that paints the text is not the side that does.
     """
     clock = plan.wait_edit_seconds if plan.on else None
     question = Confirmation(
         prompt=prompt,
         severity=Severity.DANGER,
         executable_code=text,
+        language=language,
         timeout=clock,
         timeout_default=None if clock is None else False,
     )

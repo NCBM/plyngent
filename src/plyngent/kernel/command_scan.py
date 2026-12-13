@@ -17,7 +17,7 @@ from __future__ import annotations
 import base64
 import getopt
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import StrEnum
 from typing import TYPE_CHECKING
 
@@ -228,12 +228,25 @@ class _Syntax:
     script: frozenset[str] = frozenset()
     bare: bool = False
     """Its first bare argument is the program text (``awk 'BEGIN{…}'``), and not a file it reads."""
+    language: str = ""
+    """What this family's programs are written in, named the way a highlighter names it (``sh``, ``python``).
+
+    A family that is not named here says nothing, and a client paints its text as plain: this table is where
+    "which interpreter is this" is already decided, so a second table for "which lexer is that" would be two
+    places to disagree. Empty for the families nobody wrote a name for yet.
+    """
 
 
-_SHELL = _Syntax(values=frozenset({"-o", "-O"}), code=frozenset({"-c"}))
-_NODE = _Syntax(values=frozenset({"-r", "-C"}), code=frozenset({"-e", "-p"}))
-_RUBY = _Syntax(values=frozenset({"-I", "-C", "-r", "-E", "-0", "-W"}), code=frozenset({"-e"}))
-_AWK = _Syntax(values=frozenset({"-F", "-i", "-v"}), code=frozenset({"-e"}), script=frozenset({"-f"}), bare=True)
+_SHELL = _Syntax(values=frozenset({"-o", "-O"}), code=frozenset({"-c"}), language="sh")
+_NODE = _Syntax(values=frozenset({"-r", "-C"}), code=frozenset({"-e", "-p"}), language="javascript")
+_RUBY = _Syntax(values=frozenset({"-I", "-C", "-r", "-E", "-0", "-W"}), code=frozenset({"-e"}), language="ruby")
+_AWK = _Syntax(
+    values=frozenset({"-F", "-i", "-v"}),
+    code=frozenset({"-e"}),
+    script=frozenset({"-f"}),
+    bare=True,
+    language="awk",
+)
 """The awk family: ``-e`` carries the program, ``-f`` names a file that does, and a bare argument is the
 program, which is what makes ``awk 'BEGIN{system("sh")}' /etc/passwd`` a command that runs code.
 """
@@ -868,6 +881,10 @@ class Code:
     path: str = ""
     stdin: bool = False
     says: str = ""
+    language: str = ""
+    """What the text is written in, for a client that paints it: the family's own name, and empty for a
+    family that has none.
+    """
 
 
 def code_of(command: Sequence[str]) -> Code:
@@ -891,10 +908,17 @@ def code_of(command: Sequence[str]) -> Code:
         return Code()
     at = _script_at(command, syntax)
     if isinstance(at, Code):
-        return at
-    if at >= len(command):
-        return Code(stdin=True)
-    return Code(text=command[at]) if syntax.bare else Code(path=command[at])
+        answer = at
+    elif at >= len(command):
+        answer = Code(stdin=True)
+    else:
+        answer = Code(text=command[at]) if syntax.bare else Code(path=command[at])
+    # Said once, at the one place every answer passes through: where the code is comes from the walk, and
+    # what it is written in comes from the family the walk looked it up in. An answer that names a file
+    # carries no text to paint, so it says nothing.
+    if not answer.text and not answer.stdin:
+        return answer
+    return replace(answer, language=answer.language or syntax.language)
 
 
 def _script_at(command: Sequence[str], syntax: _Syntax) -> int | Code:

@@ -220,6 +220,7 @@ class LinkHuman(Human):
         default: bool | None = None,
         severity: Severity = Severity.CONFIRM,
         executable_code: str = "",
+        language: str = "",
         site: AskSite | None = None,
         timeout: float | None = None,
     ) -> Agreed:
@@ -233,6 +234,7 @@ class LinkHuman(Human):
             default=default,
             severity=severity,
             executable_code=executable_code,
+            language=language,
             timeout=timeout,
         )
         return as_agreed(await self._link.ask(_placed(question, site)))

@@ -216,6 +216,7 @@ class TurnCtx:
                 severity=str(asked.severity) if isinstance(asked, Confirmation) else "",
                 question=asked.prompt,
                 executable_code=asked.executable_code if isinstance(asked, Confirmation) else "",
+                language=asked.language if isinstance(asked, Confirmation) else "",
                 by=str(answer.by),
                 policy=answer.policy,
                 accepted=answer.accepted if isinstance(answer, Agreed) else None,

@@ -87,6 +87,7 @@ class Human(ABC):
         default: bool | None = None,
         severity: Severity = Severity.CONFIRM,
         executable_code: str = "",
+        language: str = "",
         site: AskSite | None = None,
         timeout: float | None = None,  # noqa: ASYNC109 — the caller's deadline for the question
     ) -> Agreed:
@@ -97,6 +98,7 @@ class Human(ABC):
 
         ``executable_code`` is the code the person is about to allow, when what is being allowed is code:
         it travels with the question because the channel that shows it decides nothing about it.
+        ``language`` is what that text is written in, and it travels the same way for the same reason.
         """
 
     @abstractmethod
@@ -162,6 +164,7 @@ class Human(ABC):
                     default=question.default,
                     severity=question.severity,
                     executable_code=question.executable_code,
+                    language=question.language,
                     site=site,
                     timeout=question.timeout,
                 )
@@ -203,11 +206,12 @@ class NoSink(Human):
         default: bool | None = None,
         severity: Severity = Severity.CONFIRM,
         executable_code: str = "",
+        language: str = "",
         site: AskSite | None = None,
         timeout: float | None = None,
     ) -> Agreed:
         """Answer "no", with nothing attached and nobody named."""
-        _ = (prompt, default, severity, executable_code, site, timeout)
+        _ = (prompt, default, severity, executable_code, language, site, timeout)
         return Agreed(by=By.NOBODY)
 
     @override
@@ -306,6 +310,7 @@ class HumanChannel(Component, Human):
         default: bool | None = None,
         severity: Severity = Severity.CONFIRM,
         executable_code: str = "",
+        language: str = "",
         site: AskSite | None = None,
         timeout: float | None = None,
     ) -> Agreed:
@@ -315,6 +320,7 @@ class HumanChannel(Component, Human):
             default=default,
             severity=severity,
             executable_code=executable_code,
+            language=language,
             site=site,
             timeout=timeout,
         )

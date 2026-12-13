@@ -72,7 +72,12 @@ async def run_toolscript(env: Env, args: CodeArgs) -> ToolResult:
         return refused
     answer = as_agreed(
         await env.ask(
-            Confirmation(prompt=_prompt(plan), severity=Severity.DANGER, executable_code=args.code),
+            Confirmation(
+                prompt=_prompt(plan),
+                severity=Severity.DANGER,
+                executable_code=args.code,
+                language="python",
+            ),
             at="consent",
         )
     )
