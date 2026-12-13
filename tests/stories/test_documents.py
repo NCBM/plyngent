@@ -200,7 +200,7 @@ async def test_an_edit_of_what_is_not_in_the_file_points_at_reading_it(story_wit
     note = _file(story, "notes.txt", "a\n")
 
     await story.type("change something that is not there")
-    await story.answer("y")
+    await story.finished()
 
     assert note.read_text(encoding="utf-8") == "a\n", "a call that found nothing changed nothing"
     assert (await _told(story)).splitlines() == [
@@ -416,7 +416,6 @@ async def test_a_range_past_the_end_is_the_arguments(story_with: Scripted) -> No
     _ = _file(story, "notes.txt", "one\ntwo\nthree\n")
 
     await story.type("edit a line that does not exist")
-    await story.answer("y")
     await story.finished()
 
     assert _told_of(story.requests()[-1]) == "start_line 9 is past the end of the file (3 lines)", (
@@ -483,7 +482,7 @@ async def test_a_numbered_edit_refuses_an_edge_line_that_is_not_the_one_there(st
     note = _file(story, "notes.txt", "one\ntwo\nthree\n")
 
     await story.type("edit by the line I remember above the range")
-    await story.answer("y")
+    await story.finished()
 
     said = (await _told(story)).splitlines()
     assert said == [
@@ -514,7 +513,6 @@ async def test_an_anchor_shorter_than_its_line_is_the_arguments(story_with: Scri
     note = _file(story, "notes.txt", f"one\nmid\n{long}\n")
 
     await story.type("name only a corner of the line below")
-    await story.answer("y")
     await story.finished()
 
     assert _told_of(story.requests()[-1]) == (
@@ -564,7 +562,6 @@ async def test_an_anchor_that_disagrees_says_which_way(story_with: Scripted) -> 
     note = _file(story, "notes.txt", "one\ntwo\nthree\n")
 
     await story.type("say the wrong thing about each edge in turn")
-    await story.answer("y")
     await story.finished()
 
     said = tuple(result.splitlines()[0] for result in _results(story.requests()[-1])[1:])
@@ -598,7 +595,6 @@ async def test_a_range_that_is_the_whole_file_names_the_tool_that_replaces_one(s
     _ = _file(story, "notes.txt", "one\n")
 
     await story.type("replace the only line in the file")
-    await story.answer("y")
     await story.finished()
 
     assert _told_of(story.requests()[-1]) == (

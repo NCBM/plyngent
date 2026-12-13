@@ -33,6 +33,7 @@ from plyngent.wire.ask import SEVERITIES, Severity
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable, Iterable, Mapping
+    from pathlib import Path
     from typing import Any
 
     from plyngent.kernel.env import Env
@@ -302,6 +303,17 @@ class ToolSpec:
     locator— is not something a JSON Schema can say about either field alone, and
     checking it in the handler would mean the rule is skipped by every caller that does not reach the
     handler (a replay, a refusal, a program). So it is declared here and run by :meth:`check`.
+    """
+    rehearse: Callable[[Any, tuple[tuple[Role, Path], ...]], ToolResult | None] | None = None
+    """What this call would find out by running, when finding out needs nobody's yes.
+
+    An edit is asked about before it runs, and a call whose anchor names text the file does not have
+    would spend that yes on a failure. The rehearsal is the half of the run that a read decides: the
+    same arguments, the same functions the handler calls, answered as the same :class:`ToolResult`.
+    It runs before the question and only over paths inside the workspace, because a path that needs a
+    grant is agreed to before it is looked at. What it cannot do is change what the handler checks —
+    a file may move between the two, so the run still decides for itself, and a rule that reads this
+    session's own bookkeeping (which lines it was shown) stays the run's alone.
     """
 
     def __post_init__(self) -> None:

@@ -355,6 +355,9 @@ class ToolExecutor:
         """Ask about this call if its declarations say to, then run it — or answer the refusal."""
         spec, args = node.spec, node.args
         assert spec is not None, "a call with nothing to run is answered without reaching here"
+        rehearsed = self._rehearsed(ctx, node)
+        if rehearsed is not None:
+            return rehearsed
         turned_down = await self._approve(ctx, node)
         if turned_down is not None:
             return turned_down
@@ -451,6 +454,25 @@ class ToolExecutor:
         if len(files) > SWEEP_PATHS:
             return _Swept(counted=len(files))
         return _Swept(changed=await store.differing(await store.head(scope=scope), files, scope=scope))
+
+    def _rehearsed(self, ctx: TurnCtx, node: _Call) -> ToolResult | None:
+        """What this call would find by running, when finding it costs nobody a question.
+
+        A call is put to a person before it runs, so a call that cannot work spends that yes on a
+        failure: the model wrote an anchor from memory, the person agreed, and nothing was written. The
+        half of the run a read decides therefore goes first, and it is the tool's own worst case —
+        :attr:`~plyngent.kernel.toolspec.ToolSpec.rehearse`.
+
+        Only paths inside the workspace are read. A path outside it is agreed to before it is looked at
+        (:meth:`_approve` says why), so a call that holds one waits for its question like any other.
+        """
+        spec = node.spec
+        if spec is None or spec.rehearse is None:
+            return None
+        root = ctx.host.workspace.root
+        if not all(item.path.is_relative_to(root) for item in node.held):
+            return None
+        return spec.rehearse(node.args, tuple((item.role, item.path) for item in node.held))
 
     async def _approve(self, ctx: TurnCtx, node: _Call) -> ToolResult | None:
         """Put this call to a person when its posture says to; ``None`` when nothing has to be asked.

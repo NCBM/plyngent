@@ -32,6 +32,55 @@ async def _asked(story: Story) -> tuple[Entry, ...]:
     return tuple(entry for entry in rows if isinstance(entry.payload, Consent))
 
 
+async def test_an_edit_whose_anchor_is_not_there_is_answered_without_a_question(story_with: Scripted) -> None:
+    """A yes is spent on a call that could never have written anything, and the model wrote the anchor.
+
+    The text a replacement names is the model's memory of what it read, so "the file does not have it"
+    is the ordinary mistake. Nobody is asked about it: the answer is the one the run would have given,
+    and the file is untouched either way.
+    """
+    story = await story_with(
+        calling("edit_replace", {"path": "notes.txt", "old_string": "one", "new_string": "two"}),
+        text("done"),
+    )
+    _ = (story.workspace / "notes.txt").write_text("uno", encoding="utf-8")
+
+    await story.type("change the note")
+
+    await story.until("edit_replace failed: old_string not found in notes.txt")
+    assert story.questions() == (), "a call that could not have worked was not put to anybody"
+    assert (story.workspace / "notes.txt").read_text(encoding="utf-8") == "uno"
+
+
+async def test_a_numbered_edit_whose_anchors_moved_is_answered_without_a_question(story_with: Scripted) -> None:
+    """The same for the two lines a numbered edit repeats: an anchor that is not there answers first."""
+    above = "a" * 60
+    story = await story_with(
+        calling("read", {"path": "notes.txt", "with_lineno": True}),
+        calling(
+            "edit_lineno",
+            {
+                "path": "notes.txt",
+                "start_line": 2,
+                "end_line": 2,
+                "new_content": "changed\n",
+                "before": "a" * 59 + "b",
+                "after": None,
+            },
+        ),
+        text("done"),
+    )
+    note = story.workspace / "notes.txt"
+    _ = note.write_text(f"{above}\nsecond\n", encoding="utf-8")
+
+    await story.type("change the middle")
+    await story.finished()
+
+    assert "edit_lineno refused: notes.txt: line 1 does not end with what before gave" in story.screen(), story.screen()
+    assert story.questions() == (), "a call whose anchor disagrees with the file was not put to anybody"
+    assert note.read_text(encoding="utf-8") == f"{above}\nsecond\n"
+
+
 async def test_a_write_asks_once_for_a_path_and_again_for_another(story_with: Scripted) -> None:
     story = await story_with(
         calling("edit_replace", {"path": "notes.txt", "old_string": "one", "new_string": "two"}),

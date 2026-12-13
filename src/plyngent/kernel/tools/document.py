@@ -629,11 +629,7 @@ async def edit_replace(env: Env, args: EditReplaceArgs) -> ToolResult:
     except OSError as exc:
         return ToolResult.of(Failure.of(exc), f"edit failed: {exc}", effects=Effects(changed=(target,)))
     if applied.found == 0:
-        return ToolResult.of(
-            Failure.MISSING,
-            f"old_string not found in {args.path}",
-            hints=(Hint(tool=READ.name, given=(("path", args.path),), why="see what is there now"),),
-        )
+        return _no_match(args)
     change = f" ('{_excerpt(args.old_string)}' → '{_excerpt(args.new_string)}')"
     unit = "occurrence" if applied.replaced == 1 else "occurrences"
     summary = f"replaced {applied.replaced} {unit} in {args.path}{change}"
@@ -687,6 +683,61 @@ def _excerpt(text: str, limit: int = 40) -> str:
     return one if len(one) <= limit else one[:limit] + "…"
 
 
+def _written(held: tuple[tuple[Role, Path], ...]) -> Path | None:
+    """The one path this call writes, or ``None`` when it named a number of them."""
+    written = [path for role, path in held if role is Role.WRITE]
+    return written[0] if len(written) == 1 else None
+
+
+def _no_match(args: EditReplaceArgs) -> ToolResult:
+    """What a replacement answers when the text it names is not in the file at all."""
+    return ToolResult.of(
+        Failure.MISSING,
+        f"old_string not found in {args.path}",
+        hints=(Hint(tool=READ.name, given=(("path", args.path),), why="see what is there now"),),
+    )
+
+
+def _rehearse_replace(args: EditReplaceArgs, held: tuple[tuple[Role, Path], ...]) -> ToolResult | None:
+    """Whether this replacement has anything to replace, decided before anybody is asked.
+
+    The anchor is text the model wrote out of what it read earlier, so "the file does not have it" is
+    the ordinary mistake and not the accident. Asked first, that mistake costs a person a question and
+    a yes; answered here, it costs a read the call would have made anyway. Only zero matches answers:
+    one match is a file to change, and whether the change is the one meant is not this call's question.
+    """
+    target = _written(held)
+    if target is None:
+        return None
+    try:
+        with target.open(encoding="utf-8", errors="replace", newline="") as handle:
+            text = handle.read()
+    except OSError:
+        return None
+    return None if _count(text, args.old_string) else _no_match(args)
+
+
+def _rehearse_lineno(args: EditLinenoArgs, held: tuple[tuple[Role, Path], ...]) -> ToolResult | None:
+    """Whether this numbered edit can be made at all, decided before anybody is asked.
+
+    Both refusals are already decided without writing: the range against the file's length, and the two
+    anchors against the lines they repeat. The same two functions are what the run calls, so an answer
+    here and an answer there are one sentence, and the file having moved in between is the run's
+    business rather than this one's.
+    """
+    target = _written(held)
+    if target is None:
+        return None
+    try:
+        lines = _lines_of(target)
+    except OSError:
+        return None
+    unappliable = _unappliable(args, len(lines))
+    if unappliable is not None:
+        return ToolResult.of(Failure.ARGS, unappliable)
+    return _unanchored(args, lines)
+
+
 EDIT_REPLACE = ToolSpec(
     name="edit_replace",
     group=Group.DOCUMENT,
@@ -695,6 +746,7 @@ EDIT_REPLACE = ToolSpec(
     uses=Res.PATHS,
     mutates=Mutation.WORKSPACE,
     roles={"path": Role.WRITE},
+    rehearse=_rehearse_replace,
 )
 
 
@@ -1021,6 +1073,7 @@ EDIT_LINENO = ToolSpec(
     uses=Res.PATHS,
     mutates=Mutation.WORKSPACE,
     roles={"path": Role.WRITE},
+    rehearse=_rehearse_lineno,
 )
 
 DOCUMENTS = ToolSpec(
