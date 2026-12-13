@@ -69,13 +69,17 @@ class Grid:
     """What a terminal would be showing, from the bytes it was sent.
 
     Only what this display actually writes is understood: a carriage return, a line feed, a backspace, the
-    four cursor moves, and the two erases. Anything else — a color, a mode, a title — is read far enough to
-    know it is not one of those, and then dropped, because it changes nothing about which character stands
-    in which cell.
+    four cursor moves, the two erases, and the alternate screen. Anything else — a color, a mode, a title —
+    is read far enough to know it is not one of those, and then dropped, because it changes nothing about
+    which character stands in which cell.
 
     A full row leaves the cursor *on* its last cell with a wrap pending, which is the terminal's own rule
     and the reason a row exactly as wide as the screen is not two rows: the next character, not this one,
     is what moves down.
+
+    The alternate screen is a second buffer and nothing more: what stood on the first is kept as it was, with
+    its own cursor, and coming back puts both back. Whichever of the two is showing is ``self._rows``, so
+    every write below goes to the screen and none of it has to ask which screen that is.
     """
 
     width: int
@@ -83,6 +87,8 @@ class Grid:
     row: int
     col: int
     _rows: list[list[str]]
+    _other: list[list[str]] | None
+    _other_caret: tuple[int, int, bool]
     _wrap: bool
 
     def __init__(self, width: int, height: int) -> None:
@@ -91,6 +97,8 @@ class Grid:
         self.row = 0
         self.col = 0
         self._rows = [[" "] * width for _ in range(height)]
+        self._other = None
+        self._other_caret = (0, 0, False)
         self._wrap = False
 
     def caret_at_the_bottom(self) -> None:
@@ -101,6 +109,11 @@ class Grid:
         everything the person was doing before, and none of it is this client's to draw over.
         """
         self.row, self.col, self._wrap = self.height - 1, 0, False
+
+    @property
+    def alternate(self) -> bool:
+        """Whether what stands on this grid is the alternate screen rather than the main one."""
+        return self._other is not None
 
     def feed(self, text: str) -> None:
         """Put one stretch of what a terminal was sent onto the screen."""
@@ -145,7 +158,10 @@ class Grid:
 
     def _control(self, params: str, final: str) -> None:
         """One ``CSI`` sequence: a number, sometimes two, and a letter saying what to do with them."""
-        if params.startswith("?") or final in "hlmnq":
+        if params.startswith("?"):
+            self._private(params[1:], final)
+            return
+        if final in "hlmnq":
             return
         numbers = [int(one) if one.isdigit() else 0 for one in params.split(";")] if params else []
         first = numbers[0] if numbers and numbers[0] else 1
@@ -167,6 +183,37 @@ class Grid:
             self._erase_display(numbers[0] if numbers else 0)
         elif final == "K":
             self._erase_line(numbers[0] if numbers else 0)
+
+    def _private(self, modes: str, final: str) -> None:
+        """A ``CSI ? … h``/``l``: which private mode is set, and whether it is being set or cleared.
+
+        One of them changes a cell. ``1049`` is the screen a program takes over, and asking for it is what
+        keeps the history above from being drawn over; the rest — mouse tracking, bracketed paste, the
+        cursor's shape — are read and dropped, like every other sequence that moves nothing.
+        """
+        if final not in "hl" or "1049" not in modes.split(";"):
+            return
+        self._alternate(final == "h")
+
+    def _alternate(self, on: bool) -> None:
+        """Show the other buffer, putting this one away with the cursor it was left at.
+
+        What is put away comes back as it stood; what was left behind does not — taking the screen again is
+        a blank screen, so the buffer let go of on the way out is dropped rather than kept. A terminal does
+        not nest these either: asking for the screen already showing changes nothing, which is what keeps a
+        stray sequence from trading the two buffers for ever.
+        """
+        if on == (self._other is not None):
+            return
+        here = (self.row, self.col, self._wrap)
+        if on:
+            self._rows, self._other = [[" "] * self.width for _ in range(self.height)], self._rows
+            self.row, self.col, self._wrap = 0, 0, False
+        else:
+            back, self._other = self._other, None
+            self._rows = self._rows if back is None else back
+            self.row, self.col, self._wrap = self._other_caret
+        self._other_caret = here
 
     def _erase_display(self, mode: int) -> None:
         if mode == 2:
