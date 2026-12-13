@@ -57,7 +57,18 @@ from prompt_toolkit.history import FileHistory, History
 from prompt_toolkit.input import create_input
 
 from plyngent.cli.grammar import SlashCompleter
-from plyngent.cli.render import DEFAULT_FOCUS, Shown, code_block, question_line
+from plyngent.cli.render import (
+    DEFAULT_FOCUS,
+    NO,
+    READ_OPTIONS,
+    VIEW,
+    YES,
+    Shown,
+    code_block,
+    code_lines,
+    question_line,
+    read_on_its_own,
+)
 from plyngent.cli.render import question as question_text
 from plyngent.cli.terminal import Terminal, Took
 from plyngent.wire.ask import Agreed, By, Confirmation, FreeText, Picked, Secret, Selection, Written, unanswered
@@ -506,6 +517,8 @@ class PromptEditor:
         """
         if isinstance(question, Selection):
             return await self._menu(question)
+        if isinstance(question, Confirmation) and read_on_its_own(question):
+            return await self._viewable(question)
         default, secret = _offer(question, taken)
         await self._said(code_block(question))
         with self._not_remembered():
@@ -516,6 +529,33 @@ class PromptEditor:
                 answering=True,
             )
         return _turned(took, text)
+
+    async def _viewable(self, question: Confirmation) -> Line:
+        """Ask about a block that is read on a screen of its own: two answers, and View between them.
+
+        The block is not written above the prompt, which is the whole of what this shape is for: it is longer
+        than the screen, and printing it would push the question off the top and leave the text in the
+        scrollback after the answer. ``View`` is not one of the answers — it opens the text, gives the screen
+        back, and asks the same question again — so the pointer lands on the suggested answer every time and
+        a person who closes the pager without choosing has lost nothing.
+        """
+        line = question_line(question, focus=self._focus)
+        while True:
+            took, picked = await self._screen.choose(
+                question=line,
+                options=READ_OPTIONS,
+                multiple=False,
+                default=YES if question.default else NO,
+            )
+            match took:
+                case Took.SAID if picked == VIEW:
+                    await self._screen.view(text="\n".join(code_lines(question)), heading=line)
+                case Took.SAID:
+                    return Typed("y" if picked == YES else "n")
+                case Took.TAKEN | Took.ENDED:
+                    return EndOfInput()
+                case Took.CANCELLED:
+                    return Cancelled()
 
     async def _menu(self, question: Selection) -> Line:
         """One choice from a menu, by moving a pointer — several of them, by checking them.

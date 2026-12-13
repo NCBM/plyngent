@@ -122,6 +122,17 @@ DEFAULT_FOCUS = "main"
 
 CODE_INDENT = "  "
 
+YES = "Yes"
+VIEW = "View"
+NO = "No"
+READ_OPTIONS = (YES, VIEW, NO)
+"""The three things a person may do when a question's code is longer than the screen it stands on.
+
+``View`` is not an answer: it opens the block on a screen of its own and comes back to the same question.
+The other two are the words this program answers every yes-or-no question with, so what a menu takes is the
+line a person could have typed.
+"""
+
 LONG_BLOCK = 24
 """How many lines of code a question shows under its sentence before the block goes to a screen of its own.
 
