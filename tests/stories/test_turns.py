@@ -490,6 +490,32 @@ async def test_a_connection_the_wire_dropped_is_asked_again(story_with: Scripted
     assert "it worked" in story.screen(), "the second attempt is the one that answered"
 
 
+async def test_a_retry_does_not_make_a_call_that_already_ran(story_with: Scripted) -> None:
+    """The turn that is asked again reads the chain it left, and the call in it is not made a second time.
+
+    A call that ran before the connection went away has its result written down, so the retry continues
+    from that result: one line reaches the file, and one question reaches the person. The shell is the
+    witness on purpose — this build asks about one every time, so a call made twice would be two asks.
+    """
+    story = await story_with(
+        calling("execute", {"steps": [{"argv": ["sh", "-c", "echo one >> count.txt"]}], "intention": "note it"}),
+        Failing(Failure.NETWORK, "local could not be reached: connection reset"),
+        text("done"),
+    )
+
+    await story.type("leave a note")
+    await story.answer("y")
+    await story.until("Turn 2 auto-retry 1/4 in 5s")
+    await story.finished(2, patience=15)
+
+    assert (story.workspace / "count.txt").read_text() == "one\n", "the command ran once"
+    assert len(story.questions()) == 1, "and the same call was not put to the person again"
+    _asked, _failed, retried = story.requests()
+    assert any(isinstance(message, Result) for message in retried.messages), (
+        "the retry reads the result the call wrote, which is the thing it must not do twice"
+    )
+
+
 async def test_a_rate_limit_is_waited_out_as_long_as_the_endpoint_asked(story_with: Scripted) -> None:
     """A meter that says how long to wait outranks the ladder, and the wait is said before it starts.
 
