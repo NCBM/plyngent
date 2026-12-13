@@ -485,7 +485,7 @@ class ToolExecutor:
             asking.posture, remember=asking.remember, key=scoped, severity=asking.severity
         ):
             return None
-        question = f"allow {spec.name}" + (f" on {subjects}" if subjects else "") + "?"
+        question = f"Allow {spec.name}" + (f" on {subjects}" if subjects else "") + "?"
         # Plan mode is the one case here that puts a clock on the question, and it says what that clock
         # means: nobody answering is not permission to write. Every other question is a person's to
         # answer in their own time, so it says nothing about silence and the level's table stands.

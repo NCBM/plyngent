@@ -72,11 +72,11 @@ async def test_a_program_on_a_terminal_is_written_to_and_read_back(story_with: S
     (_, first, second, written, read, closed) = story.requests()
     opened, used = _session_id(first), _session_id(second)
     assert used != opened, "two terminals were opened, so neither number is the only one that could work"
-    asked = f"run {shlex.join(shell)} on a terminal? sh runs code given on its own command line, and its code is below"
+    asked = f"Run {shlex.join(shell)} on a terminal? sh runs code given on its own command line, and its code is below"
     assert [question.prompt for question in story.questions()] == [
         asked,
         asked,
-        f"change PTY session {used}, which is still running?",
+        f"Change PTY session {used}, which is still running?",
     ], "the two shells are asked about as code, and the write once"
     assert [question.executable_code for question in story.questions()][:2] == [shell[-1], shell[-1]], (
         "what the shell will read is in the question, so the person reads the program they allow"
@@ -213,7 +213,7 @@ async def test_keys_are_what_a_terminal_reads_and_a_typo_is_reported(story_with:
     opened, keys, written, read, bad = story.requests()[1:6]
     session = _session_id(opened)
     assert [question.prompt for question in story.questions()] == [
-        f"change PTY session {session}, which is still running?"
+        f"Change PTY session {session}, which is still running?"
     ], "the first write into a live process is agreed to, and the second one is not asked about again"
     assert told(keys) == (f"wrote 3 chars to session {session}\nsession_id={session}\nwrote=3 chars"), (
         "a marker is a key, not the four characters"
@@ -241,7 +241,7 @@ async def test_closing_a_terminal_that_is_still_running_is_a_question(story_with
     (_, opened, closed) = story.requests()
     session = _session_id(opened)
     assert [question.prompt for question in story.questions()] == [
-        f"change PTY session {session}, which is still running?"
+        f"Change PTY session {session}, which is still running?"
     ], "there is a process in there, so closing it is not the same as closing a finished one"
     assert told(closed) == f"the human did not allow changing PTY session {session}", told(closed)
     assert f"close_pty refused: the human did not allow changing PTY session {session}" in story.screen(), (
@@ -280,7 +280,7 @@ async def test_a_denylisted_program_is_asked_about_before_a_terminal_starts(stor
 
     (_, refused) = story.requests()
     assert [question.prompt for question in story.questions()] == [
-        "run 'rm' on a terminal? it is on the command denylist"
+        "Run 'rm' on a terminal? it is on the command denylist"
     ], "the program decides whether anybody is asked, and it is asked before anything starts"
     assert story.questions()[0].severity is Severity.DANGER, "a program that is on a denylist is not asked lightly"
     assert told(refused) == "the human did not allow running 'rm'", told(refused)
@@ -303,7 +303,7 @@ async def test_a_conversation_s_own_room_is_a_question_asked_once(story_with: Sc
     await story.finished()
 
     assert [question.prompt for question in story.questions()] == [
-        "open another PTY session? this one already has 2"
+        "Open another PTY session? this one already has 2"
     ], "the third was asked about and the fourth was not: the yes is the conversation's, not the call's"
     (_, first, second, third, fourth) = story.requests()
     assert len({_session_id(first), _session_id(second), _session_id(third), _session_id(fourth)}) == 4

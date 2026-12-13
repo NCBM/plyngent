@@ -284,8 +284,8 @@ async def test_every_hop_is_a_destination_of_its_own(story_with: Scripted, serve
     await _run(story, agree=2)
 
     assert [question.prompt.split("?")[0] for question in story.questions()] == [
-        f"may I send GET to {start}",
-        f"may I send GET to {landing}",
+        f"May I send GET to {start}",
+        f"May I send GET to {landing}",
     ], "a redirect is a second machine at a second port, so it is a second question"
     assert {question.severity for question in story.questions()} == {Severity.DANGER}, (
         "reaching the machine's own network is the level nothing here can undo"

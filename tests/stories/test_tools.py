@@ -585,7 +585,7 @@ async def test_replacing_a_file_is_refused_with_the_one_value_that_allows_it(sto
     )
     assert existing.read_text(encoding="utf-8") == "new"
     assert _told_of(replaced).startswith("wrote 3 chars to notes.txt")
-    assert [question.prompt for question in story.questions()] == ["allow write_file on notes.txt?"] * 2, (
+    assert [question.prompt for question in story.questions()] == ["Allow write_file on notes.txt?"] * 2, (
         "the second call replaces a file that was already there, and a replacement is not an ordinary write"
     )
 

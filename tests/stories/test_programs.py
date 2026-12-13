@@ -65,7 +65,7 @@ async def test_a_denylisted_program_that_can_be_taken_back_is_asked_about_once(s
     await story.finished()
 
     (_, first, second) = story.requests()
-    assert [question.prompt for question in story.questions()] == ["run 'chmod'? it is on the command denylist"], (
+    assert [question.prompt for question in story.questions()] == ["Run 'chmod'? it is on the command denylist"], (
         "one program, one question: the yes is remembered for the host, not for the call"
     )
     assert story.questions()[0].severity is Severity.DANGER, "and it is asked at the level a program is"
@@ -92,8 +92,8 @@ async def test_a_denylisted_program_that_ends_something_is_asked_again_for_every
     await story.finished()
 
     assert [question.prompt for question in story.questions()] == [
-        "run 'rm'? it is on the command denylist",
-        "run 'rm'? it is on the command denylist",
+        "Run 'rm'? it is on the command denylist",
+        "Run 'rm'? it is on the command denylist",
     ], "the same program is asked about twice, because a yes to it is worth one call"
     assert not any((story.workspace / name).exists() for name in ("a.txt", "b.txt"))
 
@@ -139,8 +139,8 @@ async def test_a_branch_that_is_never_reached_is_never_asked_about(story_with: S
 
     (_, ran) = story.requests()
     assert [question.prompt.split("?")[0] for question in story.questions()] == [
-        "run sh -c 'exit 1'",
-        "run sh -c 'echo second'",
+        "Run sh -c 'exit 1'",
+        "Run sh -c 'echo second'",
     ], "one question per node that ran, and the skipped branch's program was never put to anybody"
     assert told(ran).count("cmd=") == 2, "both top-level commands ran, and the branch did not"
     assert (story.workspace / "x.txt").exists()
@@ -161,7 +161,7 @@ async def test_a_shell_is_asked_about_every_time_and_the_answer_is_not_remembere
 
     asked = [question.prompt for question in story.questions()]
     assert len(asked) == 2, "the second call is asked again, and does not trade on the first answer"
-    assert all(prompt.startswith("run sh -c") for prompt in asked), asked
+    assert all(prompt.startswith("Run sh -c") for prompt in asked), asked
     assert all("runs code given on its own command line" in prompt for prompt in asked), "and says why"
 
 

@@ -58,7 +58,7 @@ async def test_a_program_calls_the_tools_in_its_plan_and_prints_what_it_found(st
     assert question.executable_code == _FINDING, "the person was shown the program that ran"
     assert question.severity is Severity.DANGER
     assert question.prompt == (
-        "run a program that calls 1 tool (glob_paths)? a static check found no dunder access in it, "
+        "Run a program that calls 1 tool (glob_paths)? a static check found no dunder access in it, "
         "and every call it makes comes back here"
     ), "and was told what it may call before being shown the text"
 

@@ -103,7 +103,7 @@ async def test_a_question_nobody_answers_at_the_prompt_is_answered_at_the_deskto
     surface.press("y")
     await story.finished()
 
-    assert [one.body for one in surface.shown] == ["allow write_file on notes.txt?"], (
+    assert [one.body for one in surface.shown] == ["Allow write_file on notes.txt?"], (
         "the question reads away from the terminal as the one line it was asked as"
     )
     assert [one.label for one in surface.shown[0].choices] == ["yes", "no"]

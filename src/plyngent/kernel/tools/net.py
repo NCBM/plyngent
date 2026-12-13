@@ -183,7 +183,7 @@ class _Questions:
 
 def _asked(leg: client.Leg, reasons: tuple[policy.Reason, ...]) -> str:
     """The one question a request is asked, with every reason it tripped in the same sentence."""
-    return f"may I send {leg.method} to {leg.url.url}? {'; '.join(text for _kind, text in reasons)}"
+    return f"May I send {leg.method} to {leg.url.url}? {'; '.join(text for _kind, text in reasons)}"
 
 
 def _unagreed(leg: client.Leg, answer: Agreed) -> client.Stopped:

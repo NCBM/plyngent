@@ -1438,6 +1438,46 @@ def test_a_question_with_a_clock_of_its_own_says_what_that_clock_means() -> None
         )
 
 
+def test_a_question_put_to_a_person_starts_with_a_capital_letter() -> None:
+    """A question is a sentence on a screen of sentences, and the rows around it are capitalised.
+
+    What this reads is the literal a producer hands over, so the sentence the executor assembles from a
+    tool's name and its subject is not here — the stories that assert those exact words are what holds that
+    one (``tests/stories/test_approvals.py``). Two kinds of ``prompt=`` are passed by on purpose: a value
+    forwarded from elsewhere (a `prompt` the model itself wrote, the one the ``answer`` tool puts up), and a
+    sentence that opens with a computed value, since then the capital is the value's to have.
+    """
+    root = pathlib.Path(__file__).resolve().parents[1] / "src" / "plyngent"
+    paths = sorted(root.rglob("*.py"))
+    assert paths, "the walk found no modules, so this asserts nothing"
+    seen: list[tuple[str, str]] = []
+    for path in paths:
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if not isinstance(node, ast.Call):
+                continue
+            for keyword in node.keywords:
+                if keyword.arg != "prompt":
+                    continue
+                said = _opening(keyword.value)
+                if said is not None:
+                    seen.append((f"{path.relative_to(root)}:{node.lineno}", said))
+
+    assert seen, "no question is built anywhere, so this asserts nothing"
+    wrong = [f"{where}: {said!r}" for where, said in seen if not said[:1].isupper()]
+    assert wrong == [], "a question a person reads begins with a capital letter, like every row around it"
+
+
+def _opening(value: ast.expr) -> str | None:
+    """The words one ``prompt=`` starts with, when it starts with words at all."""
+    if isinstance(value, ast.Constant):
+        return value.value if isinstance(value.value, str) else None
+    if isinstance(value, ast.JoinedStr) and value.values:
+        first = value.values[0]
+        if isinstance(first, ast.Constant) and isinstance(first.value, str):
+            return first.value
+    return None
+
+
 # -- the skill tools: a group that exists only when there is somewhere to look -------------
 # Five tools whose whole group is conditional, which is the second kind of conditional tool this kernel
 # has (the net group was the first). What exists is decided where the set is assembled, so what each

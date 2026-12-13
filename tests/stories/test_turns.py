@@ -213,7 +213,7 @@ async def test_an_aside_answers_beside_the_conversation_and_stays_out_of_it(stor
     assert [message.text for message in next_turn.messages] == ["carry on"], (
         "the aside is not part of the conversation the next request carries"
     )
-    assert story.questions()[0].prompt == "keep this in the main conversation?"
+    assert story.questions()[0].prompt == "Keep this in the main conversation?"
     assert story.questions()[0].default is False, "and an empty line keeps it out, which is the quiet answer"
 
 

@@ -653,7 +653,7 @@ class TurnRunner:
             await state.ctx.ask(
                 Selection(
                     prompt=(
-                        f"this turn has run {counted(self._ran, 'round')}, which is the "
+                        f"This turn has run {counted(self._ran, 'round')}, which is the "
                         f"{counted(limit, 'round')} this program asks about — keep going?"
                     ),
                     options=(again, NO_MORE_ROUNDS, STOP_ROUNDS),
@@ -697,7 +697,7 @@ class TurnRunner:
         ctx = state.ctx
         agreed = as_agreed(
             await ctx.ask(
-                Confirmation(prompt="keep this in the main conversation?", default=False, severity=Severity.CONFIRM),
+                Confirmation(prompt="Keep this in the main conversation?", default=False, severity=Severity.CONFIRM),
                 tool="",
                 call=("aside",),
             )

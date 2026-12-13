@@ -273,7 +273,7 @@ async def _consent(env: Env, session: PtySession) -> ToolResult | None:
     answer = as_agreed(
         await env.ask(
             Confirmation(
-                prompt=f"change PTY session {session.session_id}, which is still running?",
+                prompt=f"Change PTY session {session.session_id}, which is still running?",
                 severity=Severity.CONFIRM,
             ),
             at="consent",
@@ -317,7 +317,7 @@ async def _room(env: Env) -> ToolResult | None:
     answer = as_agreed(
         await env.ask(
             Confirmation(
-                prompt=f"open another PTY session? this one already has {env.pty.max_per_session}",
+                prompt=f"Open another PTY session? this one already has {env.pty.max_per_session}",
                 severity=Severity.CONFIRM,
             ),
             at="room",

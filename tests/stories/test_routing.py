@@ -637,7 +637,7 @@ async def test_a_client_with_no_memory_asks_which_model_to_ask_for(tmp_path: Pat
     await story.type("a thought")
     await story.finished()
 
-    assert [question.prompt for question in story.editor.asked] == ["which model should local answer with"]
+    assert [question.prompt for question in story.editor.asked] == ["Which model should local answer with"]
     assert story.requests()[-1].model == "big"
     assert read(profile) == Profile(route="local", model="big"), "and the next run says it without asking"
 
@@ -670,7 +670,7 @@ async def test_a_route_that_describes_no_model_asks_a_person_for_the_id(tmp_path
     await story.type("a thought")
     await story.finished()
 
-    assert [question.prompt for question in story.editor.asked] == ["which model should local answer with"]
+    assert [question.prompt for question in story.editor.asked] == ["Which model should local answer with"]
     assert site.asked == ["/v1/models"], "the endpoint was asked first, and it had nothing to offer"
     assert story.requests()[-1].model == "some-id", "the id the person gave is what the endpoint is asked for"
     assert read(profile) == Profile(route="local", model="some-id"), "and it is remembered like any other"

@@ -145,7 +145,7 @@ async def wait(env: Env, args: WaitArgs) -> ToolResult:
         await asyncio.sleep(args.seconds)
         return ToolResult.ok(f"waited {limit}: nobody is at a terminal to say anything")
     answer = as_written(
-        await env.ask(FreeText(prompt=f"waiting up to {limit} — {args.intention}", timeout=args.seconds), at="wait")
+        await env.ask(FreeText(prompt=f"Waiting up to {limit} — {args.intention}", timeout=args.seconds), at="wait")
     )
     match answer.text:
         case None:

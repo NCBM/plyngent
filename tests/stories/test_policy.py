@@ -44,7 +44,7 @@ async def test_a_policy_that_says_yes_stops_at_the_question_nothing_undoes(story
     await story.answer("n")
     await story.finished()
 
-    assert [question.prompt for question in story.questions()] == ["allow delete_path on notes.txt?"], (
+    assert [question.prompt for question in story.questions()] == ["Allow delete_path on notes.txt?"], (
         "the light and the ordinary question were answered; the one nothing here can undo was not"
     )
     assert (story.workspace / "notes.txt").read_text(encoding="utf-8") == "hello"
@@ -146,7 +146,7 @@ async def test_the_switch_can_be_turned_off_and_the_next_question_waits_for_a_pe
     await story.answer("y")
     await story.finished()
 
-    assert [question.prompt for question in story.questions()] == ["allow write_file on notes.txt?"], (
+    assert [question.prompt for question in story.questions()] == ["Allow write_file on notes.txt?"], (
         "the switch was off before the question came, so the person was asked it"
     )
     assert (story.workspace / "notes.txt").read_text(encoding="utf-8") == "hi"

@@ -355,7 +355,7 @@ def _denylist_prompt(entry: str, *, where: str) -> str:
     ``reboot``.
     """
     place = f" {where}" if where else ""
-    return f"run {entry!r}{place}? it is on the command denylist"
+    return f"Run {entry!r}{place}? it is on the command denylist"
 
 
 def _review_prompt(argv: list[str], verdict: NeedsHuman | NeedsReview, *, where: str, code: Code) -> str:
@@ -364,7 +364,7 @@ def _review_prompt(argv: list[str], verdict: NeedsHuman | NeedsReview, *, where:
     says = "; ".join(_reason_says(reason, code) for reason in verdict.reasons)
     if not isinstance(verdict, NeedsReview):
         says = f"{says} — and {', '.join(map(repr, verdict.keys))} is on the command denylist"
-    return f"run {shlex.join(argv)}{place}? {says}"
+    return f"Run {shlex.join(argv)}{place}? {says}"
 
 
 def _reason_says(reason: Reason, code: Code) -> str:

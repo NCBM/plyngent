@@ -341,7 +341,7 @@ async def request_directory_access(env: Env, args: AccessArgs) -> ToolResult:
     answer = as_agreed(
         await env.ask(
             Confirmation(
-                prompt=f"allow {args.mode.value} on {shown} for this conversation?",
+                prompt=f"Allow {args.mode.value} on {shown} for this conversation?",
                 # A grant reaches past the workspace, which is the row of the table that says ``danger``:
                 # what it hands out outlives this call, and nothing here can check what is done through it.
                 severity=Severity.DANGER,

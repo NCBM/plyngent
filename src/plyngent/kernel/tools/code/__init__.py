@@ -84,7 +84,7 @@ async def run_toolscript(env: Env, args: CodeArgs) -> ToolResult:
 def _prompt(plan: Mapping[str, ToolSpec]) -> str:
     """What a person is asked about a program: what it may call, and what was checked about its text."""
     return (
-        f"run a program that calls {said(plan)}? a static check found no dunder access in it, "
+        f"Run a program that calls {said(plan)}? a static check found no dunder access in it, "
         "and every call it makes comes back here"
     )
 

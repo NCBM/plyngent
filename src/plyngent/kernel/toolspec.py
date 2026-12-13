@@ -284,7 +284,7 @@ class ToolSpec:
     """
     subject: str = ""
     """Which argument names what this call is *about*, so the question a person is asked can say it:
-    ``skill_create`` names its ``name``, and the person reads "allow skill_create on tidy-notes?".
+    ``skill_create`` names its ``name``, and the person reads "Allow skill_create on tidy-notes?".
     The value has to be a string, and empty means nothing to say — the same rule a subjectless call
     has, since "about nothing" is not something a question can be about.
     """

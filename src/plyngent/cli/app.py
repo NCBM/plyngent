@@ -1312,7 +1312,7 @@ class App:
         """
         question = Selection(
             session=self.session,
-            prompt=f"which model should {table.route} answer with",
+            prompt=f"Which model should {table.route} answer with",
             options=tuple(names),
             default=names[0],
         )
@@ -1327,7 +1327,7 @@ class App:
         checks it — which ids exist is the endpoint's answer, and a turn that names one it does not have
         is refused with its own sentence.
         """
-        question = FreeText(session=self.session, prompt=f"which model should {table.route} answer with")
+        question = FreeText(session=self.session, prompt=f"Which model should {table.route} answer with")
         answer = await self._at_the_cursor(question)
         return (answer.text or "").strip() if isinstance(answer, Written) else ""
 

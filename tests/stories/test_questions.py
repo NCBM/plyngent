@@ -214,7 +214,7 @@ async def test_a_wait_comes_back_with_what_the_person_wrote(story_with: Scripted
 
     assert "wait ok: the person wrote: read it, go ahead" in story.screen()
     question = story.questions()[0]
-    assert question.prompt.startswith("waiting up to 30s — "), "what they read says how long it lasts"
+    assert question.prompt.startswith("Waiting up to 30s — "), "what they read says how long it lasts"
     assert "they are reading the plan" in question.prompt, "and why the model is waiting"
 
 

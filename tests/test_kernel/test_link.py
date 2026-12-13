@@ -647,7 +647,7 @@ async def test_a_deadline_the_question_writes_down_is_the_one_exception() -> Non
     """``wait`` is the one question whose clock is its product, and the sentence it asks says so."""
     link = _link()
     try:
-        assert link._patience(FreeText(prompt="waiting up to 5s — are you there?", timeout=5.0)) == 5.0
+        assert link._patience(FreeText(prompt="Waiting up to 5s — are you there?", timeout=5.0)) == 5.0
     finally:
         link.close()
 

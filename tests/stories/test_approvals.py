@@ -46,8 +46,8 @@ async def test_a_write_asks_once_for_a_path_and_again_for_another(story_with: Sc
     await story.answer("y")
 
     assert [question.prompt for question in story.questions()] == [
-        "allow edit_replace on notes.txt?",
-        "allow write_file on other.txt?",
+        "Allow edit_replace on notes.txt?",
+        "Allow write_file on other.txt?",
     ], "the second change to the same path was not asked about again, and a new path was"
     # The last call writes its file on a thread, so the story waits for it to have come back before
     # reading the disk: nothing here may turn "the work has not finished" into an assertion.
@@ -71,8 +71,8 @@ async def test_allowing_a_new_file_does_not_allow_editing_it(story_with: Scripte
     await story.finished()
 
     assert [question.prompt for question in story.questions()] == [
-        "allow write_file on notes.txt?",
-        "allow edit_replace on notes.txt?",
+        "Allow write_file on notes.txt?",
+        "Allow edit_replace on notes.txt?",
     ], "the second change is the same call as the first, and it is the first that had to be agreed to"
     assert (story.workspace / "notes.txt").read_text(encoding="utf-8") == "three\n"
 
@@ -91,7 +91,7 @@ async def test_replacing_a_file_is_asked_about_every_time(story_with: Scripted) 
     for _ in range(3):
         await story.answer("y")
 
-    assert [question.prompt for question in story.questions()] == ["allow write_file on notes.txt?"] * 3, (
+    assert [question.prompt for question in story.questions()] == ["Allow write_file on notes.txt?"] * 3, (
         "the third write is the second replacement, and a replacement is not remembered"
     )
     await story.until("wrote 5 chars to notes.txt")
@@ -129,7 +129,7 @@ async def test_four_calls_asked_at_once_reach_the_person_one_at_a_time(story_wit
     await story.finished()
 
     assert sorted(question.prompt for question in story.questions()) == sorted(
-        f"allow edit_replace on {name}?" for name in _FOUR
+        f"Allow edit_replace on {name}?" for name in _FOUR
     ), "one question per call"
     rows = await _asked(story)
     assert [(row.payload.by, row.payload.accepted) for row in rows] == [("human", True)] * 4, (
@@ -189,12 +189,12 @@ async def test_every_question_put_to_a_person_is_one_row_of_the_journal(story_wi
         ("danger", "human", False),
     ], "the level it was asked at, who answered, and what they said"
     assert [row.payload.question for row in rows] == [
-        "allow write_file on notes.txt?",
-        "allow delete_path on notes.txt?",
+        "Allow write_file on notes.txt?",
+        "Allow delete_path on notes.txt?",
     ], "the question itself, not only the fact that one was asked"
     assert [row.begin_after for row in rows] == [None, None], "a question is a root: no turn continues from one"
     assert {row.id for row in rows} <= set((await story.host.trail.shape(story.session)).roots)
-    assert not [said for request in story.requests() for said in request.messages if said.text.startswith("allow ")], (
+    assert not [said for request in story.requests() for said in request.messages if said.text.startswith("Allow ")], (
         "a model is not told what a person agreed to before its call ran"
     )
 
@@ -242,8 +242,8 @@ async def test_a_yes_to_a_delete_into_the_trash_does_not_cover_the_permanent_one
     await story.finished()
 
     assert [(question.prompt, question.severity) for question in story.questions()] == [
-        ("allow delete_path on notes.txt?", "confirm"),
-        ("allow delete_path on notes.txt?", "danger"),
+        ("Allow delete_path on notes.txt?", "confirm"),
+        ("Allow delete_path on notes.txt?", "danger"),
     ], "a delete into the trash is confirmed, and the same path deleted for good is asked about again"
 
 
@@ -261,8 +261,8 @@ async def test_a_permanent_delete_asks_every_time(story_with: Scripted) -> None:
     await story.answer("y")
 
     assert [question.prompt for question in story.questions()] == [
-        "allow delete_path on gone.txt?",
-        "allow delete_path on gone.txt?",
+        "Allow delete_path on gone.txt?",
+        "Allow delete_path on gone.txt?",
     ], "an irreversible call is not remembered, so the same question comes back"
 
 
@@ -286,8 +286,8 @@ async def test_a_conversation_opened_beside_it_is_asked_the_same_question(story_
     await story.finished(1)  # the beside conversation numbers its own turns from 1
 
     assert [question.prompt for question in story.questions()] == [
-        "allow edit_replace on notes.txt?",
-        "allow edit_replace on notes.txt?",
+        "Allow edit_replace on notes.txt?",
+        "Allow edit_replace on notes.txt?",
     ], "the same call on the same path, asked again because it is another conversation's to answer"
     # The second call ran on a thread: the row that says it is on the screen is the wait for the disk.
     await story.until("replaced 1 occurrence in notes.txt ('two' → 'three')")
@@ -303,7 +303,7 @@ async def test_a_seeded_conversation_is_asked_the_questions_again(story_with: Sc
     await story.answer("y")
     await story.finished(1)  # the copy numbers its own turns from 1
 
-    assert [question.prompt for question in story.questions()] == ["allow edit_replace on notes.txt?"] * 2
+    assert [question.prompt for question in story.questions()] == ["Allow edit_replace on notes.txt?"] * 2
 
 
 async def test_carrying_the_answers_into_the_copy_is_said_on_the_command(story_with: Scripted) -> None:
@@ -314,7 +314,7 @@ async def test_carrying_the_answers_into_the_copy_is_said_on_the_command(story_w
     await _says(story, "copy", "change it again")
     await story.finished(1)  # the copy numbers its own turns from 1
 
-    assert [question.prompt for question in story.questions()] == ["allow edit_replace on notes.txt?"], (
+    assert [question.prompt for question in story.questions()] == ["Allow edit_replace on notes.txt?"], (
         "the answer the source was given covers the copy, so nobody is asked twice about it"
     )
     await story.until("replaced 1 occurrence in notes.txt ('two' → 'three')")
