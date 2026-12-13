@@ -19,6 +19,7 @@ from plyngent_creative.model import calling, text
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
+    from pathlib import Path
 
     from plyngent.kernel.trail import Entry
     from tests.stories.driver import Story
@@ -79,6 +80,34 @@ async def test_a_numbered_edit_whose_anchors_moved_is_answered_without_a_questio
     assert "edit_lineno refused: notes.txt: line 1 does not end with what before gave" in story.screen(), story.screen()
     assert story.questions() == (), "a call whose anchor disagrees with the file was not put to anybody"
     assert note.read_text(encoding="utf-8") == f"{above}\nsecond\n"
+
+
+async def test_an_edit_outside_the_workspace_is_not_read_to_answer_it(story_with: Scripted, tmp_path: Path) -> None:
+    """The one order the rehearsal may not turn around: nothing outside the root is read without a grant.
+
+    The call is answered about the path, which is the fact the workspace owns. That it was not also answered
+    about the anchor is the evidence: a rehearsal that had looked would have said the text was not there.
+    """
+    outside = tmp_path / "elsewhere"
+    outside.mkdir()
+    note = outside / "notes.txt"
+    _ = note.write_text("kept outside\n", encoding="utf-8")
+    story = await story_with(
+        calling(
+            "edit_replace",
+            {"path": "../elsewhere/notes.txt", "old_string": "nothing like this", "new_string": "x"},
+        ),
+        text("done"),
+    )
+
+    await story.type("change the note that is kept outside")
+    await story.finished()
+
+    assert story.questions() == (), "a path the workspace does not hold is not worth a question about its text"
+    said = "\n".join(story.screen())
+    assert "edit_replace refused: path escapes workspace root" in said, story.screen()
+    assert "old_string not found" not in said, "the rehearsal read nothing outside the workspace"
+    assert note.read_text(encoding="utf-8") == "kept outside\n"
 
 
 async def test_a_write_asks_once_for_a_path_and_again_for_another(story_with: Scripted) -> None:
