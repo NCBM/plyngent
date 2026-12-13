@@ -194,6 +194,7 @@ class ToolCatalog:
             disclosed=frozenset(disclosed),
             available=tuple(available),
             gone=tuple(gone),
+            reading=reading,
         )
 
 
@@ -234,6 +235,13 @@ class ToolView:
     gone: tuple[str, ...] = ()
     """The groups this program tried and gave up on, so that the refusal of one can say so. A name here
     is not askable: what a model can do about it is nothing.
+    """
+    reading: bool = False
+    """Whether this view is a turn that writes nothing — an aside.
+
+    A reading view has already dropped every tool that changes anything (:meth:`ToolCatalog.view`), and
+    what it dropped is not a group's absence: the refusal of such a call has to say which of the two it is,
+    and only the view knows.
     """
 
     def __len__(self) -> int:

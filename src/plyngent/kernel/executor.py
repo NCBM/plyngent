@@ -707,7 +707,7 @@ def _prepared(
     for address, call in calls:
         spec = view.get(call.tool)
         if spec is None:
-            unanswered = _unreachable(catalog, call.tool)
+            unanswered = _unreachable(catalog, view, call.tool)
             nodes.append(_Call(segments=address, name=call.tool, spec=None, args=None, refusal=unanswered))
             continue
         args, refusal = _read(spec, call.arguments)
@@ -729,7 +729,12 @@ def _reachable(result: ToolResult, catalog: ToolCatalog, view: ToolView) -> Tool
 
     Nothing else about a hint changes: the reason survives, because the reason is what makes the hint
     worth following, and the argument patch does not, because it belonged to a call nobody can make.
+
+    A turn that writes nothing holds no mutating tool at all, so the rewrite would name the one tool that
+    turn refuses as well: there the hint keeps its own words, and the refusal of that call says why.
     """
+    if view.reading:
+        return result
     if not any(isinstance(part, Hint) and part.tool not in view for part in result.body):
         return result
     body = tuple(_reachable_part(part, catalog, view) for part in result.body)
@@ -771,23 +776,42 @@ def _asking_every_time(node: _Call) -> ToolResult | None:
     )
 
 
-def _unreachable(catalog: ToolCatalog, name: str) -> ToolResult:
-    """What to answer a call naming a tool this session cannot reach.
+def _unreachable(catalog: ToolCatalog, view: ToolView, name: str) -> ToolResult:
+    """What to answer a call naming a tool this turn cannot reach.
 
-    A tool that exists in another group is the interesting case: the model was told there are groups it
     A tool that exists in another group is the interesting case: the model was told there are groups it
     has not been shown, so the answer names the group and the one call that shows it. Naming
     :data:`ASKING` here is this layer's privilege— the tool it names is the one whose
     whole purpose is to be named by the kernel's own refusals.
+
+    An aside is the other case, and it has two of its own: a turn that writes nothing withholds every tool
+    that changes anything, so naming a group would send the model to a call this turn refuses too. What it
+    is told is which of the two it met — a tool this turn withholds for what it does, or a tool in a group
+    nobody has shown, which this turn cannot show either.
     """
     group = catalog.group_of(name)
-    if group is None:
+    spec = catalog.get(name)
+    if group is None or spec is None:
         return ToolResult.of(Failure.ARGS, f"no tool is named {name!r}")
+    if view.reading:
+        return ToolResult.of(Failure.ARGS, _nothing_written(spec, group))
     return ToolResult.of(
         Failure.ARGS,
         f"{name!r} is not available yet: it is in the {group!r} group",
         hints=(Hint(tool=ASKING, given=(("group", group),), why="show that group first"),),
     )
+
+
+def _nothing_written(spec: ToolSpec, group: str) -> str:
+    """Why a reading turn has no offer for this call: what the tool changes, or the group it is in.
+
+    Both sentences end the same way, because the one thing a model can do about either is the same: a turn
+    that writes nothing cannot show a group either, so the call belongs in the conversation itself.
+    """
+    asked_again = "Make this call in the conversation itself."
+    if spec.mutates is Mutation.NONE:
+        return f"{spec.name!r} is in the {group!r} group, and this turn writes nothing. {asked_again}"
+    return f"{spec.name!r} changes something, and this turn writes nothing. {asked_again}"
 
 
 def _ordered(nodes: list[_Call]) -> None:

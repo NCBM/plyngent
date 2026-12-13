@@ -8,6 +8,7 @@ disk, and the exit code.
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import signal
@@ -16,7 +17,7 @@ from typing import TYPE_CHECKING
 from plyngent.cli.policy import Policy
 from plyngent.kernel.catalog import RESIDENT
 from plyngent.kernel.failure import Failure
-from plyngent.kernel.model import Assistant, Reply, Result, Stop, User
+from plyngent.kernel.model import Assistant, Call, Reply, Result, Stop, User
 from plyngent.kernel.trail import Attempt, Consent
 from plyngent.kernel.turn import Turn
 from plyngent.wire.ask import Confirmation, Selection
@@ -242,6 +243,38 @@ async def test_an_aside_is_offered_only_what_writes_nothing(story_with: Scripted
     offered = {tool.name for tool in aside.tools}
     assert "write_file" not in offered, "a tool that writes is not offered to a turn that changes nothing"
     assert "read" in offered, "and the ones that only read are"
+
+
+async def test_an_aside_refuses_a_tool_for_what_it_does_and_says_where_the_call_belongs(
+    story_with: Scripted,
+) -> None:
+    """A turn that writes nothing withholds every mutating tool, so the refusal says that.
+
+    Which group a tool is in is the answer to a question this turn cannot act on either: ``tool_require``
+    changes the session, so showing a group is one of the things an aside does not do.
+    """
+    story = await story_with(
+        Reply(
+            calls=[
+                Call(id="write", tool="write_file", arguments=json.dumps({"path": "notes.txt", "content": "hi"})),
+                Call(id="show", tool="tool_require", arguments=json.dumps({"group": "fs"})),
+                Call(id="read", tool="listdir", arguments=json.dumps({"path": "."})),
+            ]
+        ),
+        text("read it instead"),
+    )
+
+    await story.type("/btw write the note")
+    await story.answer("n")
+    await story.finished()
+
+    (_, aside) = story.requests()
+    said = [message.text for message in aside.messages if isinstance(message, Result)]
+    assert said == [
+        "'write_file' changes something, and this turn writes nothing. Make this call in the conversation itself.",
+        "'tool_require' changes something, and this turn writes nothing. Make this call in the conversation itself.",
+        "'listdir' is in the 'fs' group, and this turn writes nothing. Make this call in the conversation itself.",
+    ], "each call is refused for what kept it out, and told where it is possible"
 
 
 async def test_a_signal_is_the_stop_a_key_is(story_with: Scripted) -> None:
