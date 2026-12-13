@@ -14,9 +14,10 @@ from __future__ import annotations
 import re
 from typing import TYPE_CHECKING
 
+from plyngent.kernel.failure import Failure
 from plyngent.kernel.model import Assistant, User
 from plyngent.kernel.trail import Summary, as_message
-from plyngent_creative.model import Held, ScriptedModel, text
+from plyngent_creative.model import Failing, Held, ScriptedModel, text
 from tests.stories.driver import Story
 
 if TYPE_CHECKING:
@@ -231,6 +232,22 @@ async def test_a_summary_nobody_typed_is_asked_for(story_with: Scripted) -> None
     assert not [row for row in rows if isinstance(row, User) and "summar" in row.text.lower()], (
         "the instruction is not a message the history keeps"
     )
+
+
+async def test_a_compaction_that_failed_is_not_asked_again(story_with: Scripted) -> None:
+    """A retry turn asks the chain an ordinary question, and a summary is not one: it is a row of its own.
+
+    The failure is reported and the conversation the summary would have replaced is still the one there.
+    """
+    story = await story_with(text("one"), Failing(Failure.STREAM, "the stream stopped early"))
+
+    await story.type("a thought")
+    await story.finished()
+    await story.type("/compact")
+    await story.until("Turn 2 failed")
+
+    assert not any("auto-retry" in line for line in story.screen()), "no retry was promised"
+    assert len(story.requests()) == 2, "and nothing was asked again"
 
 
 async def test_a_summary_that_comes_back_empty_is_a_turn_that_failed(story_with: Scripted) -> None:

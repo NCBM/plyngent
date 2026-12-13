@@ -205,6 +205,17 @@ Each is the world's answer rather than the request's: the endpoint was slow, it 
 this caller, it stopped talking part-way, or the connection never carried the request there. A failure the
 same request would meet again — arguments, a key that was refused, a directory that is not there — is left
 where it is, because waiting changes none of them.
+
+``PROTOCOL`` is left with those on purpose: an answer this build could not read is its own trouble or a
+version the endpoint speaks and this build does not, and a second attempt says the same sentence a minute
+later. The transient half of a broken answer already has its own kind — a stream that stopped is
+``STREAM``, and a connection that went away is ``NETWORK``.
+"""
+
+NOT_RETRIED: frozenset[TurnKind] = frozenset({TurnKind.ASIDE, TurnKind.COMPACT})
+"""The turns a failure leaves alone, whatever kind of trouble it was: a summary row and a reading that
+writes nothing are answers of their own kind, and the turn a retry starts is an ordinary one that would
+neither summarize nor stay out of the history.
 """
 
 
@@ -1628,10 +1639,15 @@ class Serving:
         """The turn a failure asks for, when the world is what failed, and how long it waits first.
 
         Five kinds are tried again, and each is the world's answer rather than the request's: an endpoint
-        that timed out, one that was busy, one that is metering this caller, a stream that stopped early,
-        and a connection that never carried the request. What is left is left where it is — a turn somebody
-        stopped is an end of its own, and a request written wrong meets the same refusal however often it
-        is sent.
+        that timed out, one that was busy, one that is metering this caller, a stream that stopped early, and
+        a connection that never carried the request. What is left is left where it is — a turn somebody
+        stopped is an end of its own, a request written wrong meets the same refusal however often it is
+        sent, and an answer nobody here could read is this build and the endpoint's version disagreeing
+        rather than a moment passing.
+
+        An aside and a compaction are left alone whatever the trouble was: the turn a retry starts asks the
+        chain an ordinary question, which is neither the summary a compaction owes the log nor a reading
+        that writes nothing.
 
         The wait is the ladder's, and the endpoint's own number wins when it asked for more: a meter that
         says sixty seconds knows something the ladder does not. It is capped like every other wait here,
@@ -1645,7 +1661,7 @@ class Serving:
         A turn that cannot be started at all — an entry that is gone, this process at its ceiling — is
         the same answer as no retry: nothing is said and nothing is queued.
         """
-        if end.failure not in RETRIED:
+        if end.failure not in RETRIED or turned.kind in NOT_RETRIED:
             return None
         session = turned.session
         made = await self._attempts(session)

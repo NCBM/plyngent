@@ -217,6 +217,19 @@ async def test_an_aside_answers_beside_the_conversation_and_stays_out_of_it(stor
     assert story.questions()[0].default is False, "and an empty line keeps it out, which is the quiet answer"
 
 
+async def test_an_aside_that_failed_is_not_asked_again(story_with: Scripted) -> None:
+    """The kinds a turn is asked again for are about a request meeting the world, and a retry turn is an
+    ordinary one: asking again for an aside would write an answer the aside was reading only.
+    """
+    story = await story_with(Failing(Failure.STREAM, "the stream stopped early"))
+
+    await story.type("/btw what about Tuesday")
+    await story.until("Turn 1 failed")
+
+    assert not any("auto-retry" in line for line in story.screen()), "no retry was promised"
+    assert len(story.requests()) == 1, "and nothing was asked again"
+
+
 async def test_a_kept_aside_joins_the_conversation_from_then_on(story_with: Scripted) -> None:
     """A yes to that question writes one row, and a projection below it reads the aside's own rows."""
     story = await story_with(text("first answer"), text("second answer"))
