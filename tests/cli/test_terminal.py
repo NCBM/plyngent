@@ -308,7 +308,63 @@ async def test_the_completion_menu_opens_in_the_room_the_region_leaves_it() -> N
 
 
 @TERMINAL
-async def test_a_block_taller_than_the_screen_keeps_its_end() -> None:
+async def test_a_block_read_on_its_own_screen_gives_the_other_one_back_unchanged() -> None:
+    """The pager takes the screen and leaves it as it stood: a long script read once is not scrollback.
+
+    The one row the conversation left behind is what the pager covers and what comes back. Nothing of the
+    text stays on the terminal it covered, which is the whole point of reading it there.
+    """
+    with Screenbox(width=WIDTH, height=HEIGHT) as box:
+        terminal, drawing = await _drawing(box)
+        await terminal.say(Shown("what the kernel said", "assistant"))
+        await box.settle()
+
+        reading = asyncio.create_task(terminal.view(text="first line\nsecond line", heading="run this script?"))
+        await box.settle()
+        stood = [row for row in box.standing() if row.strip()]
+
+        assert "first line" in stood, f"the block is on the screen of its own: {stood}"
+        assert "run this script?" in stood, "and the question it is being read for stands above it"
+        assert "what the kernel said" not in stood, "the conversation is covered, and not drawn under it"
+
+        box.type("q")
+        _ = await asyncio.wait_for(reading, timeout=PATIENCE)
+        await box.settle()
+
+        assert [row for row in box.standing() if row.strip()] == ["what the kernel said"], (
+            "the screen came back as it stood, with nothing of the block on it"
+        )
+        await _done(terminal, drawing)
+
+
+@TERMINAL
+async def test_a_page_key_moves_the_window_and_the_status_line_says_where_it_is() -> None:
+    """A block longer than the screen opens at its top, and the keys a reader of ``less`` has move it."""
+    text = "\n".join(f"line {one}" for one in range(1, 61))
+    with Screenbox(width=WIDTH, height=HEIGHT) as box:
+        terminal, drawing = await _drawing(box)
+
+        reading = asyncio.create_task(terminal.view(text=text))
+        await box.settle()
+        first = [row for row in box.standing() if row.strip()]
+        assert first[0] == "line 1", f"a block opens where it begins: {first[:3]}"
+        assert first[-1] == f"lines 1-{HEIGHT - 2} of 60 — q goes back", (
+            f"and the last row says which lines these are: {first[-1]!r}"
+        )
+
+        box.type(" ")
+        await box.settle()
+        paged = [row for row in box.standing() if row.strip()]
+        assert paged[0] != "line 1", "the window moved a page on"
+        assert paged[-1].startswith("lines ") and paged[-1].endswith("of 60 — q goes back")
+
+        box.type("q")
+        _ = await asyncio.wait_for(reading, timeout=PATIENCE)
+        await _done(terminal, drawing)
+
+
+@TERMINAL
+async def test_a_read_of_a_block_too_long_for_the_screen_keeps_its_end() -> None:
     """The region is capped at what is left, and the cap is applied at the *front*: an answer is read at its end."""
     with Screenbox(width=WIDTH, height=HEIGHT) as box:
         terminal, drawing = await _drawing(box)

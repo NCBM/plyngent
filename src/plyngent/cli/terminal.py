@@ -70,6 +70,7 @@ from prompt_toolkit.patch_stdout import patch_stdout
 from prompt_toolkit.utils import get_cwidth
 
 from plyngent.cli.menu import Menu
+from plyngent.cli.pager import Pager
 from plyngent.cli.render import DEFAULT_WIDTH, STYLING, Painted, Shown, styled
 
 if TYPE_CHECKING:
@@ -279,6 +280,7 @@ class Terminal:
         self._asking = False
         self._message = ""
         self._menu = None
+        self._pager: Pager | None = None
         self._answer = None
         self._kept = []
         self._stopped = False
@@ -309,14 +311,29 @@ class Terminal:
                 FloatContainer(
                     HSplit(
                         [
-                            Window(
-                                FormattedTextControl(self._drawn),
-                                # A row wider than the screen is several rows once the terminal has wrapped
-                                # it, and the region has to count them: without this the text runs past the
-                                # edge and the row that follows is drawn over its leftovers.
-                                wrap_lines=True,
-                                dont_extend_height=True,
-                                height=lambda: Dimension(min=0, max=self.cap),
+                            ConditionalContainer(
+                                Window(
+                                    FormattedTextControl(self._drawn),
+                                    # A row wider than the screen is several rows once the terminal has wrapped
+                                    # it, and the region has to count them: without this the text runs past the
+                                    # edge and the row that follows is drawn over its leftovers.
+                                    wrap_lines=True,
+                                    dont_extend_height=True,
+                                    height=lambda: Dimension(min=0, max=self.cap),
+                                ),
+                                # A block being read on a screen of its own is the whole screen: the region is
+                                # still there holding the conversation, and drawing it under the pager would
+                                # be two screens in one.
+                                filter=Condition(lambda: self._pager is None),
+                            ),
+                            ConditionalContainer(
+                                Window(
+                                    FormattedTextControl(self._paged),
+                                    wrap_lines=False,
+                                    dont_extend_height=True,
+                                    height=lambda: Dimension(min=0, max=self.cap),
+                                ),
+                                filter=Condition(lambda: self._pager is not None),
                             ),
                             ConditionalContainer(
                                 Window(
@@ -325,7 +342,7 @@ class Terminal:
                                     height=Dimension(min=1),
                                     get_line_prefix=self._lead,
                                 ),
-                                filter=Condition(lambda: self._asking),
+                                filter=Condition(lambda: self._asking and self._pager is None),
                             ),
                             ConditionalContainer(
                                 Window(FormattedTextControl(self._choices), dont_extend_height=True),
@@ -633,6 +650,31 @@ class Terminal:
             await self._close(accepted=spoken)
         return cast("Took", taken[0]), cast("str", taken[1])
 
+    async def view(self, *, text: str, heading: str = "") -> None:
+        """Put one block of text on a screen of its own, and come back when the person is done with it.
+
+        This is where a block too long for the question's sentence is read. The screen it takes is the
+        terminal's other one, entered and left by this call: the conversation is not drawn under it, and
+        leaving it puts back the screen as it stood, so a person reads a long script without the scrollback
+        keeping it.
+        """
+        app = self._app
+        device = self._device
+        assert app is not None and device is not None, "a pager is a terminal's, and there is none"
+        await self._ensure_going()
+        self._pager = Pager(text=text, heading=heading, height=max(1, device.get_size().rows - 2))
+        device.enter_alternate_screen()
+        app.renderer.reset()
+        self._open()
+        try:
+            _ = await self._taken()
+        finally:
+            self._pager = None
+            app.renderer.erase()
+            device.quit_alternate_screen()
+            app.renderer.reset()
+            await self._close()
+
     async def choose(
         self,
         *,
@@ -681,7 +723,7 @@ class Terminal:
         """
         if not self._asking:
             return
-        if self._menu is not None or self._answerable:
+        if self._menu is not None or self._pager is not None or self._answerable:
             self._finish((Took.ENDED, ""))
 
     def stopped(self) -> bool:
@@ -708,9 +750,10 @@ class Terminal:
         """
         keys = KeyBindings()
         self._stop_keys(keys)
-        self._line_keys(keys, asking=Condition(lambda: self._asking))
+        self._line_keys(keys, asking=Condition(lambda: self._asking and self._pager is None))
         self._choice_keys(keys, choosing=Condition(lambda: self._menu is not None))
-        self._idle_keys(keys, idle=Condition(lambda: not self._asking and self._menu is None))
+        self._pager_keys(keys, paging=Condition(lambda: self._pager is not None))
+        self._idle_keys(keys, idle=Condition(lambda: not self._asking and self._menu is None and self._pager is None))
         return keys
 
     def _stop_keys(self, keys: KeyBindings) -> None:
@@ -934,6 +977,82 @@ class Terminal:
         if line_number == 0 and wrap_count == 0:
             return [("class:prompt", self._message)]
         return [("class:prompt-continuation", " " * get_cwidth(self._message))]
+
+    def _paged(self) -> StyleAndTextTuples:
+        """The block being read, when one is, and nothing at all otherwise."""
+        pager = self._pager
+        return [] if pager is None else pager.draw()
+
+    def _pager_keys(self, keys: KeyBindings, *, paging: Condition) -> None:
+        """What a key means while a block is being read: the keys a reader of ``less`` already has.
+
+        ``q`` and ``escape`` are how the screen is given back. The rest move the window — a row, a page, or
+        all the way — and every one of them stops where the text does, so a key held down cannot leave the
+        window past the end of the block.
+        """
+
+        @keys.add("q", filter=paging)
+        @keys.add("escape", filter=paging)
+        def _done(event: KeyPressEvent) -> None:
+            del event
+            self._finish((Took.ENDED, ""))
+
+        @keys.add("space", filter=paging)
+        @keys.add("f", filter=paging)
+        @keys.add("pagedown", filter=paging)
+        @keys.add("c-f", filter=paging)
+        def _forward(event: KeyPressEvent) -> None:
+            del event
+            assert self._pager is not None
+            self._pager.page_down()
+            self._invalidate()
+
+        @keys.add("b", filter=paging)
+        @keys.add("pageup", filter=paging)
+        @keys.add("c-b", filter=paging)
+        def _back(event: KeyPressEvent) -> None:
+            del event
+            assert self._pager is not None
+            self._pager.page_up()
+            self._invalidate()
+
+        @keys.add("down", filter=paging)
+        @keys.add("j", filter=paging)
+        @keys.add("enter", filter=paging)
+        def _one_down(event: KeyPressEvent) -> None:
+            del event
+            assert self._pager is not None
+            self._pager.down()
+            self._invalidate()
+
+        @keys.add("up", filter=paging)
+        @keys.add("k", filter=paging)
+        def _one_up(event: KeyPressEvent) -> None:
+            del event
+            assert self._pager is not None
+            self._pager.up()
+            self._invalidate()
+
+        @keys.add("home", filter=paging)
+        @keys.add("g", filter=paging)
+        def _top(event: KeyPressEvent) -> None:
+            del event
+            assert self._pager is not None
+            self._pager.first()
+            self._invalidate()
+
+        @keys.add("end", filter=paging)
+        @keys.add("G", filter=paging)
+        def _end(event: KeyPressEvent) -> None:
+            del event
+            assert self._pager is not None
+            self._pager.last()
+            self._invalidate()
+
+    def _invalidate(self) -> None:
+        """Ask for one frame, now that what it draws has changed."""
+        if self._app is not None:
+            self._app.invalidate()
 
     def _choices(self) -> StyleAndTextTuples:
         """The menu, when one is up, and nothing at all otherwise."""
