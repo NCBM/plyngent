@@ -198,12 +198,13 @@ _KERNELS_OWN: dict[TurnKind, Refusal] = {
 ``Submit`` asking for the kind is refused with the reason that belongs to it.
 """
 
-RETRIED: frozenset[Failure] = frozenset({Failure.TIMEOUT, Failure.BUSY, Failure.STREAM})
+RETRIED: frozenset[Failure] = frozenset({Failure.TIMEOUT, Failure.BUSY, Failure.STREAM, Failure.NETWORK})
 """The kinds of trouble a whole turn is asked again for.
 
-Each is the world's answer rather than the request's: the endpoint was slow, it was busy, or it
-stopped talking part-way. A failure the same request would meet again — arguments, a wrong host, a key
-that was refused — is left where it is, because waiting does not change any of them.
+Each is the world's answer rather than the request's: the endpoint was slow, it was busy, it stopped
+talking part-way, or the connection never carried the request there. A failure the same request would meet
+again — arguments, a key that was refused, a directory that is not there — is left where it is, because
+waiting changes none of them.
 """
 
 
@@ -1626,10 +1627,10 @@ class Serving:
     async def _retried(self, turned: TurnCtx, end: TurnEnd) -> tuple[TurnCtx, str, Paused] | None:
         """The turn a failure asks for, when the world is what failed, and how long it waits first.
 
-        Three kinds are tried again, and each is the world's answer rather than the request's: an
-        endpoint that timed out, one that was busy, and a stream that stopped early. Everything else is
-        left where it is — a turn somebody stopped is not a failure, and a request written wrong would
-        be refused the same way however often it is sent.
+        Four kinds are tried again, and each is the world's answer rather than the request's: an endpoint
+        that timed out, one that was busy, a stream that stopped early, and a connection that never carried
+        the request. What is left is left where it is — a turn somebody stopped is an end of its own, and a
+        request written wrong meets the same refusal however often it is sent.
 
         How deep the run already is comes off the log, and not out of a session: the attempts at the
         tail of the chain are the turns that were asked and got nothing, so a kernel restarted halfway

@@ -23,11 +23,12 @@ from typing import override
 
 import pytest
 
-from plyngent.kernel.failure import Failure
+from plyngent.kernel.failure import Failure, Retry
 from plyngent.kernel.lm import Caps, Route, Routes
 from plyngent.kernel.lm.caps import ToolUpdate
 from plyngent.kernel.lm.route import Listed, ModelEntry, Posted
 from plyngent.kernel.model import Delta, ModelFailed, Request, User
+from plyngent.kernel.toolresult import OUTCOMES
 from tests.loopback import Answer, answered, listed
 
 PATIENCE = 10.0
@@ -105,6 +106,22 @@ async def test_a_busy_server_is_asked_again_and_a_refusal_is_not(serve) -> None:
     assert told.value.failure is Failure.PERMISSION
     assert "no key" in told.value.says
     assert len(refusing.asked) == 1
+
+
+async def test_a_connection_that_never_opened_is_the_worlds_trouble() -> None:
+    """A refused socket is ``NETWORK``: the request was the right one, and the wire did not carry it.
+
+    Port 1 answers nothing at all, so every attempt ends at the socket. The kind is the whole of what a
+    retry is decided on, and it asks for the same call again, which is what a route's attempts are for.
+    """
+    route = _route("http://127.0.0.1:1", attempts=(0.0, 0.0), timeout=1.0)
+
+    with pytest.raises(ModelFailed) as told:
+        _ = await Posted(Routes([route])).respond(_request())
+
+    assert told.value.failure is Failure.NETWORK
+    assert OUTCOMES[Failure.NETWORK][1] is Retry.SAME_CALL
+    assert "127.0.0.1:1" in told.value.says
 
 
 async def test_a_server_that_never_answers_is_given_up_on(serve) -> None:

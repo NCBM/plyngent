@@ -19,6 +19,16 @@ def test_one_errno_is_one_kind_wherever_it_is_raised() -> None:
     assert Failure.of(_raised(errno.ETIMEDOUT)) is Failure.TIMEOUT
 
 
+def test_a_connection_the_wire_dropped_is_the_worlds_trouble() -> None:
+    """Every errno that says "the wire did not carry it" is one kind, and none of them is ``PROTOCOL``.
+
+    The four are what a reset, a refusal, and an unreachable host or network look like once they reach an
+    ``OSError``; the request was the right one, so the next move is the same call again.
+    """
+    for code in (errno.ECONNREFUSED, errno.ECONNRESET, errno.EHOSTUNREACH, errno.ENETUNREACH):
+        assert Failure.of(_raised(code)) is Failure.NETWORK, errno.errorcode[code]
+
+
 def test_each_number_belongs_to_exactly_one_kind() -> None:
     owners: dict[int, Failure] = {}
     for failure, codes in _BY_ERRNO.items():

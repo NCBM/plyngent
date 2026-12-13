@@ -677,9 +677,12 @@ def _too_slow(*, url: str, seconds: float) -> ModelFailed:
 def _trouble(exc: niquests.RequestException, *, url: str, seconds: float) -> ModelFailed:
     """One transport failure as the kind of trouble it is, worded the same way a web tool's is.
 
-    A timeout is its own kind because the same request may well work later; everything else is
-    ``PROTOCOL`` and reported as the client said it, which is the wording nobody has to guess at.
+    A timeout is its own kind because the same request may work later, and a connection that never opened
+    is ``NETWORK`` for the same reason: the request was the right one and the wire did not carry it. What
+    is left is ``PROTOCOL``, reported as the client said it, which is wording nobody has to guess at.
     """
     if isinstance(exc, niquests.Timeout):
         return _too_slow(url=url, seconds=seconds)
+    if isinstance(exc, niquests.ConnectionError):
+        return ModelFailed(Failure.NETWORK, f"{url} could not be reached: {exc}")
     return ModelFailed(Failure.PROTOCOL, f"{url} could not be reached: {exc}")

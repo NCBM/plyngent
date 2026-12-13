@@ -55,7 +55,19 @@ class Failure(StrEnum):
     said why the turn stopped, and running the call again could do the thing twice. The sentence beside
     it is where the difference is said, since the log itself proves only that the process is gone.
     """
+    NETWORK = "network"
+    """The request did not reach the endpoint, or the answer did not come back: the connection was
+    refused, reset or aborted, or the host was not reachable. The same request may arrive there on the
+    second try, so it is asked again as it was.
+    """
     PROTOCOL = "protocol"
+    """The endpoint answered, and the answer is one this build does not read: a body or a frame that is
+    not the dialect's JSON, or a document whose shape the dialect cannot walk.
+
+    Which side was wrong is unknown here, so changing the request cannot be the answer: the same request
+    may arrive readable on the second try, and an endpoint this build cannot read at all answers that way
+    every time.
+    """
     NEXT_TURN = "next_turn"
     """The call is the right one and it is not for now: the kernel does this itself at the next turn it
     starts, so the same call would be answered the same way before then. Refused—
@@ -110,7 +122,7 @@ _BY_ERRNO: dict[Failure, frozenset[int]] = {
     Failure.BUSY: _codes("EBUSY", "EAGAIN", "EWOULDBLOCK", "ETXTBSY", "ENOTEMPTY"),
     Failure.LIMIT: _codes("ENOSPC", "EDQUOT", "EFBIG", "ENAMETOOLONG", "EMFILE"),
     Failure.TIMEOUT: _codes("ETIMEDOUT"),
-    Failure.PROTOCOL: _codes("ECONNREFUSED", "ECONNRESET", "EHOSTUNREACH", "ENETUNREACH"),
+    Failure.NETWORK: _codes("ECONNREFUSED", "ECONNRESET", "EHOSTUNREACH", "ENETUNREACH"),
 }
 """The errno values that mean the same kind of trouble, grouped the way the answers are. Names, because
 the numbers differ per platform and some names do not exist on every one.

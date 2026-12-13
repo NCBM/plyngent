@@ -458,6 +458,24 @@ async def test_a_failure_the_world_may_lift_is_asked_again_after_a_wait(story_wi
     assert first.messages == second.messages, "the retry adds no line of its own"
 
 
+async def test_a_connection_the_wire_dropped_is_asked_again(story_with: Scripted) -> None:
+    """A connection that never opened is the world's answer too, so the turn is asked again as it was.
+
+    The sentence is the client's own, because only it knows why the wire said no; what this pins is that
+    the kind reaches the same retry as a busy endpoint.
+    """
+    story = await story_with(
+        Failing(Failure.NETWORK, "local could not be reached: connection reset"), text("it worked")
+    )
+
+    await story.type("a thought")
+    await story.until("Turn 2 auto-retry 1/4 in 5s")
+    await story.finished(2, patience=15)
+
+    assert "Turn 1 failed (network): local could not be reached: connection reset" in story.screen()
+    assert "it worked" in story.screen(), "the second attempt is the one that answered"
+
+
 async def test_a_stop_during_the_wait_ends_the_turn_before_it_asks(story_with: Scripted) -> None:
     """The wait sits inside the retried turn, so a stop reaches it and nothing is asked again.
 
