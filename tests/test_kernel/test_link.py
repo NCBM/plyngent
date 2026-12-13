@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING
 import pytest
 from msgspec.structs import replace
 
+from plyngent.kernel import link as link_module
 from plyngent.kernel.channel import InProcChannel
 from plyngent.kernel.ledger import Ledger
 from plyngent.kernel.link import Link
@@ -691,5 +692,109 @@ async def test_a_level_the_caller_said_nothing_about_still_says_what_silence_mea
         assert asked.timeout_default is True, "a light question a person was asked is a yes when it runs out"
         _ = link.answer(Agreed(id=asked.id, accepted=True, by=By.HUMAN))
         _ = await asyncio.wait_for(asking, 1.0)
+    finally:
+        link.close()
+
+
+async def test_a_person_sitting_in_front_of_a_question_stops_its_clock(monkeypatch: pytest.MonkeyPatch) -> None:
+    """One word from the client buys a pause, and the pause is what the person reads in."""
+    monkeypatch.setattr(link_module, "HOLD_SECONDS", 0.2)
+    link = _link()
+    try:
+        asked, asking = await _asked(link, prompt="go on?", patience=0.05)
+        assert link.presence(asked.id) is True
+
+        held = await asyncio.wait_for(anext(link.held()), 1.0)
+        assert (held.id, held.held, held.for_seconds) == (asked.id, True, 0.2), "the kernel says how long"
+
+        await asyncio.sleep(0.1)  # twice the question's patience, and inside the pause
+        assert not asking.done(), "a person is here, so the wait is not being counted down"
+
+        _ = link.answer(Written(id=asked.id, text="yes", by=By.HUMAN))
+        assert await _written(asking) == "yes"
+    finally:
+        link.close()
+
+
+async def test_a_pause_nobody_renewed_ends_and_the_clock_goes_on(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The pause is five seconds and not a budget: when it runs out the clock counts again, and says so."""
+    monkeypatch.setattr(link_module, "HOLD_SECONDS", 0.05)
+    link = _link()
+    try:
+        asked, asking = await _asked(link, prompt="go on?", patience=0.05)
+        _ = link.presence(asked.id)
+        assert (await asyncio.wait_for(anext(link.held()), 1.0)).held is True
+
+        resumed = await asyncio.wait_for(anext(link.held()), 1.0)
+        assert (resumed.held, resumed.why) == (False, "nobody said anybody was here for five seconds")
+
+        answer = await asyncio.wait_for(asking, 1.0)
+        assert isinstance(answer, Written) and answer.by is By.TIMEOUT, (
+            "the clock ended it, and the pause only delayed that"
+        )
+    finally:
+        link.close()
+
+
+async def test_a_second_word_while_the_clock_is_stopped_moves_the_end_of_the_pause(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Renewing says nothing new to the client, and still buys the extra seconds it was sent for."""
+    monkeypatch.setattr(link_module, "HOLD_SECONDS", 0.08)
+    loop = asyncio.get_running_loop()
+    link = _link()
+    try:
+        asked, asking = await _asked(link, prompt="go on?", patience=0.2)
+        _ = link.presence(asked.id)
+        reading = link.held()
+        assert (await asyncio.wait_for(anext(reading), 1.0)).held is True
+
+        await asyncio.sleep(0.05)
+        _ = link.presence(asked.id)  # three hundredths of the first pause were left
+        renewed_at = loop.time()
+
+        resumed = await asyncio.wait_for(anext(reading), 1.0)
+        assert resumed.held is False
+        assert loop.time() - renewed_at >= 0.06, "the pause was moved out to its own length from the renewal"
+        assert not asking.done(), "the question's own two hundred milliseconds are still most of what is left"
+    finally:
+        link.close()
+
+
+async def test_the_person_leaving_starts_the_clock_again_and_says_why(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A client that knows the person walked away ends the pause itself, without waiting it out."""
+    monkeypatch.setattr(link_module, "HOLD_SECONDS", 30.0)
+    link = _link()
+    try:
+        asked, asking = await _asked(link, prompt="go on?", patience=0.05)
+        _ = link.presence(asked.id)
+        _ = await asyncio.wait_for(anext(link.held()), 1.0)
+
+        _ = link.presence(asked.id, present=False)
+        gone = await asyncio.wait_for(anext(link.held()), 1.0)
+        assert (gone.held, gone.why) == (False, "the person left")
+
+        answer = await asyncio.wait_for(asking, 1.0)
+        assert isinstance(answer, Written) and answer.by is By.TIMEOUT
+    finally:
+        link.close()
+
+
+async def test_a_question_with_no_clock_is_never_paused(monkeypatch: pytest.MonkeyPatch) -> None:
+    """There is no deadline to slide, so presence has nothing to stop and nothing to say about it."""
+    monkeypatch.setattr(link_module, "HOLD_SECONDS", 0.02)
+    link = _link()
+    try:
+        asking = asyncio.create_task(link.ask(FreeText(prompt="go on?", timeout=None)))
+        asked = await anext(link.questions())
+        assert link.ready(asked.id) is True
+        _ = link.presence(asked.id)
+
+        with pytest.raises(TimeoutError):
+            _ = await asyncio.wait_for(anext(link.held()), 0.05)
+
+        assert not asking.done(), "no clock is not a clock that ran out"
+        _ = link.answer(Written(id=asked.id, text="yes", by=By.HUMAN))
+        assert await _written(asking) == "yes"
     finally:
         link.close()

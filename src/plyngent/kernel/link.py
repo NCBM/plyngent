@@ -62,8 +62,10 @@ from plyngent.wire.ask import (
     Confirmation,
     FreeText,
     Grades,
+    Held,
     Invocation,
     Picked,
+    Presence,
     ReadyAsk,
     Returned,
     Secret,
@@ -97,6 +99,15 @@ DEFAULT_BACKLOG = 64
 message may carry. Both are transport budgets: neither is visible in the contract.
 """
 DEFAULT_BATCH_ITEMS = 8
+
+HOLD_SECONDS = 5.0
+"""How long one word from a client that somebody is here stops the question's clock.
+
+One word buys one short pause and never more: a client that wants the clock stopped for longer says so
+again, and the length is fixed here so that no client can ask for a longer one. A pause is what a person
+gets for looking at a script or thinking about a sentence, and five seconds is longer than either takes
+to make the next keystroke worth counting.
+"""
 
 
 class EventLane:
@@ -297,6 +308,21 @@ def _placed[Q: Ask](question: Q, site: AskSite | None) -> Q:
     return replace(question, session=where.session, turn=where.turn, scope=where.scope)
 
 
+def _deadline(waiting: _Waiting) -> float | None:
+    """When this question's own clock runs out, or ``None`` while it has none.
+
+    The pause a person's presence buys is folded in here rather than applied as a running remainder: a
+    hold slides the moment the clock ends, and a hold that is running now is counted whole, so a question
+    can never come due in the middle of one.
+    """
+    if waiting.asked_at is None or waiting.question.timeout is None:
+        return None
+    stopped = waiting.held_total
+    if waiting.held_since is not None and waiting.held_until is not None:
+        stopped += waiting.held_until - waiting.held_since
+    return waiting.asked_at + waiting.question.timeout + stopped
+
+
 def _says_its_deadline(ask: AnyAsk, patience: float) -> bool:
     """Whether this question's own words tell the person how long they have.
 
@@ -320,11 +346,19 @@ class _Waiting:
     ``asked_at`` is the moment the client said the question had reached a person
     (:meth:`Link.ready`); ``None`` is a question still backlogged, with no clock of its own running
     because nobody has been asked anything yet.
+
+    ``held_total`` is how many seconds this clock has already spent stopped, and ``held_since`` and
+    ``held_until`` say whether it is stopped right now and until when: a hold is a pause of a fixed
+    length that slides the deadline it belongs to, so the time a person spends here is never counted
+    against them.
     """
 
     question: AnyAsk
     future: asyncio.Future[AnyAnswer]
     asked_at: float | None = None
+    held_total: float = 0.0
+    held_since: float | None = None
+    held_until: float | None = None
 
     @property
     def admits(self) -> type[AnyAnswer]:
@@ -461,7 +495,12 @@ class Link:
         """Read the lanes a client answers on, until the connection ends."""
         try:
             _ = await asyncio.gather(
-                self._acknowledging(), self._answering(), self._completing(), self._readying(), self._ponging()
+                self._acknowledging(),
+                self._answering(),
+                self._completing(),
+                self._readying(),
+                self._attending(),
+                self._ponging(),
             )
         finally:
             self._vanished()
@@ -607,6 +646,16 @@ class Link:
         async for ready in cast("AsyncIterator[ReadyAsk]", self._channel.read(Wire.READY)):
             self._take_ready(ready)
 
+    async def _attending(self) -> None:
+        """Read what a client says about a person being here, oldest first.
+
+        It is a clock again and not a value: the kernel owns the deadline, so a word about somebody
+        sitting in front of a question stops or restarts it here, where the connection keeps what it is
+        waiting on.
+        """
+        async for presence in cast("AsyncIterator[Presence]", self._channel.read(Wire.PRESENCE)):
+            self._take_presence(presence)
+
     async def _replying(self) -> None:
         """Give each arriving answer to the read waiting on it.
 
@@ -664,6 +713,34 @@ class Link:
         waiting.asked_at = asyncio.get_running_loop().time()
         self._clocks_changed()
 
+    def _take_presence(self, presence: Presence) -> None:
+        """Stop or restart one question's clock, because a client says a person is or is not here.
+
+        One word buys :data:`HOLD_SECONDS` and never more: ``present`` true moves the end of the pause to
+        five seconds from now, and says nothing further if the clock was already stopped, because the row
+        a client shows must change only when the fact does. Nothing is held for a question with no clock —
+        a wait that nobody has given a deadline is not one a pause can be subtracted from — and a
+        question this connection is not waiting on any more is dropped where it arrives.
+        """
+        now = asyncio.get_running_loop().time()
+        waiting = self._waiting.get(presence.id)
+        if waiting is None or waiting.future.done() or waiting.asked_at is None:
+            return
+        if waiting.question.timeout is None:
+            return
+        if presence.present:
+            was_held = waiting.held_since is not None
+            if not was_held:
+                waiting.held_since = now
+            waiting.held_until = now + HOLD_SECONDS
+            if not was_held and not self._closed:
+                _ = self._channel.send(Wire.HELD, Held(id=presence.id, held=True, for_seconds=HOLD_SECONDS))
+        elif waiting.held_since is not None:
+            self._let_go(waiting, now=now)
+            if not self._closed:
+                _ = self._channel.send(Wire.HELD, Held(id=presence.id, held=False, why="the person left"))
+        self._clocks_changed()
+
     # -- the two clocks ------------------------------------------------------------
 
     def _clocks_changed(self) -> None:
@@ -712,13 +789,10 @@ class Link:
 
     def _nearest(self) -> float | None:
         """When the next of the two clocks runs out, or ``None`` while neither of them is running."""
-        moments = [
-            waiting.asked_at + waiting.question.timeout
-            for waiting in self._waiting.values()
-            if waiting.asked_at is not None and waiting.question.timeout is not None
-        ]
+        moments = [when for when in (_deadline(waiting) for waiting in self._waiting.values()) if when is not None]
         if self._backlog_since is not None and self._timeout is not None:
             moments.append(self._backlog_since + self._timeout)
+        moments.extend(waiting.held_until for waiting in self._waiting.values() if waiting.held_until is not None)
         return min(moments) if moments else None
 
     def _expire(self) -> None:
@@ -730,9 +804,10 @@ class Link:
         so it is ``nobody`` — which is never a yes, whatever the level.
         """
         now = asyncio.get_running_loop().time()
+        self._resume_whats_over(now)
         for id_, waiting in tuple(self._waiting.items()):
-            clock = waiting.question.timeout
-            if waiting.asked_at is None or clock is None or now < waiting.asked_at + clock:
+            when = _deadline(waiting)
+            if when is None or now < when:
                 continue
             del self._waiting[id_]
             self._settle(waiting, unanswered(waiting.question))
@@ -742,6 +817,29 @@ class Link:
                     del self._waiting[id_]
                     self._settle(waiting, unanswered(waiting.question, by=By.NOBODY))
         self._clocks_changed()
+
+    def _resume_whats_over(self, now: float) -> None:
+        """Start the clock again on every question whose pause has run out, and say so.
+
+        The pause is a fixed five seconds and it never adds up, so a clock whose pause ended here simply
+        goes on counting: what the person spent stopped is added to the deadline, and the client is told,
+        because the row it is showing has been saying the wait was not being counted down.
+        """
+        for id_, waiting in tuple(self._waiting.items()):
+            if waiting.held_until is None or now < waiting.held_until:
+                continue
+            self._let_go(waiting, now=waiting.held_until)
+            if not self._closed:
+                _ = self._channel.send(
+                    Wire.HELD, Held(id=id_, held=False, why="nobody said anybody was here for five seconds")
+                )
+
+    def _let_go(self, waiting: _Waiting, *, now: float) -> None:
+        """End one hold for good: its length is added to the deadline, and the clock counts again."""
+        if waiting.held_since is not None:
+            waiting.held_total += max(0.0, now - waiting.held_since)
+        waiting.held_since = None
+        waiting.held_until = None
 
     def _settle(self, waiting: _Waiting, answer: AnyAnswer) -> None:
         """Hand one answer to a wait that is still there, and take its row down on the client.
@@ -1008,6 +1106,23 @@ class Link:
         nothing, and an id nobody is waiting on is dropped where it arrives.
         """
         return self._channel.send(Wire.READY, ReadyAsk(id=id_))
+
+    def presence(self, id_: int, *, present: bool = True) -> bool:
+        """Say whether a person is here, with question ``id_`` in front of them; ``False`` when gone.
+
+        One word stops that question's clock for :data:`HOLD_SECONDS` and a false one starts it again.
+        Saying it while the clock is already stopped only moves the end of the pause, so a client that
+        wants a longer pause says so again rather than asking for a longer one.
+        """
+        return self._channel.send(Wire.PRESENCE, Presence(id=id_, present=present))
+
+    def held(self) -> AsyncIterator[Held]:
+        """Read which questions had their clock stopped or started again, oldest first.
+
+        The other half of :meth:`presence`: the row a person is looking at says whether the wait is
+        being counted down, and the lane is its own for the same reason :data:`Wire.SETTLED` has one.
+        """
+        return cast("AsyncIterator[Held]", self._channel.read(Wire.HELD))
 
     def events(self) -> AsyncIterator[AnyEvent]:
         """Read what the kernel says, in emission order, until it closes the lane."""
