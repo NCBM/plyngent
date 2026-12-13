@@ -125,9 +125,9 @@ async def test_a_message_written_in_an_editor_is_sent_like_a_typed_line(story: S
 
 async def test_submit_will_not_take_its_text_on_the_line(story: Story) -> None:
     await story.type("/submit now")
-    await story.wrote("/submit takes no argument: it opens an editor for the text")
+    await story.wrote("Got unexpected extra argument (now)")
 
-    assert story.notices() == ("/submit takes no argument: it opens an editor for the text",)
+    assert story.notices() == ("Got unexpected extra argument (now)",)
     assert story.screen() == ()
 
 

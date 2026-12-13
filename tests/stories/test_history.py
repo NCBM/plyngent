@@ -127,6 +127,28 @@ async def test_a_conversation_this_kernel_is_not_serving_has_no_rows(story_with:
     assert await story.client.trajectory("elsewhere") == ()
 
 
+async def test_what_the_kernel_named_is_kept_for_completing_it(story_with: Scripted) -> None:
+    """The prompt completes ids, so the app keeps the ones it heard — off events and answers, never a query.
+
+    The point is where the names come from: a cursor is waiting while this runs, so nothing may be asked at
+    the moment of completion. A turn's end names where the conversation now stands, and ``/history`` is an
+    answer this client asked for and may keep.
+    """
+    story = await story_with(text("first"), text("second"))
+    assert story.editor.known["session"] == ("main",), "the listing this client asks on attaching names it"
+    assert "entry" not in story.editor.known, "and no row has been written yet to name"
+
+    await story.type("one")
+    await story.finished()
+    ends_at = story.editor.known["entry"]
+    assert ends_at, "the turn's end is a place a message may continue"
+
+    await story.type("/history")
+    await story.wrote("e1 state-change")
+    entries = story.editor.known["entry"]
+    assert set(ends_at) < set(entries), "every row of the forest is an id a person may type back"
+
+
 async def test_travelling_moves_where_the_next_message_continues(story_with: Scripted) -> None:
     """Standing on an entry an earlier answer grew from: the next message goes past it.
 

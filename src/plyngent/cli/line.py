@@ -67,6 +67,7 @@ if TYPE_CHECKING:
     from typing import TextIO
 
     from plyngent.cli.grammar import Catalog
+    from plyngent.cli.known import Live
     from plyngent.wire.ask import AnyAnswer, AnyAsk
 
 
@@ -140,6 +141,16 @@ class LineEditor(Protocol):
         that the person meant more than that (:class:`Stopped`). Which is why this is a question asked
         after the answer rather than a fifth cell of :data:`Line`: the answer is still owed to the
         kernel, and the stop is owed to the turn.
+        """
+        ...
+
+    def retold(self, live: Live) -> None:
+        """Take a snapshot of the names the kernel last said, for completing an id.
+
+        Here rather than in the completer, because the editor owns the completer and the app owns the
+        editor: a client whose names changed hands the new ones over, and a client with no completion at
+        all (a pipe) is handed a method that does nothing. A snapshot is given, never asked for — the one
+        thing completion may not do is wait for a round trip inside a keypress.
         """
         ...
 
@@ -372,6 +383,7 @@ class PromptEditor:
     _focus: str
     _history: _Spoken
     _screen: Terminal
+    _completer: SlashCompleter | None
     _cursor: asyncio.Lock
     _wanted: int
     _free: asyncio.Event
@@ -398,11 +410,11 @@ class PromptEditor:
         self._free.set()
         self._resume = ""
         # What the line recalls and what it completes is this editor's answer; the row it is drawn on is
-        # the console's. A history of what was said, and the words a slash command may become.
-        self._screen.edit_with(
-            history=self._history,
-            completer=SlashCompleter(catalog, root) if catalog is not None else None,
-        )
+        # the console's. A history of what was said, and the words a slash command may become. The
+        # completer is kept because its names are refreshed from outside (:meth:`retold`), and one the
+        # console held alone would be a copy nothing could tell.
+        self._completer = SlashCompleter(catalog, root) if catalog is not None else None
+        self._screen.edit_with(history=self._history, completer=self._completer)
 
     async def read_line(self) -> Line:
         """Read what was typed — one line, or several — or say what took the cursor away from it."""
@@ -466,6 +478,11 @@ class PromptEditor:
     def stopped(self) -> bool:
         """Whether somebody pressed the stop key since this was last asked, and forget it."""
         return self._screen.stopped()
+
+    def retold(self, live: Live) -> None:
+        """Hand the completer the names the kernel last said, when this editor has one."""
+        if self._completer is not None:
+            self._completer.retold(live)
 
     # -- taking the cursor ---------------------------------------------------------
 
@@ -615,6 +632,10 @@ class PlainEditor:
     def stopped(self) -> bool:
         """Never: this lane has no key to press, and an interruption here arrives as a signal."""
         return False
+
+    def retold(self, live: Live) -> None:
+        """Nothing to tell: this lane completes nothing, because nothing here draws a list."""
+        del live
 
 
 def _as_line(text: str) -> Line:

@@ -621,8 +621,13 @@ BASE_FIELDS = frozenset({"cmd", "id", "session", "workspace"})
 it, and the two addresses the connection already carries.
 """
 
-UNSPOKEN: dict[str, frozenset[str]] = {"cancel": frozenset({"scope", "reason", "detail"})}
-"""The fields a given word does not offer: cancel's three are answers only another frontend can give."""
+UNSPOKEN: dict[str, frozenset[str]] = {
+    "cancel": frozenset({"scope", "reason", "detail"}),
+    "submit": frozenset({"text", "begin_after", "kind"}),
+}
+"""The fields a given word does not offer: cancel's three are answers only another frontend can give, and
+``submit``'s text is written in an editor, in the only kind of turn a line types.
+"""
 
 
 def test_a_word_reaches_every_field_of_its_message() -> None:
@@ -630,14 +635,14 @@ def test_a_word_reaches_every_field_of_its_message() -> None:
 
     The words are click commands written in the client, so nothing derives them from the schema; this is
     what holds the two sides together instead. ``--session`` is on every word and is not in the list
-    because the connection fills it, and the three a cancellation may carry are left out on purpose.
+    because the connection fills it, and the fields a word cannot spell are named in :data:`UNSPOKEN`.
     """
     catalog = _catalog()
     by_tag = {cls.__struct_config__.tag: cls for cls in wire.command_classes()}
 
     for word, found in catalog.words.items():
-        if found.command is None:
-            continue
+        if not found.tag:
+            continue  # a word whose answer is a read, a switch or a shape sends no message
         spelled = {param.name for param in found.command.get_params(click.Context(found.command))}
         fields = set(by_tag[found.tag].__struct_fields__) - BASE_FIELDS - UNSPOKEN.get(found.tag, frozenset())
         assert spelled - {"session"} == fields, (

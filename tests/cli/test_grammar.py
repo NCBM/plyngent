@@ -13,8 +13,6 @@ from prompt_toolkit.completion import CompleteEvent
 from prompt_toolkit.document import Document
 
 from plyngent.cli.grammar import (
-    AFK,
-    TRAVELLED,
     YOLO,
     Answers,
     Catalog,
@@ -222,6 +220,69 @@ def test_a_positional_is_completed_in_its_own_slot() -> None:
     assert {"off", "on"} <= set(still), "a value given to an option left the mode still to be typed"
 
 
+def test_a_name_only_the_kernel_can_list_is_completed_from_what_was_heard() -> None:
+    """``--session`` and ``--begin-after`` are ids, so the list is the kernel's, and the prompt keeps a copy."""
+    completer = SlashCompleter(_catalog())
+    completer.retold({"session": ("main", "spike"), "entry": ("e1", "e2")})
+
+    sessions = list(completer.get_completions(Document("/close --session "), CompleteEvent()))
+    entries = list(completer.get_completions(Document("/retry --begin-after e"), CompleteEvent()))
+    routes = list(completer.get_completions(Document("/route "), CompleteEvent()))
+
+    assert [one.text for one in sessions] == ["main", "spike"]
+    assert [one.text for one in entries] == ["e1", "e2"], "and only the ones that start with what was typed"
+    assert routes == [], "nothing was heard about endpoints, so nothing is claimed about them"
+
+    completer.retold({"route": ("openai",)})
+    assert [one.text for one in completer.get_completions(Document("/route "), CompleteEvent())] == ["openai"], (
+        "a word with no click command behind it declares the kind it wants instead"
+    )
+
+
+def test_a_choice_is_still_a_choice_and_a_live_name_is_still_empty_until_heard() -> None:
+    """The two lists do not leak into each other: what is declared is what answers."""
+    completer = SlashCompleter(_catalog())
+    completer.retold({"session": ("main",)})
+
+    assert [one.text for one in completer.get_completions(Document("/new --inherit "), CompleteEvent())] == [
+        "approvals",
+        "none",
+    ], "an enum keeps its own values however much the kernel has said"
+
+
+def test_the_shapes_of_a_word_are_completed_from_its_own_command() -> None:
+    """``/afk``, ``/yolo`` and ``/model`` offer what parses them, so the list is the command's own."""
+    completer = SlashCompleter(_catalog())
+
+    def offered(text: str) -> list[str]:
+        return [one.text for one in completer.get_completions(Document(text), CompleteEvent())]
+
+    assert offered("/afk ") == ["danger", "off", "on"], "every state that word has, in name order"
+    assert offered("/afk o") == ["off", "on"], "and only the ones that start with what was typed"
+    assert offered("/yolo ") == ["off", "on"], "the lighter switch has two"
+    assert offered("/model ") == ["list", "use"], "the two shapes of the model word"
+    assert offered("/model u") == ["use"], "and only the one being typed"
+    assert offered("/model list --") == ["--persist", "--endpoint"], "and the options that shape takes"
+    assert offered("/model use ") == [], "a shape's own argument is completed where it is declared"
+
+
+def test_every_shape_a_word_offers_is_one_it_takes() -> None:
+    """A shape is offered from the command and accepted by the same command, so this cannot drift.
+
+    Both halves are read the same way a person's line is: what completion offers, the line accepts.
+    """
+    catalog = _catalog()
+    completer = SlashCompleter(catalog)
+
+    for name in catalog.words:
+        offered = [one.text for one in completer.get_completions(Document(f"/{name} "), CompleteEvent())]
+        for shape in (one for one in offered if not one.startswith("-")):
+            said = decode(f"/{name} {shape}", catalog, session="main")
+            assert not (isinstance(said, Wrong) and "No such command" in said.text), (
+                f"/{name} offers {shape} as a shape and the parser has never heard of it"
+            )
+
+
 def test_a_command_whose_argument_no_line_can_carry_is_withheld() -> None:
     """A tuple of objects has no spelling on a line, and offering it would build a value the kernel refuses."""
     catalog = _catalog()
@@ -270,10 +331,12 @@ def test_the_word_that_moves_where_this_client_stands_sends_nothing() -> None:
 
 def test_a_read_word_takes_an_argument_it_cannot_and_nothing_else() -> None:
     """The shape is the query's own: a read that grew a second argument would be a command."""
-    intent = decode("/grants --path somewhere", _catalog(), session="main")
+    catalog = _catalog()
+    intent = decode("/grants --path somewhere", catalog, session="main")
 
     assert isinstance(intent, Wrong)
-    assert "--session" in intent.text
+    assert "--path" in intent.text, "the line is refused by name, so the person sees what it did not take"
+    assert "--session" in word_help(catalog, "grants"), "and the one it does take is in its own help"
 
 
 def test_the_word_about_the_program_takes_no_conversation_to_be_about() -> None:
@@ -310,13 +373,13 @@ def test_a_word_describes_itself_and_the_listing_answers_nothing_else() -> None:
     assert decode("/open --help", catalog, session="main") == Help(text=word_help(catalog, "open"))
 
 
-def test_the_words_with_no_command_behind_them_describe_themselves_too() -> None:
-    """A read word and the one this client answers itself have no schema, so their two lines are theirs."""
+def test_every_word_describes_itself_with_the_text_the_listing_names() -> None:
+    """No word keeps a help text of its own: what ``/x --help`` says is what the listing's ``/x`` names."""
     catalog = _catalog()
 
-    for word in ("grants", TRAVELLED, AFK):
+    for word in catalog.words:
         helped = decode(f"/{word} --help", catalog, session="main")
-        assert isinstance(helped, Help) and helped.text.startswith(f"/{word} "), helped
+        assert helped == Help(text=word_help(catalog, word)), f"/{word} describes itself some other way"
 
 
 def test_the_policy_word_is_a_switch_with_three_words_of_its_own() -> None:
@@ -327,10 +390,13 @@ def test_the_policy_word_is_a_switch_with_three_words_of_its_own() -> None:
     assert decode("/afk off", catalog, session="main") == Answers(mode=AfkMode.OFF)
     assert decode("/afk on", catalog, session="main") == Answers(mode=AfkMode.ON)
     assert decode("/afk danger", catalog, session="main") == Answers(mode=AfkMode.DANGER)
-    assert decode("/afk maybe", catalog, session="main") == Wrong(text="/afk takes [off|on|danger] and nothing else")
-    assert decode("/afk on off", catalog, session="main") == Wrong(
-        text="/afk takes [off|on|danger] and nothing else"
-    ), "one word for the switch, so two of them is a line that did not mean anything"
+    said = decode("/afk maybe", catalog, session="main")
+    assert isinstance(said, Wrong) and "maybe" in said.text and "[off|on|danger]" in said.text, (
+        "a word the switch does not have is refused with the ones it does"
+    )
+    assert isinstance(decode("/afk on off", catalog, session="main"), Wrong), (
+        "one word for the switch, so two of them is a line that did not mean anything"
+    )
     assert "afk" in help_text(catalog), "and the listing says the word exists"
 
 
@@ -345,9 +411,12 @@ def test_the_yolo_word_is_a_switch_with_two_words_of_its_own() -> None:
     assert decode("/yolo", catalog, session="main") == Yolos(), "no argument is the question"
     assert decode("/yolo off", catalog, session="main") == Yolos(mode=YoloMode.OFF)
     assert decode("/yolo on", catalog, session="main") == Yolos(mode=YoloMode.ON)
-    assert decode("/yolo danger", catalog, session="main") == Wrong(text="/yolo takes [off|on] and nothing else")
-    assert decode("/yolo on off", catalog, session="main") == Wrong(text="/yolo takes [off|on] and nothing else"), (
+    said = decode("/yolo danger", catalog, session="main")
+    assert isinstance(said, Wrong) and "danger" in said.text and "[off|on]" in said.text, (
+        "the switch never claimed the heaviest one, and says which two it has"
+    )
+    assert isinstance(decode("/yolo on off", catalog, session="main"), Wrong), (
         "one word for the switch, so two of them is a line that did not mean anything"
     )
     assert YOLO in help_text(catalog), "and the listing says the word exists"
-    assert word_help(catalog, YOLO).startswith("/yolo [off|on]"), "the word describes itself the way the rest do"
+    assert "/yolo [off|on]" in help_text(catalog), "the word describes itself the way the rest do"

@@ -40,8 +40,7 @@ from __future__ import annotations
 
 import shlex
 from dataclasses import dataclass, field
-from functools import partial
-from typing import TYPE_CHECKING, cast, override
+from typing import TYPE_CHECKING, Any, cast, final, override
 
 import click
 import msgspec
@@ -75,7 +74,7 @@ from plyngent.wire.command import (
     Ungrant,
 )
 from plyngent.wire.event import GoalMode, PlanMode, SpaceVerb, TurnKind
-from plyngent.wire.query import AnyQuery, Grants, Listed, Models, Plugins, Query, Routes, Skills, Trajectory, Turns
+from plyngent.wire.query import AnyQuery, Grants, Listed, Models, Plugins, Routes, Skills, Trajectory, Turns
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator, Sequence
@@ -83,6 +82,7 @@ if TYPE_CHECKING:
 
     from prompt_toolkit.document import Document
 
+    from plyngent.cli.known import Live
     from plyngent.wire.manifest import KernelManifest
 
 ALIASES: dict[str, str] = {"new": "open"}
@@ -114,66 +114,19 @@ reads it, one argument changes it. A noun rather than ``set-route``, because a c
 person names and not a phrase they utter.
 """
 
-ROUTED_NOTE = "Say which endpoint answers this conversation, or point it at another one."
-"""What that word is for, in the words a person reads."""
-
-MODEL_USAGE = "[list [--persist|--endpoint] | use <id>]"
-"""The three shapes, as the listing spells them."""
-
-MODEL_NOTE = (
-    "Say which model answers this conversation, list the ones the route offers, or choose another; "
-    "list --endpoint asks the route itself which ids it has."
-)
-"""What that word is for, in the words a person reads."""
-
-READS: dict[str, tuple[type[AnyQuery], str]] = {
-    "grants": (Grants, "Which paths outside its workspace this conversation may reach, and how far on each."),
-    "history": (Trajectory, "Every row of one conversation, in the order it was written."),
-    "plugins": (Plugins, "What this program was started with, as the plugins it was told about."),
-    "running": (Turns, "Which turns of one conversation are still running, right now."),
-    "skills": (Skills, "Which skills this host can see, and which of them it had to skip."),
-}
-"""The words that *read*, each with the sentence the listing shows, and none of them in the manifest.
-
-A manifest lists what a client may ask the kernel to **do**; these ask it to say something and travel on a
-lane of their own. The sentence is written for a person and not taken from the query's own docstring, which
-describes the message to a developer — the two are different readers and different text. Every read so far
-is about one session or about the program, and :func:`_scoped` is where that is decided.
-"""
-
 COMPOSED = "submit"
 """The one word whose text is written in an editor, and never on the line."""
 
-COMPOSE_NOTE = "Write the message in your editor, then send it."
-"""What that word does, said in its own terms: the wire's summary describes a ``submit`` whose text is
-an argument, and this client withholds that argument in favour of an editor.
-"""
-
 TRAVELLED = "travel"
-"""The word that moves where this client stands in the forest. It is the adapter's and has no command
-behind it at all: which branch a frontend is reading is the frontend's own state, so there is nothing
-to ask the kernel — the entry becomes the next message's ``begin_after``, and the kernel validates it
-when that message arrives.
+"""The word that moves where this client stands in the forest. Which branch a frontend is reading is the
+frontend's own state, so there is nothing to ask the kernel — the entry becomes the next message's
+``begin_after``, and the kernel validates it when that message arrives.
 """
-
-TRAVEL_NOTE = "Continue this conversation from an earlier entry."
-"""What standing somewhere means, in the words a person reads: nothing about this program, and nothing
-about what it avoids.
-"""
-
-TRAVEL_USAGE = "--entry ENTRY"
-"""The only argument that word takes: which entry to stand at."""
 
 AFK = "afk"
 """The word that says who answers this run's questions while nobody is at the terminal. It sends
 nothing: what it changes is a fact about this frontend, and the kernel asks and is answered either way.
 """
-
-AFK_NOTE = "Say who answers these questions while you are away: you, afk, or afk with the heaviest allowed."
-"""What that word is for, in the words a person reads."""
-
-AFK_USAGE = "[off|on|danger]"
-"""The three states that word takes, spelled as it takes them."""
 
 YOLO = "yolo"
 """The word that says this run answers the light and ordinary questions with a yes. It sends nothing,
@@ -181,15 +134,10 @@ like its neighbour: what it changes is a fact about this frontend, and the kerne
 either way.
 """
 
-YOLO_NOTE = "Say whether the light and ordinary questions are answered with a yes: off, or on."
-"""What that word is for, in the words a person reads."""
-
-YOLO_USAGE = "[off|on]"
-"""The two states that word takes, spelled as it takes them."""
-
 HELP = "help"
 """The word that asks what the words are. It is the adapter's, like the two above: the manifest lists the
-commands, and the sentence about them is this client's.
+commands, and the sentence about them is this client's. It is the one word that is not a command, because
+its argument is the catalog itself.
 """
 
 SLASH = "/"
@@ -208,44 +156,6 @@ kind: the kernel runs that turn with the tools that write nothing, and leaves it
 model's history until somebody keeps them.
 """
 
-ASIDE_NOTE = "Ask something beside the conversation; the answer joins it only if you say to keep it."
-"""What that word is for, in the words a person reads."""
-
-ASIDE_USAGE = "<question>"
-"""The only argument that word takes: the question itself, spelled as it was typed."""
-
-READ_USAGE = "[--session TEXT]"
-"""The only argument a read word takes: which conversation to ask about."""
-
-
-def _scoped(kind: type[Query]) -> bool:
-    """Whether this read word asks about one conversation.
-
-    One word asks the other question: the skills are found when the program starts and every conversation
-    sees the same table, so ``/skills`` has no name to take and no session to resolve.
-    """
-    return kind not in (Skills, Plugins)
-
-
-def _asks_about(kind: type[AnyQuery], session: str) -> AnyQuery:
-    """The question one read word puts: the conversation it names, or none at all.
-
-    A builder per word, since one keyword argument cannot carry both shapes: a
-    ``Grants`` about a conversation takes its name and a ``Skills`` has no field to put one in.
-    """
-    return _ASKS[kind](session)
-
-
-_ASKS: dict[type[AnyQuery], Callable[[str], AnyQuery]] = {
-    Grants: lambda session: Grants(session=session),
-    Trajectory: lambda session: Trajectory(session=session),
-    Turns: lambda session: Turns(session=session),
-    Skills: lambda _session: Skills(),
-    Plugins: lambda _session: Plugins(),
-}
-"""How each read word becomes its query, keyed by the query it names."""
-
-
 PAIR_LENGTH = 2
 """How many entries an option that stands for a tuple takes, when the schema fixes its length."""
 
@@ -261,18 +171,36 @@ messages, would still be a plan.
 
 @dataclass(frozen=True)
 class Word:
-    """One thing this client spells: how the listing shows it, what it does, and the command behind it."""
+    """One thing this client spells: the click command behind it, and the tag it sends.
 
-    usage: str
-    """What may follow the word, as the listing spells it: ``""``, ``"[--session]"``, ``"--entry ENTRY"``."""
-    summary: str
-    """The one line the listing shows, in the words a person reads."""
-    plan: Speaks
-    """The shapes this word knows, and the message each one sends."""
-    command: click.Command | None = None
-    """The click command behind a word that is one message: its own help, and its argument completion."""
+    A word *is* a click command, and nothing about one is declared twice: its ``--help``, its usage line, the
+    completion of its arguments and its refusal of a line it cannot parse all come from the command that
+    parses it. ``tag`` is the one thing click cannot hold — the wire's own name for what the word sends,
+    which the listing prints — and it is empty for a word that sends nothing at all.
+    """
+
+    command: click.Command
     tag: str = ""
-    """The tag that word sends, and empty for a word that sends nothing at all."""
+    plan: Speaks = field(init=False, repr=False, compare=False)
+    """What this word does with the rest of the line, read off the command (:func:`_run`)."""
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "plan", _run(self.command))
+
+    @property
+    def usage(self) -> str:
+        """What may follow the word, as the listing spells it, read off the command's own parameters."""
+        return _usage(self.command)
+
+    @property
+    def summary(self) -> str:
+        """The one line the listing shows: the first line of what the command says about itself.
+
+        The docstring is the command's own account and may be several paragraphs — ``/x --help`` is where a
+        person reads all of it — while the listing is one line per word and cannot hold more.
+        """
+        said = (self.command.help or "").strip()
+        return said.splitlines()[0] if said else ""
 
 
 @dataclass(frozen=True)
@@ -404,9 +332,9 @@ def decode(line: str, catalog: Catalog, *, session: str) -> Intent:
 def word_help(catalog: Catalog, word: str) -> str:
     """One word's own help, as the word itself answers it (``/open --help``).
 
-    A word that is one command shows click's own rendering of the options it was declared with, so the text
-    and the parser cannot disagree. Two things are this client's and say their two lines here: a read word
-    has no command behind it, and a word with several shapes has one usage line that spells all of them.
+    Click's own rendering of the command the word is, so the text and the parser cannot disagree: the usage
+    line, the options, the values a ``Choice`` takes and the sentence the command says about itself are all
+    read off the one declaration.
 
     A word that is not this client's is a sentence, and never an exception: a person typed it on the other
     end. A tag is not a word, so ``/set-model --help`` says there is no such word here.
@@ -414,9 +342,7 @@ def word_help(catalog: Catalog, word: str) -> str:
     found = catalog.word(word)
     if found is None:
         return f"no command {SLASH}{word} here"
-    if found.command is not None:
-        return _help_of(found.command, word)
-    return f"{SLASH}{word}{f' {found.usage}' if found.usage else ''}\n\n {found.summary}"
+    return _help_of(found.command, word)
 
 
 def help_text(catalog: Catalog) -> str:
@@ -424,10 +350,7 @@ def help_text(catalog: Catalog) -> str:
     spelled = [
         (f"{SLASH}{word}{f' {found.usage}' if found.usage else ''}", found.summary)
         for word, found in catalog.words.items()
-        if word not in (ROUTED, MODELS)
     ]
-    spelled.append((f"{SLASH}{MODELS} {MODEL_USAGE}", MODEL_NOTE))
-    spelled.append((f"{SLASH}{ROUTED} [<name>]", ROUTED_NOTE))
     width = max((len(usage) for usage, _ in spelled), default=0) + 2
     lines = ["Commands you can type:", *(f" {usage:<{width}}{summary}" for usage, summary in spelled)]
     lines.append(
@@ -474,218 +397,115 @@ def _asking_help(said: str, rest: str, catalog: Catalog) -> Intent:
     return Help(text=help_text(catalog))
 
 
-def _asked(rest: str, catalog: Catalog, name: str) -> str | None:
-    """The sentence for a line that asks one of these words about itself, and ``None`` when it does not."""
-    return word_help(catalog, name) if rest.strip() in ("--help", "-h") else None
+@dataclass(frozen=True, slots=True)
+class _Typed:
+    """What a callback may need to know about the line it answers and no parameter of it carries.
+
+    ``session`` is the conversation the line was typed in and ``catalog`` is the vocabulary it was typed
+    at: the two facts click cannot have, handed over as its context object so a callback asks for them the
+    way click asks for anything else (:func:`click.pass_obj`).
+    """
+
+    session: str
+    catalog: Catalog
 
 
-def _words(rest: str, name: str) -> list[str] | Wrong:
-    """A word's arguments, split like a shell's, or the sentence for a quote that was never closed."""
+def _parsed(command: click.Command, rest: str, typed: _Typed) -> click.Context | Intent:
+    """One command's context, or the answer to a line that asked for help or could not be read at all.
+
+    The one place a line reaches click, so every word refuses a line the same way and describes itself the
+    same way. A word with shapes is a :class:`click.Group`, and what comes back is the context of the shape
+    the line names — the group's own when it names none, because ``/model`` on its own is a shape too.
+
+    ``--help`` is read here and never by click, which would print it: what a person sees is a row of the
+    screen the answer is drawn on, and a text produced for a stream would be a second place to read. It asks
+    about the shape the line names, so ``/model list --help`` describes that shape.
+    """
+    name = command.name or ""
     try:
-        return shlex.split(rest)
+        args = shlex.split(rest)
     except ValueError as exc:
         return Wrong(text=f"{SLASH}{name}: {exc}")
+    shape = _named_shape(command, args)
+    if "--help" in args or "-h" in args:
+        spelled = f"{name} {shape.name}" if shape is not None else name
+        return Help(text=_help_of(shape or command, spelled))
+    try:
+        return _context_for(command, shape, args, name, typed)
+    except click.UsageError as exc:
+        return Wrong(text=exc.format_message())
+    except click.exceptions.Exit:
+        return Wrong(text=f"{SLASH}{name} did not understand that line; try {SLASH}help")
 
 
-def _switch(rest: str, name: str, modes: dict[str, object], intent: Callable[..., Intent], usage: str) -> Intent:
-    """A word whose whole vocabulary is a few words: none of them is the question, one of them the answer."""
-    parts = _words(rest, name)
-    if isinstance(parts, Wrong):
-        return parts
-    match parts:
-        case []:
-            return intent()
-        case [one] if one in modes:
-            return intent(mode=modes[one])
-        case _:
-            return Wrong(text=f"{SLASH}{name} takes {usage} and nothing else")
+def _named_shape(command: click.Command, args: Sequence[str]) -> click.Command | None:
+    """The shape of a group that a line names before it says anything else, when it names one."""
+    if not isinstance(command, click.Group) or not args or args[0].startswith("-"):
+        return None
+    return command.get_command(click.Context(command), args[0])
 
 
-def _routing(rest: str, catalog: Catalog, session: str) -> Intent:
-    """The route word, in the two shapes a setting has: the question, and the answer.
+def _context_for(
+    command: click.Command,
+    shape: click.Command | None,
+    args: Sequence[str],
+    name: str,
+    typed: _Typed,
+) -> click.Context:
+    """The context of what this line reaches: the shape a group names, or the word itself.
 
-    No argument asks which endpoints this program has and which one this conversation is asking — a
-    question about the process, so it is a read of its own rather than the model table it used to be: a
-    route that describes no model still has a name, and "where am I" is answered before any id exists.
-    One argument points the conversation somewhere else; whether the name exists is the kernel’s to
-    answer, since it holds the table and a client holding a copy would be a second answer to the same
-    question.
+    A line that names no shape is the group's own, because ``/model`` on its own is a shape too. When one
+    shape is split off the group's own ``make_context`` never sees it, which is why nothing here reads the
+    tokens click left unparsed.
     """
-    ask = _asked(rest, catalog, ROUTED)
-    if ask is not None:
-        return Help(text=ask)
-    parts = _words(rest, ROUTED)
-    if isinstance(parts, Wrong):
-        return parts
-    match parts:
-        case []:
-            return Reads(query=Routes(session=session))
-        case [name]:
-            return Runs(command=SetRoute(session=session, route=name))
-        case _:
-            return Wrong(text=f"{SLASH}{ROUTED} takes one route name and nothing else")
+    if shape is None:
+        return command.make_context(name, list(args), parent=None, obj=typed)
+    return shape.make_context(f"{name} {shape.name}", list(args[1:]), parent=None, obj=typed)
 
 
-def _modelling(rest: str, catalog: Catalog, session: str) -> Intent:  # noqa: PLR0911 — one shape per line
-    """The model word, in its four shapes: the choice, the route’s table, the endpoint’s own list, and
-    a choice made.
+_INTENTS = (Runs, Composes, Reads, Travels, Answers, Yolos, Help, Wrong)
+"""Every shape a line can come to, as classes: :data:`Intent` is a type alias, and a check needs the values.
 
-    Nothing is decided here that the kernel could decide: ``use`` sends the command the wire already has,
-    and the reads ask the questions the wire already has — what this client prints of an answer is its own
-    business. No interactive picker: ``use`` with no id is a line that forgot its value, and a frontend that
-    opened a menu would be a second way to answer a question the kernel asks on its own lane.
+``tests/cli/test_grammar.py`` holds this tuple to the alias, so a shape added to one and not the other is a
+test that fails rather than a message a word returns and nobody can carry.
+"""
 
-    ``--endpoint`` is the one shape that leaves the machine: the ids it lists are the endpoint’s, and they
-    are what a write-back would put in the file.
+
+def _made(made: object, session: str) -> Intent:
+    """What one callback returned, with this conversation filled in where the line did not name one.
+
+    A message and a compose both carry a session and may leave it empty — "the one I am typing in" — and
+    nothing else a word answers with does: a read names the conversation in its query, a switch is this
+    frontend's, and where this client stands is its own business.
     """
-    ask = _asked(rest, catalog, MODELS)
-    if ask is not None:
-        return Help(text=ask)
-    parts = _words(rest, MODELS)
-    if isinstance(parts, Wrong):
-        return parts
-    match parts:
-        case []:
-            return Reads(query=Models(session=session), brief=True)
-        case ["list"]:
-            return Reads(query=Models(session=session))
-        case ["list", "--persist"]:
-            # The one shape of this word that writes: a read that changed a file would be a question with a
-            # side effect, so the write-back is the command the wire has for it.
-            return Runs(command=PersistModels(session=session))
-        case ["list", "--endpoint"]:
-            return Reads(query=Listed(session=session))
-        case ["use", model] if model:
-            return Runs(command=SetModel(session=session, model=model))
-        case _:
-            return Wrong(text=f"{SLASH}{MODELS} takes {MODEL_USAGE} and nothing else")
-
-
-def _reading(name: str, kind: type[AnyQuery], rest: str, catalog: Catalog, session: str) -> Intent:
-    """A read word: the query it names, and the conversation it is about when it is about one.
-
-    Click is not used here, and that is not a shortcut: there is no command behind a read, and a read that
-    grew a second argument would be a read that should have been a command. ``/skills`` and ``/plugins``
-    take nothing at all — one table is found when the program starts and both are the same everywhere.
-    """
-    ask = _asked(rest, catalog, name)
-    if ask is not None:
-        return Help(text=ask)
-    parts = _words(rest, name)
-    if isinstance(parts, Wrong):
-        return parts
-    if not _scoped(kind):
-        return Reads(query=_asks_about(kind, session)) if not parts else Wrong(text=f"{SLASH}{name} takes no argument")
-    match parts:
-        case []:
-            return Reads(query=_asks_about(kind, session))
-        case ["--session", asked]:
-            return Reads(query=_asks_about(kind, asked))
-        case _:
-            return Wrong(text=f"{SLASH}{name} takes {READ_USAGE} and nothing else")
-
-
-def _read_usage(kind: type[Query]) -> str:
-    """How one read word is spelled: the conversation it asks about, or nothing when it is about the program."""
-    return READ_USAGE if _scoped(kind) else ""
-
-
-def _betwixt(rest: str, catalog: Catalog, session: str) -> Intent:
-    """A question beside the conversation, sent as the aside kind of turn.
-
-    The text is taken as it was typed, because a question is a sentence: the quotes in it are the person’s
-    and there is no second argument here to take them apart for.
-    """
-    ask = _asked(rest, catalog, ASIDE)
-    if ask is not None:
-        return Help(text=ask)
-    text = rest.strip()
-    if not text:
-        return Wrong(text=f"{SLASH}{ASIDE} takes {ASIDE_USAGE}")
-    return Runs(command=Submit(session=session, text=text, kind=TurnKind.ASIDE))
-
-
-def _travelling(rest: str, catalog: Catalog, _session: str) -> Intent:
-    """Where to stand: one entry id, spelled as the option a person can see in the listing.
-
-    One argument and no second: an entry is a name the kernel minted, so there is nothing here to
-    interpret — and an empty one is a line that forgot its value, and no place to stand.
-    """
-    ask = _asked(rest, catalog, TRAVELLED)
-    if ask is not None:
-        return Help(text=ask)
-    parts = _words(rest, TRAVELLED)
-    if isinstance(parts, Wrong):
-        return parts
-    match parts:
-        case ["--entry", entry] if entry:
-            return Travels(entry=entry)
-        case _:
-            return Wrong(text=f"{SLASH}{TRAVELLED} takes {TRAVEL_USAGE} and nothing else")
-
-
-def _answering(rest: str, catalog: Catalog, _session: str) -> Intent:
-    """Who answers from now on, in the two shapes a switch has: the question, and the answer."""
-    ask = _asked(rest, catalog, AFK)
-    if ask is not None:
-        return Help(text=ask)
-    return _switch(rest, AFK, {one.value: one for one in AfkMode}, Answers, AFK_USAGE)
-
-
-def _yolod(rest: str, catalog: Catalog, _session: str) -> Intent:
-    """Whether the lighter questions are answered with a yes, in the two shapes a switch has."""
-    ask = _asked(rest, catalog, YOLO)
-    if ask is not None:
-        return Help(text=ask)
-    return _switch(rest, YOLO, {one.value: one for one in YoloMode}, Yolos, YOLO_USAGE)
-
-
-def _composes(rest: str, catalog: Catalog, session: str) -> Intent:
-    """``/submit``: nothing on the line, and the message comes from the editor.
-
-    The one word whose text a single line cannot hold. It takes no argument at all, so anything after it is
-    a line that wanted a different word.
-    """
-    del catalog
-    if rest.strip():
-        return Wrong(text=f"{SLASH}{COMPOSED} takes no argument: it opens an editor for the text")
-    return Composes(session=session)
+    if isinstance(made, Command):
+        sent = made if made.session else msgspec.structs.replace(made, session=session)
+        return Runs(command=cast("AnyCommand", sent))
+    if isinstance(made, Composes):
+        return made if made.session else Composes(session=session)
+    if isinstance(made, _INTENTS):
+        return made
+    msg = f"a word returned {type(made).__name__}, which is not something a line can come to"
+    raise TypeError(msg)
 
 
 def _run(command: click.Command) -> Speaks:
-    """One command's plan: click parses the line, and what the callback returned is what gets sent.
+    """One command's plan, and the only one there is: click parses the line, whatever the word answers with.
 
-    This is the whole of the conversion for a word that is one message. The callback is the only place that
-    knows which fields the message has, so a field added to the struct is a field added to the function that
-    sends it and nowhere else.
+    A message, a read, a place to stand, a switch of this frontend or a draft for an editor — the shape of
+    the answer is the callback's business, and the callback is the only place that knows which fields it
+    has. What is here is the one thing every word does the same: read the line through click, and fill in
+    the conversation it was typed in (:func:`_made`).
     """
 
-    def plan(rest: str, catalog: Catalog, session: str) -> Intent:  # noqa: PLR0911 — one refusal per shape
-        del catalog
-        name = command.name or ""
-        try:
-            args = shlex.split(rest)
-        except ValueError as exc:
-            return Wrong(text=f"{SLASH}{name}: {exc}")
-        if "--help" in args or "-h" in args:
-            return Help(text=_help_of(command, name))
-        try:
-            context = command.make_context(name, list(args), parent=None)
-        except click.UsageError as exc:
-            return Wrong(text=exc.format_message())
-        except click.exceptions.Exit:
-            return Wrong(text=f"{SLASH}{name} did not understand that line; try {SLASH}help")
-        call = command.callback
+    def plan(rest: str, catalog: Catalog, session: str) -> Intent:
+        context = _parsed(command, rest, _Typed(session=session, catalog=catalog))
+        if not isinstance(context, click.Context):
+            return context
+        call = context.command.callback
         if call is None:  # pragma: no cover — every word here has one
-            return Wrong(text=f"{SLASH}{name} has nothing to send")
-        made: object = call(**context.params)
-        if isinstance(made, Composes):
-            return made
-        if not isinstance(made, Command):
-            msg = f"{name} returned no command"
-            raise TypeError(msg)
-        sent = made if made.session else msgspec.structs.replace(made, session=session)
-        return Runs(command=cast("AnyCommand", sent))
+            return Wrong(text=f"{SLASH}{command.name or ''} has nothing to send")
+        return _made(context.invoke(call, **context.params), session)
 
     return plan
 
@@ -695,28 +515,44 @@ def _help_of(command: click.Command, word: str) -> str:
     return command.get_help(click.Context(command, info_name=word))
 
 
-def _taken(command: click.Command, tail: str) -> Iterator[Completion]:
+def _taken(command: click.Command, tail: str, live: Live | None = None) -> Iterator[Completion]:
     """What one command's half-typed argument may still become.
 
     Three shapes, read off the same click command the parser uses: the value of an option that takes one
     (``/new --inherit ``), the name of an option (``/new --ses``), and the value of the positional being
     typed (``/goal o``). A value comes from the parameter itself — a ``click.Choice`` lists its own, and a
-    parameter with a ``shell_complete`` callback answers for itself — so a command that gains a value
-    gains a completion, and no list is kept in two places.
+    parameter declared with :func:`_named` answers out of *live* — so a command that gains a value gains a
+    completion, and no list is kept in two places.
+
+    A word with shapes is a :class:`click.Group`, so the first word typed after it is a shape and everything
+    after that is that shape's own argument: the same three questions, asked one command further down.
     """
-    ctx = click.Context(command)
-    params = list(command.get_params(ctx))
     typing = "" if tail.endswith(" ") else tail.rsplit(maxsplit=1)[-1] if tail else ""
     settled = tail[: len(tail) - len(typing)].split()
+    yield from _after(command, settled, typing, live)
+
+
+def _after(
+    command: click.Command,
+    settled: Sequence[str],
+    typing: str,
+    live: Live | None = None,
+) -> Iterator[Completion]:
+    """What may come next, given the words already settled and the one being typed."""
+    ctx = click.Context(command)
+    if isinstance(command, click.Group):
+        yield from _under(command, ctx, settled, typing, live)
+        return
+    params = list(command.get_params(ctx))
     inline, _, part = typing.partition("=")
     if part and inline.startswith("-"):
         wanted = _option_named(params, inline)
         if wanted is not None:
-            yield from _values(wanted, ctx, part, width=len(part))
+            yield from _values(wanted, ctx, part, live=live, width=len(part))
         return
     taking = _option_named(params, settled[-1]) if settled else None
     if taking is not None:
-        yield from _values(taking, ctx, typing)
+        yield from _values(taking, ctx, typing, live=live)
         return
     if typing.startswith("-") or not typing:
         yield from _options(params, typing)
@@ -726,7 +562,7 @@ def _taken(command: click.Command, tail: str) -> Iterator[Completion]:
     for param in params:
         if isinstance(param, click.Argument):
             if flat == _given(params, settled):
-                yield from _values(param, ctx, typing)
+                yield from _values(param, ctx, typing, live=live)
                 return
             flat += 1
 
@@ -740,20 +576,112 @@ def _options(params: Sequence[click.Parameter], typing: str) -> Iterator[Complet
                     yield Completion(opt, start_position=-len(typing), display_meta=param.help or "")
 
 
-def _values(param: click.Parameter, ctx: click.Context, typing: str, *, width: int = 0) -> Iterator[Completion]:
+def _under(
+    group: click.Group,
+    ctx: click.Context,
+    settled: Sequence[str],
+    typing: str,
+    live: Live | None,
+) -> Iterator[Completion]:
+    """What a group's line may take next: one of its shapes, and then everything that shape takes.
+
+    The shapes are the group's own subcommands, so the list is click's and each one carries the sentence it
+    says about itself.
+    """
+    if not settled:
+        for name in group.list_commands(ctx):
+            if name.startswith(typing):
+                shape = group.get_command(ctx, name)
+                yield Completion(
+                    name,
+                    start_position=-len(typing),
+                    display_meta=shape.get_short_help_str() if shape is not None else "",
+                )
+        return
+    shape = group.get_command(ctx, settled[0])
+    if shape is not None:
+        yield from _after(shape, settled[1:], typing, live)
+
+
+def _values(
+    param: click.Parameter,
+    ctx: click.Context,
+    typing: str,
+    *,
+    live: Live | None = None,
+    width: int = 0,
+) -> Iterator[Completion]:
     """The values *param* itself says it accepts, filtered by what was typed.
 
     ``width`` is how much of the line an accepted value replaces, which is the whole of what was typed
     except after an ``=``: there the option's name stays and only the part behind it is swapped.
 
+    A parameter declared with :func:`_named` is answered out of *live* — the names this client last heard
+    from the kernel — and one whose list is empty offers nothing at all, because a menu of no options is a
+    question with no answer. Everything else is asked of the parameter itself.
+
     A ``click.Choice`` is offered in name order rather than declaration order: its members are an enum's,
     whose order says nothing a person reading a list of them is after.
     """
-    found = list(param.shell_complete(ctx, typing))
+    found = (
+        _from_live(param, typing, live)
+        if _live_key(param)
+        else [(one.value, one.help) for one in param.shell_complete(ctx, typing)]
+    )
     if isinstance(param.type, click.Choice):
-        found.sort(key=lambda one: one.value)
-    for one in found:
-        yield Completion(one.value, start_position=-(width or len(typing)), display_meta=one.help or "")
+        found.sort(key=lambda one: one[0])
+    for value, help_text in found:
+        yield Completion(value, start_position=-(width or len(typing)), display_meta=help_text or "")
+
+
+def _from_live(param: click.Parameter, typing: str, live: Live | None) -> list[tuple[str, str]]:
+    """The names the kernel last said, for a parameter whose list only the kernel can give."""
+    if live is None:
+        return []
+    return [(name, "") for name in live.get(_live_key(param), ()) if name.startswith(typing)]
+
+
+def _live_key(param: click.Parameter) -> str:
+    """Which list of names *param* wants, or ``""`` when it is not one of those."""
+    return str(getattr(param.type, "live", "") or "")
+
+
+@final
+class _Live(click.ParamType[Any]):
+    """One kind of live name, as a click parameter type.
+
+    Declared at module level rather than inside :func:`_named` so it is one class with one name, and taking
+    the kind in its constructor rather than as a class attribute so two kinds cannot share one.
+    """
+
+    name: str = "<name>"
+
+    def __init__(self, kind: str) -> None:
+        super().__init__()
+        self.live: str = kind
+
+    @override
+    def get_metavar(self, param: click.Parameter, ctx: click.Context) -> str:
+        """How the value is spelled in help and in the listing: the kind of name it is."""
+        del param, ctx
+        return f"<{self.live}>"
+
+    @override
+    def convert(self, value: object, param: click.Parameter | None, ctx: click.Context | None) -> object:
+        """The word as typed: whether it names anything is the kernel's answer, not this line's."""
+        del param, ctx
+        return value
+
+
+def _named(kind: str) -> click.ParamType[Any]:
+    """A type whose values are names the kernel minted, so nothing but the kernel can list them.
+
+    The same shape as ``click.Choice`` and for the same reason — the value is one of a closed set — with the
+    set kept where only it can be current: a list of conversations, models or entries is the kernel's answer
+    at the moment it was asked, and a literal in this file would be a copy that goes wrong quietly.
+    :class:`plyngent.cli.known.Known` is the copy, refreshed by what the kernel says.
+    """
+    return _Live(kind)
 
 
 def _option_named(params: Sequence[click.Parameter], token: str) -> click.Option | None:
@@ -788,12 +716,28 @@ def _given(params: Sequence[click.Parameter], settled: Sequence[str]) -> int:
 
 
 def _usage(command: click.Command) -> str:
-    """What may follow a word, as the listing spells it: its bare argument, then its options, names only."""
-    parts = [
-        f"<{param.name}>" if isinstance(param, click.Argument) else param.opts[0]
-        for param in command.get_params(click.Context(command))
-    ]
-    return " ".join(f"[{one}]" for one in parts)
+    """What may follow a word, as the listing spells it: its arguments with their own values, then its options.
+
+    Read off the command, so a ``Choice`` argument shows the words it takes rather than the name of the
+    variable behind it. An argument whose value click already brackets — a ``Choice``, whose metavar is
+    ``[off|on]`` because none of them has to be said — is not bracketed twice.
+    """
+    ctx = click.Context(command)
+    if isinstance(command, click.Group):
+        shapes = " | ".join(
+            f"{name}{f' {_usage(shape)}' if _usage(shape) else ''}"
+            for name in command.list_commands(ctx)
+            if (shape := command.get_command(ctx, name)) is not None
+        )
+        return f"[{shapes}]"
+    parts: list[str] = []
+    for param in command.get_params(ctx):
+        if isinstance(param, click.Argument):
+            said = param.make_metavar(ctx)
+            parts.append(said if said.startswith("[") else f"[{said}]")
+        else:
+            parts.append(f"[{param.opts[0]}]")
+    return " ".join(parts)
 
 
 def _spoke(given: tuple[str, ...]) -> tuple[str, str] | None:
@@ -808,30 +752,30 @@ def _spoke(given: tuple[str, ...]) -> tuple[str, str] | None:
 
 @click.command(name="open", add_help_option=False)
 @click.option("--inherit", type=click.Choice([one.value for one in Inherit]), default=None)
-@click.option("--seed-from", "seed_from", type=str, multiple=True, help="give this option twice")
-@click.option("--session", type=str, default="", help="the conversation to act on")
+@click.option("--seed-from", "seed_from", type=_named("session"), multiple=True, help="give this option twice")
+@click.option("--session", type=_named("session"), default="", help="the conversation to act on")
 def _open(*, inherit: str | None, seed_from: tuple[str, ...], session: str) -> Command:
     """Start a conversation, or copy another one's text into it."""
     return Open(session=session, seed_from=_spoke(seed_from), inherit=Inherit(inherit) if inherit else Inherit.NONE)
 
 
 @click.command(name="close", add_help_option=False)
-@click.option("--session", type=str, default="", help="the conversation to act on")
+@click.option("--session", type=_named("session"), default="", help="the conversation to act on")
 def _close(*, session: str) -> Command:
     """Stop serving a conversation. Its entries stay on disk."""
     return Close(session=session)
 
 
 @click.command(name="retry", add_help_option=False)
-@click.option("--begin-after", "begin_after", type=str, default="")
-@click.option("--session", type=str, default="", help="the conversation to act on")
+@click.option("--begin-after", "begin_after", type=_named("entry"), default="")
+@click.option("--session", type=_named("session"), default="", help="the conversation to act on")
 def _retry(*, begin_after: str, session: str) -> Command:
     """Ask the model again from the end of the chain, without repeating anything already done."""
     return Retry(session=session, begin_after=begin_after or None)
 
 
 @click.command(name="cancel", add_help_option=False)
-@click.option("--session", type=str, default="", help="the conversation to act on")
+@click.option("--session", type=_named("session"), default="", help="the conversation to act on")
 def _cancel(*, session: str) -> Command:
     """Stop one piece of work, or everything this conversation is doing."""
     return Cancel(session=session)
@@ -840,7 +784,7 @@ def _cancel(*, session: str) -> Command:
 @click.command(name="goal", add_help_option=False)
 @click.argument("mode", type=click.Choice([one.value for one in GoalMode]), required=False)
 @click.option("--depth", type=click.IntRange(min=0), default=None)
-@click.option("--session", type=str, default="", help="the conversation to act on")
+@click.option("--session", type=_named("session"), default="", help="the conversation to act on")
 def _goal(*, mode: str | None, depth: int | None, session: str) -> Command:
     """Keep a conversation going while its plan is unfinished — or ask where it stands."""
     return Goal(session=session, mode=GoalMode(mode) if mode else None, depth=depth)
@@ -848,26 +792,26 @@ def _goal(*, mode: str | None, depth: int | None, session: str) -> Command:
 
 @click.command(name="plan", add_help_option=False)
 @click.argument("mode", type=click.Choice([one.value for one in PlanMode]), required=False)
-@click.option("--session", type=str, default="", help="the conversation to act on")
+@click.option("--session", type=_named("session"), default="", help="the conversation to act on")
 def _plan(*, mode: str | None, session: str) -> Command:
     """Ask whether a write waits for a person here, or say that it does — or that it does not."""
     return Plan(session=session, mode=PlanMode(mode) if mode else None)
 
 
 @click.command(name="compact", add_help_option=False)
-@click.option("--begin-after", "begin_after", type=str, default="")
+@click.option("--begin-after", "begin_after", type=_named("entry"), default="")
 @click.option("--replaces", type=str, multiple=True, help="give this option twice")
 @click.option("--text", type=str, default="")
-@click.option("--session", type=str, default="", help="the conversation to act on")
+@click.option("--session", type=_named("session"), default="", help="the conversation to act on")
 def _compact(*, begin_after: str, replaces: tuple[str, ...], text: str, session: str) -> Command:
     """Write a summary into the conversation. Later turns continue from it."""
     return Compact(session=session, begin_after=begin_after or None, replaces=_spoke(replaces), text=text)
 
 
 @click.command(name="prune", add_help_option=False)
-@click.option("--targets", type=str, multiple=True, help="this option may be given more than once")
+@click.option("--targets", type=_named("entry"), multiple=True, help="this option may be given more than once")
 @click.option("--reason", type=str, default="")
-@click.option("--session", type=str, default="", help="the conversation to act on")
+@click.option("--session", type=_named("session"), default="", help="the conversation to act on")
 def _prune(*, targets: tuple[str, ...], reason: str, session: str) -> Command:
     """Stop showing these entries to the model. The content stays where it is."""
     return Prune(session=session, targets=targets, reason=reason)
@@ -875,7 +819,7 @@ def _prune(*, targets: tuple[str, ...], reason: str, session: str) -> Command:
 
 @click.command(name="resume", add_help_option=False)
 @click.option("--store", type=str, default="")
-@click.option("--session", type=str, default="", help="the conversation to act on")
+@click.option("--session", type=_named("session"), default="", help="the conversation to act on")
 def _resume(*, store: str, session: str) -> Command:
     """Reattach this conversation to one kept in a store."""
     return Resume(session=session, store=store)
@@ -888,8 +832,8 @@ def _sessions() -> Command:
 
 
 @click.command(name="export", add_help_option=False)
-@click.option("--begin-after", "begin_after", type=str, default="")
-@click.option("--session", type=str, default="", help="the conversation to act on")
+@click.option("--begin-after", "begin_after", type=_named("entry"), default="")
+@click.option("--session", type=_named("session"), default="", help="the conversation to act on")
 def _export(*, begin_after: str, session: str) -> Command:
     """Keep a conversation as a document you can read back."""
     return Export(session=session, begin_after=begin_after or None)
@@ -899,7 +843,7 @@ def _export(*, begin_after: str, session: str) -> Command:
 @click.option("--version", type=str, default="")
 @click.option("--paths", type=str, multiple=True, help="this option may be given more than once")
 @click.option("--force", is_flag=True, help="put it back even though somebody has written over it since")
-@click.option("--session", type=str, default="", help="the conversation to act on")
+@click.option("--session", type=_named("session"), default="", help="the conversation to act on")
 def _rollback(*, version: str, paths: tuple[str, ...], force: bool, session: str) -> Command:
     """Put the workspace back to an earlier version. The putting-back is a version of its own."""
     return Rollback(session=session, version=version, paths=paths, force=force)
@@ -907,7 +851,7 @@ def _rollback(*, version: str, paths: tuple[str, ...], force: bool, session: str
 
 @click.command(name="ungrant", add_help_option=False)
 @click.option("--path", type=str, default="")
-@click.option("--session", type=str, default="", help="the conversation to act on")
+@click.option("--session", type=_named("session"), default="", help="the conversation to act on")
 def _ungrant(*, path: str, session: str) -> Command:
     """Take back this conversation's permission to reach one path outside its workspace."""
     return Ungrant(session=session, path=path)
@@ -915,14 +859,14 @@ def _ungrant(*, path: str, session: str) -> Command:
 
 @click.command(name="rename", add_help_option=False)
 @click.option("--name", type=str, default="")
-@click.option("--session", type=str, default="", help="the conversation to act on")
+@click.option("--session", type=_named("session"), default="", help="the conversation to act on")
 def _rename(*, name: str, session: str) -> Command:
     """Give this conversation a name a person can read, or take its name away with an empty one."""
     return Rename(session=session, name=name)
 
 
 @click.command(name="delete", add_help_option=False)
-@click.option("--session", type=str, default="", help="the conversation to act on")
+@click.option("--session", type=_named("session"), default="", help="the conversation to act on")
 def _delete(*, session: str) -> Command:
     """Take this conversation out of the list, keeping everything it said."""
     return Delete(session=session)
@@ -932,53 +876,199 @@ def _delete(*, session: str) -> Command:
 @click.argument("verb", type=click.Choice([one.value for one in SpaceVerb]), required=False)
 @click.option("--path", type=str, default="")
 @click.option("--label", type=str, default="")
-@click.option("--session", type=str, default="", help="the conversation to act on")
+@click.option("--session", type=_named("session"), default="", help="the conversation to act on")
 def _space(*, verb: str, path: str, label: str, session: str) -> Command:
     """Gather another tree into this one's space, take one out, or ask which trees it reaches."""
     return Space(session=session, verb=SpaceVerb(verb or SpaceVerb.LIST), path=path, label=label)
 
 
 @click.command(name="unserve", add_help_option=False)
-@click.option("--session", type=str, default="", help="the conversation to act on")
+@click.option("--session", type=_named("session"), default="", help="the conversation to act on")
 def _unserve(*, session: str) -> Command:
     """Close one workspace, and every conversation open in it. Its history stays on disk."""
     return CloseWorkspace(session=session)
 
 
-# The vocabulary, in the order ``/help`` lists it. A word that is one message names the command above it, so
-# its usage line and its summary come from that command and the listing cannot say one thing while the parser
-# says another. What follows the dict is what no single message can be: a read, a setting with two shapes, and
-# the words that send nothing at all.
+# The words that answer with something other than a message of their own: a read, a place to stand, a
+# switch of this frontend, or a draft for an editor. They are click commands like the rest, so a line reaches
+# them the same way, and what one of them needs beyond its own parameters — the conversation the line was
+# typed in, the vocabulary it was typed at — arrives as click's context object (:class:`_Typed`).
+
+
+@click.command(name="grants", add_help_option=False)
+@click.option("--session", type=_named("session"), default="", help="the conversation to ask about")
+@click.pass_obj
+def _grants(at: _Typed, *, session: str) -> Intent:
+    """Which paths outside its workspace this conversation may reach, and how far on each."""
+    return Reads(query=Grants(session=session or at.session))
+
+
+@click.command(name="history", add_help_option=False)
+@click.option("--session", type=_named("session"), default="", help="the conversation to read")
+@click.pass_obj
+def _history(at: _Typed, *, session: str) -> Intent:
+    """Every row of one conversation, in the order it was written."""
+    return Reads(query=Trajectory(session=session or at.session))
+
+
+@click.command(name="plugins", add_help_option=False)
+def _plugins() -> Intent:
+    """What this program was started with, as the plugins it was told about."""
+    return Reads(query=Plugins())
+
+
+@click.command(name="running", add_help_option=False)
+@click.option("--session", type=_named("session"), default="", help="the conversation to ask about")
+@click.pass_obj
+def _running(at: _Typed, *, session: str) -> Intent:
+    """Which turns of one conversation are still running, right now."""
+    return Reads(query=Turns(session=session or at.session))
+
+
+@click.command(name="skills", add_help_option=False)
+def _skills() -> Intent:
+    """Which skills this host can see, and which of them it had to skip."""
+    return Reads(query=Skills())
+
+
+@click.command(name=ROUTED, add_help_option=False)
+@click.argument("route", type=_named("route"), required=False)
+@click.pass_obj
+def _routed(at: _Typed, *, route: str | None) -> Intent:
+    """Say which endpoint answers this conversation, or point it at another one.
+
+    No argument asks which endpoints this program has and which one this conversation is asking — a question
+    about the process, so it is a read of its own: a route that describes no model still has a name, and
+    "where am I" is answered before any id exists. One argument points the conversation somewhere else;
+    whether the name exists is the kernel's to answer, since it holds the table.
+    """
+    if route is None:
+        return Reads(query=Routes(session=at.session))
+    return Runs(command=SetRoute(session=at.session, route=route))
+
+
+@click.group(name=MODELS, add_help_option=False, invoke_without_command=True)
+@click.pass_obj
+def _model(at: _Typed) -> Intent:
+    """Say which model answers this conversation, list the ones the route offers, or choose another.
+
+    The shapes are click's own subcommands, so each describes itself (``/model list --help``) and takes only
+    the options it has. With no shape at all the word asks the question, briefly: what this conversation
+    asks for, and nothing else.
+    """
+    return Reads(query=Models(session=at.session), brief=True)
+
+
+@_model.command(name="list", add_help_option=False)
+@click.option("--persist", is_flag=True, help="write the route's table into the file")
+@click.option("--endpoint", is_flag=True, help="ask the route itself which ids it has")
+@click.pass_obj
+def _model_list(at: _Typed, *, persist: bool, endpoint: bool) -> Intent:
+    """List the models the route offers, or the ids the endpoint itself says it has.
+
+    ``--persist`` is the one shape of this word that writes: a read that changed a file would be a question
+    with a side effect, so the write-back is the command the wire has for it. ``--endpoint`` is the one that
+    leaves the machine, and what it lists is what a write-back would put in the file.
+    """
+    if persist and endpoint:
+        return Wrong(text=f"{SLASH}{MODELS} list takes one of --persist and --endpoint")
+    if persist:
+        return Runs(command=PersistModels(session=at.session))
+    if endpoint:
+        return Reads(query=Listed(session=at.session))
+    return Reads(query=Models(session=at.session))
+
+
+@_model.command(name="use", add_help_option=False)
+@click.argument("model", type=_named("model"))
+@click.pass_obj
+def _model_use(at: _Typed, *, model: str) -> Intent:
+    """Choose which model answers this conversation.
+
+    Nothing is decided here that the kernel could decide: whether the id exists is the route's answer, and
+    a line that named one the route is without is refused by the one that holds the table.
+    """
+    return Runs(command=SetModel(session=at.session, model=model))
+
+
+@click.command(name=TRAVELLED, add_help_option=False)
+@click.option("--entry", type=_named("entry"), required=True, help="which entry to stand at")
+def _travelling(*, entry: str) -> Intent:
+    """Continue this conversation from an earlier entry.
+
+    Which branch a frontend is reading is the frontend's own state, so nothing is asked of the kernel: the
+    entry becomes the next message's ``begin_after``, and the kernel validates it when that message arrives.
+    """
+    return Travels(entry=entry)
+
+
+@click.command(name=AFK, add_help_option=False)
+@click.argument("mode", type=click.Choice([one.value for one in AfkMode]), required=False)
+def _afk(*, mode: str | None) -> Intent:
+    """Say who answers these questions while you are away: you, afk, or afk with the heaviest allowed."""
+    return Answers(mode=AfkMode(mode) if mode else None)
+
+
+@click.command(name=YOLO, add_help_option=False)
+@click.argument("mode", type=click.Choice([one.value for one in YoloMode]), required=False)
+def _yolo(*, mode: str | None) -> Intent:
+    """Say whether the light and ordinary questions are answered with a yes: off, or on."""
+    return Yolos(mode=YoloMode(mode) if mode else None)
+
+
+@click.command(name=ASIDE, add_help_option=False)
+@click.argument("text", nargs=-1, type=click.UNPROCESSED, required=True)
+@click.pass_obj
+def _betwixt(at: _Typed, *, text: tuple[str, ...]) -> Intent:
+    """Ask something beside the conversation; the answer joins it only if you say to keep it."""
+    # The text is the rest of the line as words, because a question is a sentence: what the model reads is
+    # what was said, and there is no second argument here to take it apart for.
+    return Runs(command=Submit(session=at.session, text=" ".join(text), kind=TurnKind.ASIDE))
+
+
+@click.command(name=COMPOSED, add_help_option=False)
+@click.pass_obj
+def _composed(at: _Typed) -> Intent:
+    """Write the message in your editor, then send it."""
+    # The wire's own ``submit`` carries its text as an argument, and this client withholds that argument in
+    # favour of an editor: it is the one word whose text a single line cannot hold.
+    return Composes(session=at.session)
+
+
+# The vocabulary, in the order ``/help`` lists it. Every word names the click command behind it, so its
+# usage line, its summary, its help and its argument completion all come from that command, and the listing
+# cannot say one thing while the parser says another.
 WORDS: dict[str, Word] = {
-    "open": Word(_usage(_open), _open.help or "", _run(_open), _open, "open"),
-    "close": Word(_usage(_close), _close.help or "", _run(_close), _close, "close"),
-    "submit": Word("<editor>", COMPOSE_NOTE, _composes, None, "submit"),
-    "retry": Word(_usage(_retry), _retry.help or "", _run(_retry), _retry, "retry"),
-    "cancel": Word(_usage(_cancel), _cancel.help or "", _run(_cancel), _cancel, "cancel"),
-    "goal": Word(_usage(_goal), _goal.help or "", _run(_goal), _goal, "goal"),
-    "plan": Word(_usage(_plan), _plan.help or "", _run(_plan), _plan, "plan"),
-    "compact": Word(_usage(_compact), _compact.help or "", _run(_compact), _compact, "compact"),
-    "prune": Word(_usage(_prune), _prune.help or "", _run(_prune), _prune, "prune"),
-    "resume": Word(_usage(_resume), _resume.help or "", _run(_resume), _resume, "resume"),
-    "sessions": Word("", _sessions.help or "", _run(_sessions), _sessions, "list-sessions"),
-    "export": Word(_usage(_export), _export.help or "", _run(_export), _export, "export"),
-    "rollback": Word(_usage(_rollback), _rollback.help or "", _run(_rollback), _rollback, "rollback"),
-    "ungrant": Word(_usage(_ungrant), _ungrant.help or "", _run(_ungrant), _ungrant, "ungrant"),
-    "rename": Word(_usage(_rename), _rename.help or "", _run(_rename), _rename, "rename"),
-    "delete": Word(_usage(_delete), _delete.help or "", _run(_delete), _delete, "delete"),
-    "space": Word(_usage(_space), _space.help or "", _run(_space), _space, "space"),
-    "unserve": Word(_usage(_unserve), _unserve.help or "", _run(_unserve), _unserve, "close-workspace"),
+    "open": Word(_open, "open"),
+    "close": Word(_close, "close"),
+    COMPOSED: Word(_composed, "submit"),
+    "retry": Word(_retry, "retry"),
+    "cancel": Word(_cancel, "cancel"),
+    "goal": Word(_goal, "goal"),
+    "plan": Word(_plan, "plan"),
+    "compact": Word(_compact, "compact"),
+    "prune": Word(_prune, "prune"),
+    "resume": Word(_resume, "resume"),
+    "sessions": Word(_sessions, "list-sessions"),
+    "export": Word(_export, "export"),
+    "rollback": Word(_rollback, "rollback"),
+    "ungrant": Word(_ungrant, "ungrant"),
+    "rename": Word(_rename, "rename"),
+    "delete": Word(_delete, "delete"),
+    "space": Word(_space, "space"),
+    "unserve": Word(_unserve, "close-workspace"),
+    ROUTED: Word(_routed, "route"),
+    MODELS: Word(_model),
+    TRAVELLED: Word(_travelling),
+    AFK: Word(_afk),
+    YOLO: Word(_yolo),
+    ASIDE: Word(_betwixt),
+    "grants": Word(_grants),
+    "history": Word(_history),
+    "plugins": Word(_plugins),
+    "running": Word(_running),
+    "skills": Word(_skills),
 }
-
-for _name, (_kind, _said) in READS.items():
-    WORDS[_name] = Word(_read_usage(_kind), _said, partial(_reading, _name, _kind), None, "")
-
-WORDS[ROUTED] = Word("[<name>]", ROUTED_NOTE, _routing, None, "route")
-WORDS[MODELS] = Word(MODEL_USAGE, MODEL_NOTE, _modelling, None, "")
-WORDS[TRAVELLED] = Word(TRAVEL_USAGE, TRAVEL_NOTE, _travelling, None, "")
-WORDS[AFK] = Word(AFK_USAGE, AFK_NOTE, _answering, None, "")
-WORDS[YOLO] = Word(YOLO_USAGE, YOLO_NOTE, _yolod, None, "")
-WORDS[ASIDE] = Word(ASIDE_USAGE, ASIDE_NOTE, _betwixt, None, "")
 
 
 class SlashCompleter(Completer):
@@ -1000,10 +1090,20 @@ class SlashCompleter(Completer):
     _catalog: Catalog
     _root: Path | None
 
-    def __init__(self, catalog: Catalog, root: Path | None = None) -> None:
+    def __init__(self, catalog: Catalog, root: Path | None = None, live: Live | None = None) -> None:
         super().__init__()
         self._catalog = catalog
         self._root = root
+        self._live: Live = live or {}
+
+    def retold(self, live: Live) -> None:
+        """Take a new snapshot of the names the kernel last said.
+
+        Replaced rather than merged, and given rather than asked for: the completer is read from inside a
+        keypress, so the one thing it may never do is wait for an answer. Whoever folds the kernel's words
+        in (:class:`~plyngent.cli.known.Known`) hands the whole thing over when it changed.
+        """
+        self._live = live
 
     @override
     def get_completions(self, document: Document, complete_event: CompleteEvent) -> Iterator[Completion]:
@@ -1018,8 +1118,8 @@ class SlashCompleter(Completer):
             yield from self._words(head, text)
             return
         found = self._catalog.word(head[len(SLASH) :])
-        if found is not None and found.command is not None:
-            yield from _taken(found.command, tail)
+        if found is not None:
+            yield from _taken(found.command, tail, self._live)
 
     def _mentions(self, text: str) -> Iterator[Completion]:
         """The names under the workspace, for a word being typed after an ``@``.

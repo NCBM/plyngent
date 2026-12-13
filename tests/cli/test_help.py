@@ -40,7 +40,6 @@ def _option_helps() -> dict[str, str]:
     return {
         f"{word} {option.opts[0]}": option.help or ""
         for word, found in catalog.words.items()
-        if found.command is not None
         for option in found.command.get_params(click.Context(found.command))
         if isinstance(option, click.Option)
     }

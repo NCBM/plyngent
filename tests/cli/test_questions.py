@@ -13,6 +13,7 @@ from typing import override
 
 from plyngent.cli.app import App
 from plyngent.cli.grammar import build
+from plyngent.cli.known import Live
 from plyngent.cli.line import Cancelled, EndOfInput, Line, Typed, answer_to
 from plyngent.cli.policy import Policy
 from plyngent.kernel.channel import InProcChannel
@@ -64,6 +65,10 @@ class _Editor:
     def stopped(self) -> bool:
         """Never: nothing here has a key to press, and a test that wants a stop presses one itself."""
         return False
+
+    def retold(self, live: Live) -> None:
+        """Nothing to keep: this stand-in draws no prompt, so nothing is ever completed here."""
+        del live
 
 
 def _app(link: Link, editor: _Editor, *, policy: Policy | None = None) -> App:

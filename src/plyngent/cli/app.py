@@ -50,6 +50,7 @@ from msgspec import Struct
 from msgspec.structs import replace
 
 from plyngent.cli.grammar import Answers, Catalog, Composes, Help, Reads, Runs, Travels, Wrong, Yolos, decode
+from plyngent.cli.known import Known
 from plyngent.cli.line import Cancelled, EndOfInput, Preempted, Typed
 from plyngent.cli.offers import TERMINAL, ClientTools, dispatch
 from plyngent.cli.policy import AfkMode, Policy, YoloMode
@@ -178,6 +179,7 @@ class App:
     tools: ClientTools
     policy: Policy
     announce: Announcements | None
+    _known: Known
     _terminal: Terminal
     _spoken: float | None
     _leaving: asyncio.Event
@@ -223,6 +225,9 @@ class App:
         self.catalog = catalog
         self.workspace = workspace
         self.tools = tools
+        # The names the kernel has said, kept for one purpose: completing a word that needs an id while a
+        # cursor is waiting. Folded from what already arrived, never asked for from inside a keypress.
+        self._known = Known()
         # How far this client had read, where that is remembered, and where *this* run has got to. Both
         # are the frontend's own: the kernel numbers what it says, and only the client knows what it drew
         self.mark = mark
@@ -478,6 +483,8 @@ class App:
             self._seen = max(self._seen, event.seq)
             self._stirred.set()
             await self._arriving(event)
+            self._known.heard(event)
+            self._retold()
             if not self._swallowed(event):
                 await self._drawn(event)
                 if isinstance(event, TurnFinished) and event.ends_at is not None:
@@ -592,6 +599,16 @@ class App:
             await self._terminal.paint(frame.said)
         if frame.told:
             await self._terminal.tell(*frame.told)
+
+    def _retold(self) -> None:
+        """Hand the editor the names the kernel has said, after anything that may have said more.
+
+        Called where a name can arrive — an event on the lane, and the answers this client asked for — and
+        never from inside a keypress: the editor holds the snapshot and completion reads it, so a person
+        typing while an answer is in flight completes against the names heard so far, which is the only
+        thing a prompt can honestly claim.
+        """
+        self.editor.retold(self._known.names)
 
     async def _at_the_cursor(self, question: AnyAsk) -> AnyAnswer:
         """Put one question to the person at the prompt, with nothing of the answer held over its row.
@@ -1121,6 +1138,9 @@ class App:
             answer = await self.client.query(query)
         except Unanswered:
             return GONE
+        if isinstance(answer, Forest):
+            self._known.forest(answer)
+            self._retold()
         found = unfinished(answer, await self._live(query)) if isinstance(answer, Forest) else ()
         for row in (*held(answer, brief=brief), *found):
             await self._terminal.tell(notice(row))
@@ -1201,7 +1221,11 @@ class App:
             answer = await self.client.query(Routes(session=self.session))
         except Unanswered:
             return None
-        return answer if isinstance(answer, RouteTable) else None
+        if isinstance(answer, RouteTable):
+            self._known.routes(answer)
+            self._retold()
+            return answer
+        return None
 
     def _routed(self, route: str) -> None:
         """Say which endpoint this conversation asks, and let the kernel answer what it stands at.
@@ -1273,7 +1297,11 @@ class App:
             answer = await self.client.query(Models(session=self.session))
         except Unanswered:
             return None
-        return answer if isinstance(answer, ModelTable) else None
+        if isinstance(answer, ModelTable):
+            self._known.models(answer)
+            self._retold()
+            return answer
+        return None
 
     async def _asked(self, table: ModelTable, names: list[str]) -> str:
         """Ask a person which of these ids to ask for, through the one cursor this client has.

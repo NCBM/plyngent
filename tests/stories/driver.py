@@ -54,6 +54,7 @@ if TYPE_CHECKING:
     from typing import TextIO
 
     from plyngent.cli.announce import Announcements
+    from plyngent.cli.known import Live
     from plyngent.cli.policy import Policy
     from plyngent.config import Settings
     from plyngent.kernel.connection import Connection
@@ -113,6 +114,7 @@ class ScriptedHuman:
     _focus: str
     _err: TextIO
     _stop_asked: bool
+    known: Live
 
     def __init__(self, *, focus: str, err: TextIO) -> None:
         self.lines = asyncio.Queue()
@@ -120,6 +122,7 @@ class ScriptedHuman:
         self.drafts = asyncio.Queue()
         self.asked = []
         self.waiting = 0
+        self.known = {}
         self._focus = focus
         self._err = err
         self._stop_asked = False
@@ -158,6 +161,10 @@ class ScriptedHuman:
         """Whether the stop key was pressed since this was last asked, and forget it."""
         asked, self._stop_asked = self._stop_asked, False
         return asked
+
+    def retold(self, live: Live) -> None:
+        """Keep the names the app last folded, so a story can assert what a cursor would have offered."""
+        self.known = live
 
     def stopped_by_key(self) -> None:
         """Press the abort key: the stand-in for a terminal handing it over."""

@@ -35,7 +35,7 @@ async def test_the_listing_is_the_kernels_own_table(story: Story) -> None:
     for word in ("/open", "/close", "/cancel", "/sessions", "/submit"):
         assert any(line.strip().startswith(word) for line in listing), word
     assert "The same commands, shorter: /new = /open" in listing
-    assert any(line.strip().startswith("/model [list [--persist|--endpoint] | use <id>]") for line in listing), (
+    assert any(line.strip().startswith("/model [list [--persist] [--endpoint] | use [<model>]]") for line in listing), (
         "and the word that chooses a model is not an alias of anything"
     )
     assert not any(line.strip().startswith("/set-model") for line in listing), "a tag is not a word"
