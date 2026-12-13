@@ -134,7 +134,7 @@ async def test_a_pathspec_git_refuses_is_the_argument_error_it_is(tmp_path) -> N
 
     diff = await vcs.vcs_diff(_env(tmp_path), vcs.DiffArgs(path=":(bogus)x", intention="a broken pathspec"))
 
-    assert (diff.status, diff.failure) == (Status.FAILED, Failure.PROTOCOL)
+    assert (diff.status, diff.failure) == (Status.FAILED, Failure.ARGS)
     assert diff.retry is Retry.FIX_ARGS, "the call is what was wrong, not the world"
     assert "pathspec" in diff.summary, diff.summary
 

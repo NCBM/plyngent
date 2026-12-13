@@ -178,7 +178,7 @@ class _Asked:
         ran = batch.ran[0]
         if ran.exit_code != 0:
             detail = ran.stderr.strip() or ran.stdout.strip() or f"exit {ran.exit_code}"
-            return ToolResult.of(Failure.MISSING if precheck else Failure.PROTOCOL, f"git failed: {detail}")
+            return ToolResult.of(Failure.MISSING if precheck else Failure.ARGS, f"git failed: {detail}")
         return ran.stdout
 
     def answer(self, summary: str, text: str) -> ToolResult:
