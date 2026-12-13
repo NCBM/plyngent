@@ -25,7 +25,9 @@ from plyngent.wire.ask import (
     CallSettled,
     Confirmation,
     FreeText,
+    Held,
     Invocation,
+    Presence,
     ReadyAsk,
     Settled,
     Severity,
@@ -125,6 +127,52 @@ async def test_a_question_at_the_cursor_is_said_to_have_reached_the_person_befor
     answered = await asyncio.wait_for(asking, 1.0)
 
     assert isinstance(answered, Written) and answered.text == "go on"
+
+
+async def test_the_client_says_a_person_is_here_while_a_question_is_up() -> None:
+    """The row going up in front of somebody is what the kernel is told, before anything is typed."""
+    channel = InProcChannel()
+    link = Link(channel, manifest=KernelManifest())
+    editor = _Editor()
+    app = _app(link, editor)
+
+    asking = asyncio.create_task(app._answered(FreeText(id=7, prompt="what next?")))
+    await _until_asked(editor)
+
+    word = await asyncio.wait_for(anext(channel.read(Wire.PRESENCE)), 1.0)
+
+    assert isinstance(word, Presence), word
+    assert (word.id, word.present) == (7, True), "the question the cursor is holding, and a person at it"
+
+    editor.answers.put_nowait(Typed("go on"))
+    answered = await asyncio.wait_for(asking, 1.0)
+
+    assert isinstance(answered, Written) and answered.text == "go on"
+
+
+async def test_the_client_says_it_again_only_as_often_as_the_kernel_says() -> None:
+    """The length of a pause is the kernel's number: the client waits it, and says the same thing again."""
+    channel = InProcChannel()
+    link = Link(channel, manifest=KernelManifest())
+    editor = _Editor()
+    app = _app(link, editor)
+    holding = asyncio.create_task(app._held())
+
+    asking = asyncio.create_task(app._answered(FreeText(id=7, prompt="what next?")))
+    try:
+        await _until_asked(editor)
+        _ = await asyncio.wait_for(anext(channel.read(Wire.PRESENCE)), 1.0)
+
+        _ = channel.send(Wire.HELD, Held(id=7, held=True, for_seconds=0.05))
+        second = await asyncio.wait_for(anext(channel.read(Wire.PRESENCE)), 1.0)
+
+        assert isinstance(second, Presence) and (second.id, second.present) == (7, True)
+
+        editor.answers.put_nowait(Typed("go on"))
+        _ = await asyncio.wait_for(asking, 1.0)
+    finally:
+        _ = holding.cancel()
+        _ = await asyncio.gather(holding, return_exceptions=True)
 
 
 class _TakingDown(_Editor):

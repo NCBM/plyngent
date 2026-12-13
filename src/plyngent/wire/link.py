@@ -29,7 +29,7 @@ from typing import TYPE_CHECKING, Protocol
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
 
-    from plyngent.wire.ask import AnyAnswer, AnyAsk, CallSettled, Invocation, Returned, Settled
+    from plyngent.wire.ask import AnyAnswer, AnyAsk, CallSettled, Held, Invocation, Returned, Settled
     from plyngent.wire.bind import Bind
     from plyngent.wire.command import AnyCommand
     from plyngent.wire.event import AnyEvent, Entry
@@ -116,6 +116,19 @@ class KernelLink(Protocol):
 
     def questions(self) -> AsyncIterator[AnyAsk]:
         """Read what the kernel is waiting on, oldest first — the lane that is never folded."""
+        ...
+
+    def held(self) -> AsyncIterator[Held]:
+        """Read which questions the kernel stopped or started the clock of, oldest first.
+
+        A client says when a person is here (:meth:`presence`), and this is the kernel's answer: whether
+        the wait is being counted down right now, and how long one word bought. A row that shows the
+        second number needs the kernel to have said it, so nothing here is the client's to invent.
+        """
+        ...
+
+    def presence(self, id_: int, *, present: bool = True) -> bool:
+        """Say whether a person is here, with question ``id_`` in front of them; ``False`` when gone."""
         ...
 
     def settled(self) -> AsyncIterator[Settled]:

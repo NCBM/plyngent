@@ -117,6 +117,14 @@ if TYPE_CHECKING:
 LEFT = 0
 """What a normal goodbye returns."""
 
+HELD_GRACE = 2.0
+"""How long this client waits for the kernel to say what one word about a person bought.
+
+Not the length of a pause — that number is the kernel's, and it arrives with the answer. This is only
+how long the answer itself may take: a round trip on a connection that is alive, with room for a slow
+one. A kernel that says nothing at all is one that does not hold anything, so the client stops asking.
+"""
+
 FAILED = 1
 """The one code for "this run did not work". Two ways of earning it — a connection that was already gone
 while a command was still being sent, and a turn that ended in a failure — because a script reading the
@@ -222,6 +230,12 @@ class App:
         self.client = client
         self.session = session
         self.editor = editor
+        # What the kernel said about a paused question's clock: how long one word buys, and which
+        # question it was for. Zero is "the kernel has not said anything", which is an older kernel and
+        # also the reason a client stops talking about presence instead of pacing itself from a guess.
+        self._held_up: asyncio.Event = asyncio.Event()
+        self._held_id: int = 0
+        self._held_seconds: float = 0.0
         self.catalog = catalog
         self.workspace = workspace
         self.tools = tools
@@ -395,6 +409,7 @@ class App:
             asyncio.create_task(self._settlements()),
             asyncio.create_task(self._call_settlements()),
             asyncio.create_task(self._ponging()),
+            asyncio.create_task(self._held()),
             asyncio.create_task(self._invocations()),
         ]
         if self._send(Offer(tools=self.tools.offer)) is None:
@@ -642,6 +657,44 @@ class App:
         async for ping in self.client.pings():
             _ = self.client.pong(ping.id)
 
+    async def _held(self) -> None:
+        """Read when the kernel stopped or started a question's clock.
+
+        A client has to know how long one word buys before it can pace the next one, and the kernel is
+        the end that decides. Nothing is counted here: the number is the kernel's, and what this side
+        does with it is wait that long before saying the same thing again.
+        """
+        async for word in self.client.held():
+            self._held_id, self._held_seconds = word.id, word.for_seconds if word.held else 0.0
+            self._held_up.set()
+
+    async def _attending(self, question: AnyAsk) -> asyncio.Task[None]:
+        """Say a person is here, again and again, for as long as this question is up.
+
+        One word buys five seconds of a clock that is not counted, and the kernel says how long it bought
+        (:meth:`_held`), so this side never keeps its own copy of that number. Six deliveries, which is
+        about half a minute of somebody reading without touching anything; after that the pause lapses on
+        its own and the kernel says so, because a person who is still looking at the screen is a person
+        whose hands are on the keyboard, and a keystroke is what says it.
+        """
+        deliveries = 6
+
+        async def saying_so() -> None:
+            for _ in range(deliveries):
+                self._held_up.clear()
+                self._held_id, self._held_seconds = 0, 0.0
+                _ = self.client.presence(question.id)
+                try:
+                    async with asyncio.timeout(HELD_GRACE):
+                        _ = await self._held_up.wait()
+                except TimeoutError:
+                    return  # the kernel said nothing about holding it, so there is nothing to pace
+                if self._held_id != question.id or self._held_seconds <= 0:
+                    return
+                await asyncio.sleep(self._held_seconds)
+
+        return asyncio.create_task(saying_so())
+
     async def _settlements(self) -> None:
         """Read the questions the kernel stopped waiting for, and wake whoever is holding one.
 
@@ -702,7 +755,12 @@ class App:
             await self._terminal.tell(notice(self.policy.said(answered)))
             return answered.reply(question)
         _ = self.client.ready(question.id)
-        reply = await self._for_an_answer(question)
+        attending = await self._attending(question)
+        try:
+            reply = await self._for_an_answer(question)
+        finally:
+            _ = attending.cancel()
+            _ = await asyncio.gather(attending, return_exceptions=True)
         if self.editor.stopped():
             self._stopped_by_person()
         return reply
