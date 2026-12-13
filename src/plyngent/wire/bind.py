@@ -36,6 +36,13 @@ class Bind(Struct, frozen=True, kw_only=True):
     client answers pings is judged by them, and one that said nothing is judged the way it always was.
     A client that does not answer is never asked, so an old one is not hung up on for being old.
     """
+    presence: bool = False
+    """Whether this client says when a person is here, with a question in front of them.
+
+    A question's clock is the kernel's, and only a client can see the person it waits for, so a hold is
+    worth nothing until a client says it is there to keep it. A client that says nothing keeps the clocks
+    it always had (:attr:`~plyngent.wire.frame.Wire.PRESENCE`).
+    """
     workspace: str = ""
     """The tree this connection means when a command or a read names none, spelled the way the greeting
     spelled it; empty is *no default* — a client that names a tree on every command may say that, and a

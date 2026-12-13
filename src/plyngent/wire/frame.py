@@ -23,7 +23,17 @@ from typing import TYPE_CHECKING, Any
 
 import msgspec
 
-from plyngent.wire.ask import AnyAnswer, AnyAsk, CallSettled, Invocation, ReadyAsk, Returned, Settled
+from plyngent.wire.ask import (
+    AnyAnswer,
+    AnyAsk,
+    CallSettled,
+    Held,
+    Invocation,
+    Presence,
+    ReadyAsk,
+    Returned,
+    Settled,
+)
 from plyngent.wire.bind import Bind
 from plyngent.wire.command import AnyCommand
 from plyngent.wire.event import AnyEvent, Batch
@@ -101,6 +111,18 @@ class Wire(StrEnum):
     A lane of its own, because a value folded into an event batch or dropped would leave a prompt standing
     for a person to answer into a wait that is over. A question travels unfolded for the same reason.
     """
+    PRESENCE = "presence"
+    """Client to kernel: whether a person is here, with this question in front of them.
+
+    A lane of its own for the same reason the answer has one: it is about one question by id, and a
+    question's clock is the kernel's, so the fact has to arrive whole and in order.
+    """
+    HELD = "held"
+    """Kernel to client: this question's clock is stopped, or started again.
+
+    Sent when the state changes and never folded: the row a person is looking at says whether the wait is
+    being counted, and a value that arrived late would say the wrong thing about the moment it names.
+    """
 
 
 LENGTH_BYTES = 4
@@ -123,6 +145,8 @@ KINDS: dict[Wire, int] = {
     Wire.PING: 13,
     Wire.PONG: 14,
     Wire.CALL_SETTLED: 15,
+    Wire.PRESENCE: 16,
+    Wire.HELD: 17,
 }
 """The byte that names a lane. Written out, so adding a lane cannot quietly change what an old frame
 means at the other end of a socket.
@@ -149,6 +173,8 @@ _DECODERS: dict[Wire, msgspec.msgpack.Decoder[Any]] = {
     Wire.CALL_SETTLED: msgspec.msgpack.Decoder(CallSettled),
     Wire.PING: msgspec.msgpack.Decoder(Ping),
     Wire.PONG: msgspec.msgpack.Decoder(Pong),
+    Wire.PRESENCE: msgspec.msgpack.Decoder(Presence),
+    Wire.HELD: msgspec.msgpack.Decoder(Held),
 }
 """One decoder per lane, because each lane's union is the set of values it may carry: a decoder shared
 by two lanes would be a body one of them was never allowed to send.

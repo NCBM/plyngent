@@ -471,6 +471,39 @@ class Settled(Struct, frozen=True, kw_only=True):
     by: By = By.TIMEOUT
 
 
+class Presence(Struct, frozen=True, kw_only=True):
+    """One client saying whether a person is here, with this question in front of them.
+
+    A question's clock covers the wait for somebody to decide, and the deciding is the part that takes
+    minutes: reading a script that is longer than the screen, or thinking about the sentence on the
+    prompt. Both are the same fact to a kernel, which is why this names neither reading nor typing.
+
+    ``present`` is that fact. It starts when the question's row goes up in front of somebody, and it ends
+    when they answer or when the row is taken down. A client that never sends it keeps the clock it
+    always had: the kernel holds nothing for a connection that said nothing.
+    """
+
+    session: str = ""
+    id: int = 0
+    present: bool = True
+
+
+class Held(Struct, frozen=True, kw_only=True):
+    """One question's clock, stopped while a person is here, and started again after.
+
+    Sent when the state changes and not on every frame: a client can then say on the row that the wait is
+    not being counted down, and a person does not have to guess whether the kernel is still there.
+
+    ``held`` is the state, and ``why`` says what ended a hold — nobody answered in the time a hold is
+    worth, the person left the question, or the answer came in. It is empty while ``held`` is true. The
+    length of a hold is the kernel's own budget and never the client's to ask for.
+    """
+
+    id: int = 0
+    held: bool = True
+    why: str = ""
+
+
 class Invocation(Struct, frozen=True, kw_only=True):
     """The kernel asking a client to run one of the tools that client offered.
 

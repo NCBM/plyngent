@@ -13,7 +13,18 @@ from __future__ import annotations
 
 import pytest
 
-from plyngent.wire.ask import By, CallSettled, FreeText, Invocation, ReadyAsk, Returned, Settled, Written
+from plyngent.wire.ask import (
+    By,
+    CallSettled,
+    FreeText,
+    Held,
+    Invocation,
+    Presence,
+    ReadyAsk,
+    Returned,
+    Settled,
+    Written,
+)
 from plyngent.wire.bind import Bind
 from plyngent.wire.command import Submit
 from plyngent.wire.event import TurnStarted
@@ -36,6 +47,8 @@ SAMPLES: tuple[tuple[Wire, object], ...] = (
     (Wire.PING, Ping(id=4)),
     (Wire.PONG, Pong(id=4)),
     (Wire.INVOCATION, Invocation(tool="lookup", arguments="{}")),
+    (Wire.PRESENCE, Presence(session="main", id=1, present=True)),
+    (Wire.HELD, Held(id=1, held=True)),
 )
 """One value per lane: the union each lane carries, as the smallest value it can be."""
 
