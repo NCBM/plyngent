@@ -16,6 +16,7 @@ import pytest
 
 from plyngent.cli.line import PromptEditor
 from plyngent.cli.menu import POINTER
+from plyngent.cli.render import Shown
 from plyngent.cli.terminal import Terminal
 from plyngent.wire.ask import Agreed, By, Confirmation
 from tests.cli.screenbox import SUPPORTED, Screenbox
@@ -108,6 +109,57 @@ async def test_a_reading_taken_away_does_not_ask_the_question_again() -> None:
         assert answer == Agreed(accepted=False, by=By.NOBODY), "a reading cut short answered nothing"
         assert not any(row.startswith("echo line") for row in _stood(box)), "and its screen went with it"
         assert "run this script? it is 40 lines [y/n]" not in _stood(box), "the question was not put again"
+        await _done(terminal, drawing)
+
+
+async def test_a_line_wanting_the_cursor_ends_the_reading_the_same_way() -> None:
+    """``take_back`` is the other verb that takes a question down, and it ends a reading the same way."""
+    with Screenbox(width=WIDTH, height=HEIGHT) as box:
+        terminal, drawing = await _terminal(box)
+        editor = PromptEditor(session="main", screen=terminal)
+
+        asking = asyncio.create_task(editor.ask(_asked()))
+        await box.settle()
+        box.type(UP + ENTER)
+        await box.settle()
+
+        assert terminal.take_back() == "", "there was no line to keep"
+        answer = await asyncio.wait_for(asking, timeout=PATIENCE)
+        await box.settle()
+
+        assert answer == Agreed(accepted=False, by=By.NOBODY)
+        assert not any(row.startswith("echo line") for row in _stood(box))
+        await _done(terminal, drawing)
+
+
+async def test_a_row_written_while_the_text_is_up_lands_above_it_and_the_text_stays() -> None:
+    """One screen, two writers: a notice goes above the block, and the block is drawn again under it.
+
+    The hand-over that every final row goes through already erases what the layout drew and draws it again,
+    and a pager is a row of that layout. So a turnaround this client writes during a reading needs no verb of
+    its own — but the fact that it works is worth one line of a test.
+    """
+    with Screenbox(width=WIDTH, height=HEIGHT) as box:
+        terminal, drawing = await _terminal(box)
+        editor = PromptEditor(session="main", screen=terminal)
+
+        asking = asyncio.create_task(editor.ask(_asked()))
+        await box.settle()
+        box.type(UP + ENTER)
+        await box.settle()
+
+        await terminal.tell(Shown("a notice from somewhere else", "notice"))
+        await box.settle()
+        stood = _stood(box)
+
+        assert "a notice from somewhere else" in stood, f"the row was written: {stood}"
+        assert "echo line 1" in stood, "and the block is still standing under it"
+        assert stood.index("a notice from somewhere else") < stood.index("echo line 1"), "above it, not through it"
+
+        box.type("q")
+        await box.settle()
+        box.type(ENTER)
+        _ = await asyncio.wait_for(asking, timeout=PATIENCE)
         await _done(terminal, drawing)
 
 
