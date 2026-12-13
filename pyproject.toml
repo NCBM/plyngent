@@ -10,6 +10,7 @@ dependencies = [
   "click>=8.4.2",
   "rich>=13",
   "prompt_toolkit>=3.0",
+  "pygments>=2.17",
   "msgspec>=0.21.1",
   "niquests>=3.20",
   "aiosqlite>=0.22.1",

@@ -650,7 +650,7 @@ class Terminal:
             await self._close(accepted=spoken)
         return cast("Took", taken[0]), cast("str", taken[1])
 
-    async def view(self, *, text: str, heading: str = "") -> Took:
+    async def view(self, *, text: str, heading: str = "", language: str = "") -> Took:
         """Put one block of text on a screen of its own, and say how the reading ended.
 
         This is where a block too long for the question's sentence is read. It is the whole screen while it
@@ -664,7 +664,7 @@ class Terminal:
         app = self._app
         assert app is not None, "a pager is a terminal's, and there is none"
         await self._ensure_going()
-        self._pager = Pager(text=text, heading=heading, height=max(1, self.cap - 2))
+        self._pager = Pager(text=text, heading=heading, height=max(1, self.cap - 2), language=language)
         self._open()
         try:
             took, _ = await self._taken()

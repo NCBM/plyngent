@@ -17,6 +17,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from plyngent.cli.render import code_spans
+
 if TYPE_CHECKING:
     from prompt_toolkit.formatted_text import StyleAndTextTuples
 
@@ -28,10 +30,13 @@ class Pager:
     to the bottom still knows what they are deciding.
     """
 
-    def __init__(self, *, text: str, height: int, heading: str = "") -> None:
+    def __init__(self, *, text: str, height: int, heading: str = "", language: str = "") -> None:
         self._lines: tuple[str, ...] = tuple(text.splitlines()) or ("",)
         self._height: int = max(1, height)
         self._heading: str = heading
+        # Painted once, here: the window moves over rows and never over characters, so the pieces a row is
+        # made of do not change while it is being read.
+        self._painted: tuple[tuple[tuple[str, str], ...], ...] = code_spans(text, language)
         self._top: int = 0
 
     @property
@@ -92,7 +97,9 @@ class Pager:
         rows: StyleAndTextTuples = []
         if self._heading:
             rows.append(("class:question", f"{self._heading}\n"))
-        rows.extend(("", f"{one}\n") for one in self.rows())
+        for at in range(self._top, min(self._top + self._height, len(self._painted))):
+            rows.extend(self._painted[at])
+            rows.append(("", "\n"))
         rows.append(("class:status", f"{self.status()}\n"))
         return rows
 

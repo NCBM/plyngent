@@ -66,6 +66,7 @@ from plyngent.cli.render import (
     Shown,
     code_block,
     code_lines,
+    code_spans,
     question_line,
     read_on_its_own,
 )
@@ -520,7 +521,7 @@ class PromptEditor:
         if isinstance(question, Confirmation) and read_on_its_own(question):
             return await self._viewable(question)
         default, secret = _offer(question, taken)
-        await self._said(code_block(question))
+        await self._said(code_block(question), language=question.language if isinstance(question, Confirmation) else "")
         with self._not_remembered():
             took, text = await self._screen.read(
                 message=question_line(question, focus=self._focus),
@@ -549,7 +550,10 @@ class PromptEditor:
             )
             match took:
                 case Took.SAID if picked == VIEW:
-                    if await self._screen.view(text="\n".join(code_lines(question)), heading=line) is not Took.SAID:
+                    reading = await self._screen.view(
+                        text="\n".join(code_lines(question)), heading=line, language=question.language
+                    )
+                    if reading is not Took.SAID:
                         return EndOfInput()
                 case Took.SAID:
                     return Typed("y" if picked == YES else "n")
@@ -588,15 +592,18 @@ class PromptEditor:
         finally:
             self._history.quiet = False
 
-    async def _said(self, text: str) -> None:
+    async def _said(self, text: str, *, language: str = "") -> None:
         """Lines put above the prompt, on the stream the prompt itself draws on.
 
         Written: the prompt is not up when this is called, so there is no row to take over, and what
         arrives is exactly those characters — the same bytes the person is agreeing to. A block of code is
-        not one of this frontend's kinds of line, so it is written as the plainest one it has.
+        not one of this frontend's kinds of line, so it is written as the plainest one it has, painted in
+        the language the kernel said it was written in and with the same words either way.
         """
-        if text:
-            await self._screen.tell(*(Shown(line, "assistant") for line in text.splitlines()))
+        if not text:
+            return
+        rows = code_spans(text, language)
+        await self._screen.tell(*(Shown("".join(part for _, part in row), "assistant", spans=row) for row in rows))
 
     async def _composed(self) -> Line:
         """Run the human's editor on a scratch draft and read it back."""

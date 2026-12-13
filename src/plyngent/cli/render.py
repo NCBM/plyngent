@@ -34,6 +34,9 @@ from typing import TYPE_CHECKING, Literal, assert_never
 
 from msgspec.structs import replace
 from prompt_toolkit.styles import Style
+from pygments.lexers import get_lexer_by_name  # pyright: ignore[reportUnknownVariableType] — untyped library
+from pygments.styles import get_style_by_name  # pyright: ignore[reportUnknownVariableType]
+from pygments.util import ClassNotFound
 
 from plyngent.cli import markdown
 from plyngent.wire.ask import Confirmation, FreeText, Secret, Selection, Severity
@@ -110,6 +113,10 @@ from plyngent.wire.scope import CancelReason
 
 if TYPE_CHECKING:
     from collections.abc import Iterator, Mapping, Sequence
+
+    # `pygments` has no public name for the type of a token, and this module says what it passes around:
+    # the underscore is theirs, the alias is ours, and this is the one place it is reached for.
+    from pygments.token import _TokenType as TokenKind  # pyright: ignore[reportPrivateUsage]
 
     from plyngent.wire.ask import AnyAsk
     from plyngent.wire.event import AnyEvent, ListedSession
@@ -1660,6 +1667,66 @@ def question_line(ask: AnyAsk, *, focus: str = DEFAULT_FOCUS) -> str:
             return _joined(ask.session, focus, prompt)
         case _ as never:
             assert_never(never)
+
+
+def code_spans(text: str, language: str) -> tuple[tuple[tuple[str, str], ...], ...]:
+    """The text as the rows a screen shows it in, each row said as the pieces it is painted in.
+
+    One lexer over the whole text and the split into rows afterwards: a quote, a heredoc or a bracketed
+    block that runs over two lines is one token, and only the lexer knows that. The characters are the
+    text's own — joining a row's pieces gives back the row it came from, and every row of the answer is a
+    row here — because a picture of a program that quietly rewrote it is a picture of another program.
+
+    A language nobody named, or one `pygments` has no lexer for, comes back as one plain piece a row. That
+    is the honest answer to "we were not told": a guess from the words would paint a `sed -e` as prose.
+    """
+    rows = text.split("\n")
+    if not language:
+        return tuple((("", row),) for row in rows)
+    try:
+        lexer = get_lexer_by_name(language)
+    except ClassNotFound:
+        return tuple((("", row),) for row in rows)
+    # The lexer's own two tidies: one strips a leading newline, the other appends one that was not there.
+    # Both would move a character of what a person is being asked to agree to.
+    lexer.stripnl = False
+    lexer.ensurenl = False
+    split: list[list[tuple[str, str]]] = [[]]
+    for token, value in lexer.get_tokens(text):
+        style = _token_style(token)
+        for at, part in enumerate(value.split("\n")):
+            if at:
+                split.append([])
+            if part:
+                split[-1].append((style, part))
+    return tuple(tuple(row) or (("", ""),) for row in split)
+
+
+def _token_style(token: TokenKind) -> str:
+    """One lexer token as the attributes a terminal writes it with, read off the style `pygments` ships.
+
+    Read off rather than written down: a palette of this program's own would be a second opinion about
+    what a shell comment looks like, and the two would drift. Cached per token type because a token is
+    asked about once a line and the table answers the same way every time.
+    """
+    found = _TOKEN_STYLES.get(token)
+    if found is not None:
+        return found
+    style = _CODE_STYLE.style_for_token(token)
+    parts = [f"fg:#{style['color']}"] if style["color"] else []
+    if style["bgcolor"]:
+        parts.append(f"bg:#{style['bgcolor']}")
+    parts.extend(word for word in ("bold", "italic", "underline") if style[word])
+    found = " ".join(parts)
+    _TOKEN_STYLES[token] = found
+    return found
+
+
+_CODE_STYLE = get_style_by_name("default")
+"""The palette a token is read off: the one `pygments` ships as its default, and not one of ours."""
+
+_TOKEN_STYLES: dict[TokenKind, str] = {}
+"""What each token type was found to look like, so a row of forty words is not forty lookups."""
 
 
 def code_block(ask: AnyAsk) -> str:
