@@ -235,8 +235,17 @@ class _WalledError(Exception):
     """The turn cannot go on: the conversation does not fit the room, or it has run as far as it may.
 
     Not a ``ModelFailed``: no request was made, so there is no attempt to write down — the turn ended
-    before it asked anything. It becomes a ``LIMIT`` turn-end and one sentence (:meth:`TurnRunner.run`).
+    before it asked anything. It becomes one sentence and a turn-end of its own kind
+    (:meth:`TurnRunner.run`), and ``failure`` says which kind: a request too large for the route is
+    ``LIMIT``, and a window that ran out is ``WALL``. That difference is what a person does next — a
+    smaller ask, or a longer window — so the failure carries it and the sentence only says the numbers.
     """
+
+    failure: Failure
+
+    def __init__(self, says: str, *, failure: Failure = Failure.WALL) -> None:
+        super().__init__(says)
+        self.failure = failure
 
 
 def _said(payload: AnyRecord) -> bool:
@@ -522,7 +531,7 @@ class TurnRunner:
         except _WalledError as walled:
             # Nothing was asked, so this is not an attempt: the turn ends having said why it could not
             # go on — the room it does not fit, or the rounds it has run.
-            failure = Failure.LIMIT
+            failure = walled.failure
             reason = str(walled)
         except ModelFailed as unmet:
             # A model that could not be asked is a *result*: the turn ends having done what
@@ -606,11 +615,11 @@ class TurnRunner:
         a number somebody chose. `[turn] rounds` is that number and ``0`` is nobody having chosen one, so
         an unconfigured program is the program it always was.
 
-        The wall has two shapes. Hard, it ends the turn — ``LIMIT``, the same member a conversation that
-        cannot be fitted uses, because it is the same kind of fact. Soft, it asks the person first, and
-        what came back is the new window: another ``rounds``, no limit for this turn at all, or stop. The
-        window is this runner's, so nothing about it is written down: it is a fact about one turn, and a
-        goal turn started afterwards is a new turn with a new one.
+        The wall has two shapes. Hard, it ends the turn — ``WALL``, the kind that says a turn here has run
+        as far as it may, so the next move is a longer window or a narrower ask. Soft, it asks the person
+        first, and what came back is the new window: another ``rounds``, no limit for this turn at all, or
+        stop. The window is this runner's, so nothing about it is written down: it is a fact about one turn,
+        and a goal turn started afterwards is a new turn with a new one.
         """
         limit = state.ctx.host.rounds
         allowed = self._allowed
@@ -875,7 +884,7 @@ class TurnRunner:
                 f"a summary of this conversation needs {self._measure(state, request.messages, system=request.system)} "
                 f"tokens and this route holds {room}, which is more than the instruction alone"
             )
-            raise _WalledError(msg)
+            raise _WalledError(msg, failure=Failure.LIMIT)
         reply = await self.call(state, request)
         text = reply.text.strip()
         if not text:
@@ -1006,7 +1015,7 @@ class TurnRunner:
                 f"this conversation needs {size} tokens and this route holds {room}, and nothing in it is "
                 "old enough to put aside"
             )
-            raise _WalledError(msg)
+            raise _WalledError(msg, failure=Failure.LIMIT)
         targets = tuple(row.id for row, _message in taken)
         ctx = state.ctx
         entry = await ctx.host.trail.append(
@@ -1035,7 +1044,7 @@ class TurnRunner:
                 f"this conversation still needs {left} tokens and this route holds {room}, even after "
                 f"putting {len(targets)} entries aside"
             )
-            raise _WalledError(msg)
+            raise _WalledError(msg, failure=Failure.LIMIT)
         return state, messages
 
     def _measure(

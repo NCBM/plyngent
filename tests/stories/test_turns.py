@@ -415,7 +415,8 @@ async def test_a_turn_stops_at_the_round_wall_and_says_both_numbers(story_with: 
 
     Hard is the default, because an ordinary program that wrote a number down meant it: a model that keeps
     asking for one more tool is exactly the shape that would otherwise go round for ever, and nothing
-    inside the loop could stop it.
+    inside the loop could stop it. The kind is ``WALL``, its own word: a window that ran out is not a
+    request somebody refused as too large, and a turn a person stopped is not a failure at all.
     """
     story = await story_with(
         calling("read", {"path": "notes.txt"}),
@@ -427,7 +428,7 @@ async def test_a_turn_stops_at_the_round_wall_and_says_both_numbers(story_with: 
     await story.until("Turn 1 failed")
 
     failed = [line for line in story.screen() if line.startswith("Turn 1 failed")]
-    assert failed and "limit" in failed[0], f"the turn says where it stopped: {story.screen()!r}"
+    assert failed and "failed (wall)" in failed[0], f"the turn says where it stopped: {story.screen()!r}"
     assert "ran 2 rounds" in failed[0] and "2 rounds this program runs" in failed[0], (
         f"and both numbers are in that one sentence: {failed[0]!r}"
     )

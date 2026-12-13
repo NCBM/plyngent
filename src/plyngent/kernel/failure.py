@@ -42,6 +42,11 @@ class Failure(StrEnum):
     going in and out of it. It is never retried, because the same program against the same plan reaches
     the same wall, so the next move is a smaller program.
     """
+    WALL = "wall"
+    """The turn ran as far as a turn here is given: its rounds, or a window a person was asked about and did
+    not extend. It is never retried, because the next move is a longer window or a narrower ask, and the
+    same turn asked again would walk into the same number.
+    """
     TIMEOUT = "timeout"
     STREAM = "stream"
     """The answer stopped before it had said everything, and nothing about the request was wrong: the
