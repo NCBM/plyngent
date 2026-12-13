@@ -650,13 +650,16 @@ class Terminal:
             await self._close(accepted=spoken)
         return cast("Took", taken[0]), cast("str", taken[1])
 
-    async def view(self, *, text: str, heading: str = "") -> None:
-        """Put one block of text on a screen of its own, and come back when the person is done with it.
+    async def view(self, *, text: str, heading: str = "") -> Took:
+        """Put one block of text on a screen of its own, and say how the reading ended.
 
         This is where a block too long for the question's sentence is read. It is the whole screen while it
         stands: the module's own renderer draws its rows where the region stood and erases them when it goes,
         so nothing of the block is written *above* the cursor — which is what keeps a long script out of the
         scrollback, and why this needs no second screen of the terminal's own.
+
+        :attr:`Took.SAID` is a person who has finished reading; anything else is the reading being taken
+        away, which the caller may not answer a question with.
         """
         app = self._app
         assert app is not None, "a pager is a terminal's, and there is none"
@@ -664,7 +667,8 @@ class Terminal:
         self._pager = Pager(text=text, heading=heading, height=max(1, self.cap - 2))
         self._open()
         try:
-            _ = await self._taken()
+            took, _ = await self._taken()
+            return took
         finally:
             self._pager = None
             await self._close()
@@ -918,7 +922,7 @@ class Terminal:
     def _finish(self, answer: tuple[Took, object]) -> None:
         """Say how this turn ended — once: a second key on the same turn has nothing left to answer."""
         if self._answer is not None and not self._answer.done():
-            if answer[0] == Took.SAID and self._menu is None:
+            if answer[0] == Took.SAID and self._menu is None and self._pager is None:
                 self._line.append_to_history()
             self._answer.set_result(answer)
             if self._app is not None:
@@ -989,7 +993,7 @@ class Terminal:
         @keys.add("escape", filter=paging)
         def _done(event: KeyPressEvent) -> None:
             del event
-            self._finish((Took.ENDED, ""))
+            self._finish((Took.SAID, ""))
 
         @keys.add("space", filter=paging)
         @keys.add("f", filter=paging)

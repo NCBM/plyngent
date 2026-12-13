@@ -549,7 +549,8 @@ class PromptEditor:
             )
             match took:
                 case Took.SAID if picked == VIEW:
-                    await self._screen.view(text="\n".join(code_lines(question)), heading=line)
+                    if await self._screen.view(text="\n".join(code_lines(question)), heading=line) is not Took.SAID:
+                        return EndOfInput()
                 case Took.SAID:
                     return Typed("y" if picked == YES else "n")
                 case Took.TAKEN | Took.ENDED:

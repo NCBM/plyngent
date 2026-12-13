@@ -85,6 +85,32 @@ async def test_a_block_past_the_screen_is_a_sentence_and_three_answers_and_no_te
         await _done(terminal, drawing)
 
 
+async def test_a_reading_taken_away_does_not_ask_the_question_again() -> None:
+    """A question withdrawn while its text is being read is gone: the reading ends and nothing re-asks it.
+
+    This is the deadline path too — the same verb, taken by whatever stopped waiting — and the fault it
+    guards against is a pager that gives the screen back into a question nobody is waiting for any more.
+    """
+    with Screenbox(width=WIDTH, height=HEIGHT) as box:
+        terminal, drawing = await _terminal(box)
+        editor = PromptEditor(session="main", screen=terminal)
+
+        asking = asyncio.create_task(editor.ask(_asked()))
+        await box.settle()
+        box.type(UP + ENTER)
+        await box.settle()
+        assert "echo line 1" in _stood(box), "the block is up, which is when the question is taken away"
+
+        terminal.withdraw()
+        answer = await asyncio.wait_for(asking, timeout=PATIENCE)
+        await box.settle()
+
+        assert answer == Agreed(accepted=False, by=By.NOBODY), "a reading cut short answered nothing"
+        assert not any(row.startswith("echo line") for row in _stood(box)), "and its screen went with it"
+        assert "run this script? it is 40 lines [y/n]" not in _stood(box), "the question was not put again"
+        await _done(terminal, drawing)
+
+
 async def test_view_reads_the_text_and_gives_the_same_question_back() -> None:
     """``View`` is not an answer: after it, the question is the question, with all three answers again."""
     with Screenbox(width=WIDTH, height=HEIGHT) as box:
