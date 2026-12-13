@@ -653,26 +653,20 @@ class Terminal:
     async def view(self, *, text: str, heading: str = "") -> None:
         """Put one block of text on a screen of its own, and come back when the person is done with it.
 
-        This is where a block too long for the question's sentence is read. The screen it takes is the
-        terminal's other one, entered and left by this call: the conversation is not drawn under it, and
-        leaving it puts back the screen as it stood, so a person reads a long script without the scrollback
-        keeping it.
+        This is where a block too long for the question's sentence is read. It is the whole screen while it
+        stands: the module's own renderer draws its rows where the region stood and erases them when it goes,
+        so nothing of the block is written *above* the cursor — which is what keeps a long script out of the
+        scrollback, and why this needs no second screen of the terminal's own.
         """
         app = self._app
-        device = self._device
-        assert app is not None and device is not None, "a pager is a terminal's, and there is none"
+        assert app is not None, "a pager is a terminal's, and there is none"
         await self._ensure_going()
-        self._pager = Pager(text=text, heading=heading, height=max(1, device.get_size().rows - 2))
-        device.enter_alternate_screen()
-        app.renderer.reset()
+        self._pager = Pager(text=text, heading=heading, height=max(1, self.cap - 2))
         self._open()
         try:
             _ = await self._taken()
         finally:
             self._pager = None
-            app.renderer.erase()
-            device.quit_alternate_screen()
-            app.renderer.reset()
             await self._close()
 
     async def choose(

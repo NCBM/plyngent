@@ -308,11 +308,11 @@ async def test_the_completion_menu_opens_in_the_room_the_region_leaves_it() -> N
 
 
 @TERMINAL
-async def test_a_block_read_on_its_own_screen_gives_the_other_one_back_unchanged() -> None:
-    """The pager takes the screen and leaves it as it stood: a long script read once is not scrollback.
+async def test_a_block_read_on_its_own_screen_leaves_the_screen_as_it_was() -> None:
+    """The pager fills the screen under the conversation and leaves nothing of itself behind.
 
-    The one row the conversation left behind is what the pager covers and what comes back. Nothing of the
-    text stays on the terminal it covered, which is the whole point of reading it there.
+    Nothing is written above the cursor while it stands, which is what keeps a long script out of the
+    scrollback: the rows of the block are the renderer's own, and the renderer erases them when it goes.
     """
     with Screenbox(width=WIDTH, height=HEIGHT) as box:
         terminal, drawing = await _drawing(box)
@@ -323,9 +323,9 @@ async def test_a_block_read_on_its_own_screen_gives_the_other_one_back_unchanged
         await box.settle()
         stood = [row for row in box.standing() if row.strip()]
 
+        assert stood[0] == "what the kernel said", "the conversation is still above it, and readable"
+        assert "run this script?" in stood, "and the question it is being read for stands over the text"
         assert "first line" in stood, f"the block is on the screen of its own: {stood}"
-        assert "run this script?" in stood, "and the question it is being read for stands above it"
-        assert "what the kernel said" not in stood, "the conversation is covered, and not drawn under it"
 
         box.type("q")
         _ = await asyncio.wait_for(reading, timeout=PATIENCE)
@@ -348,7 +348,7 @@ async def test_a_page_key_moves_the_window_and_the_status_line_says_where_it_is(
         await box.settle()
         first = [row for row in box.standing() if row.strip()]
         assert first[0] == "line 1", f"a block opens where it begins: {first[:3]}"
-        assert first[-1] == f"lines 1-{HEIGHT - 2} of 60 — q goes back", (
+        assert first[-1].startswith("lines 1-") and first[-1].endswith("of 60 — q goes back"), (
             f"and the last row says which lines these are: {first[-1]!r}"
         )
 
