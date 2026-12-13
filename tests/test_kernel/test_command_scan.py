@@ -445,6 +445,30 @@ def test_a_program_whose_argument_is_the_program_says_so() -> None:
         assert [reason.kind for reason in reasons_for(argv)] == [Review.INTERPRETER], argv
 
 
+def test_an_option_that_carries_nothing_is_stepped_over_and_the_code_is_still_found() -> None:
+    """``sed -n 1,3p f`` runs ``1,3p``: a flag this build knows is not a reason to call the code a guess."""
+    for argv in (
+        ["sed", "-n", "1,3p", "notes.txt"],
+        ["sed", "-nE", "s/a/b/", "notes.txt"],
+        ["sed", "--quiet", "1,3p", "notes.txt"],
+        ["sed", "-i", "s/a/b/", "notes.txt"],
+    ):
+        code = code_of(argv)
+        assert code.says == "", f"{argv} names an option this build knows, so nothing is a guess"
+
+    assert code_of(["sed", "-n", "1,3p", "notes.txt"]).text == "1,3p"
+    assert code_of(["sed", "-nE", "s/a/b/", "notes.txt"]).text == "s/a/b/"
+    assert code_of(["sed", "--quiet", "1,3p", "notes.txt"]).text == "1,3p"
+    assert code_of(["sed", "-i", "s/a/b/", "notes.txt"]).text == "s/a/b/"
+
+
+def test_an_option_this_build_does_not_know_still_says_where_the_code_is_is_a_guess() -> None:
+    """The other half: an unknown option is not stepped over, because its value may be the code."""
+    code = code_of(["sed", "-Z", "1,3p", "notes.txt"])
+
+    assert code.says == "the option -Z is not one this build knows, so where its code is, is a guess"
+
+
 def test_an_option_that_carries_code_is_a_reason_whatever_its_spelling() -> None:
     """``vim -c ':!sh'``, ``-c':!sh'`` and ``--cmd=':!sh'`` are one fact written three ways."""
     for argv in (

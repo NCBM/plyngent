@@ -226,6 +226,14 @@ class _Syntax:
     code: frozenset[str] = frozenset()
     module: frozenset[str] = frozenset()
     script: frozenset[str] = frozenset()
+    flags: frozenset[str] = frozenset()
+    """Options this family has that take no value and carry nothing.
+
+    They are in a table of their own because "the walk may step over this" is a third fact: an option
+    such as ``sed -n`` is neither a value eater nor a place code can be, and a walk that does not know it
+    has to stop and say where the code is, is a guess. An option with an attached suffix (``-i.bak``) is
+    not one of these, because what follows the letters is that option's own value.
+    """
     bare: bool = False
     """Its first bare argument is the program text (``awk 'BEGIN{…}'``), and not a file it reads."""
     language: str = ""
@@ -288,7 +296,29 @@ _SYNTAX: dict[str, _Syntax] = {
     "rscript": _Syntax(code=frozenset({"-e"})),
     "ruby": _RUBY,
     "sash": _SHELL,
-    "sed": _Syntax(code=frozenset({"-e"}), script=frozenset({"-f"}), bare=True),
+    "sed": _Syntax(
+        values=frozenset({"-l"}),
+        code=frozenset({"-e"}),
+        script=frozenset({"-f"}),
+        flags=frozenset(
+            {
+                "-n",
+                "-E",
+                "-r",
+                "-s",
+                "-u",
+                "-z",
+                "-i",
+                "--in-place",
+                "--quiet",
+                "--silent",
+                "--posix",
+                "--debug",
+                "--sandbox",
+            }
+        ),
+        bare=True,
+    ),
     "sh": _SHELL,
     # ``tclsh ?file?``: the script is a bare argument and there is no option that carries code, so the row
     # is empty — which is what makes ``tclsh setup.tcl`` name a file and a bare ``tclsh`` say it reads stdin.
@@ -954,10 +984,28 @@ def _past_option(command: Sequence[str], index: int, syntax: _Syntax) -> int | C
         _module_at(token, value, syntax),
         _script_at_option(token, index, syntax),
         _values_at(token, index, syntax),
+        _flag_at(token, index, syntax),
     ):
         if answer is not None:
             return answer
     return Code(says=f"the option {token} is not one this build knows, so where its code is, is a guess")
+
+
+def _flag_at(token: str, index: int, syntax: _Syntax) -> int | None:
+    """Where the walk looks after an option this family has and that takes no value.
+
+    A bundle is read the way ``getopt`` reads one — ``-nE`` is two flags — so every letter has to be one
+    this build knows before the word is stepped over. A long option is itself, and one carrying a value
+    after an ``=`` is not this kind at all.
+    """
+    if token.startswith("--"):
+        return index + 1 if token in syntax.flags else None
+    letters = token[1:]
+    if not letters or "=" in letters:
+        return None
+    if not all(f"-{letter}" in syntax.flags for letter in letters):
+        return None
+    return index + 1
 
 
 def _code_at(token: str, value: str, syntax: _Syntax) -> Code | None:
