@@ -135,7 +135,7 @@ OUTCOMES: dict[Failure, tuple[Status, Retry]] = {
     Failure.INTERRUPTED: (Status.FAILED, Retry.NEVER),
     Failure.NETWORK: (Status.FAILED, Retry.SAME_CALL),
     Failure.RATE: (Status.FAILED, Retry.SAME_CALL),
-    Failure.PROTOCOL: (Status.FAILED, Retry.FIX_ARGS),
+    Failure.PROTOCOL: (Status.FAILED, Retry.NEVER),
     Failure.NEXT_TURN: (Status.REFUSED, Retry.SAME_CALL),
     Failure.CLIENT: (Status.FAILED, Retry.NEVER),
     Failure.TOOL: (Status.FAILED, Retry.FIX_ARGS),
@@ -144,7 +144,8 @@ OUTCOMES: dict[Failure, tuple[Status, Retry]] = {
 """What a status and a retry are, given the kind of failure — the one place either is decided.
 ``ARGS`` fails, because ``refused`` means "you may not", and "you wrote it wrong" is a different
 answer. ``BUSY``, ``TIMEOUT``, ``STREAM``, ``NETWORK`` and ``RATE`` are the five the world can fix by
-itself; everything else asks for different arguments or for nothing at all.
+itself; everything else asks for different arguments or for nothing at all, and ``PROTOCOL`` is the second
+of those: an answer this build could not read is not something the caller changes by asking differently.
 """
 
 

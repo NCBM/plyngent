@@ -84,7 +84,7 @@ async def test_an_answer_that_says_nothing_is_a_turn_that_failed(story_with: Scr
     rows = [row.payload for row in await story.host.trail.entries(story.session)]
     assert not [row for row in rows if isinstance(row, Assistant)], "the silence is not a row in the history"
     (attempt,) = [row for row in rows if isinstance(row, Attempt)]
-    assert (attempt.failure, attempt.retry) == ("protocol", "fix_args"), "in the words a program switches on"
+    assert (attempt.failure, attempt.retry) == ("protocol", "never"), "in the words a program switches on"
 
     await story.type("the question again")
     await story.finished(2)
