@@ -48,7 +48,7 @@ SAMPLES: tuple[tuple[Wire, object], ...] = (
     (Wire.PONG, Pong(id=4)),
     (Wire.INVOCATION, Invocation(tool="lookup", arguments="{}")),
     (Wire.PRESENCE, Presence(session="main", id=1, present=True)),
-    (Wire.HELD, Held(id=1, held=True)),
+    (Wire.HELD, Held(id=1, held=True, for_seconds=5.0)),
 )
 """One value per lane: the union each lane carries, as the smallest value it can be."""
 

@@ -494,14 +494,17 @@ class Held(Struct, frozen=True, kw_only=True):
     Sent when the state changes and not on every frame: a client can then say on the row that the wait is
     not being counted down, and a person does not have to guess whether the kernel is still there.
 
-    ``held`` is the state, and ``why`` says what ended a hold — nobody answered in the time a hold is
-    worth, the person left the question, or the answer came in. It is empty while ``held`` is true. The
-    length of a hold is the kernel's own budget and never the client's to ask for.
+    ``held`` is the state, and ``why`` says what ended a hold — nobody said anybody was here for five
+    seconds, the person left the question, or the answer came in. It is empty while ``held`` is true.
+    ``for_seconds`` is how long this hold lasts, so a client paces its own deliveries from the kernel's
+    number instead of keeping a copy of it. The length is the kernel's to set and never the client's to
+    ask for, which is why one delivery buys one short pause and never a longer one.
     """
 
     id: int = 0
     held: bool = True
     why: str = ""
+    for_seconds: float = 0.0
 
 
 class Invocation(Struct, frozen=True, kw_only=True):
