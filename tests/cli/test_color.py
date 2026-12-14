@@ -14,7 +14,6 @@ from typing import get_args, override
 import pytest
 
 from plyngent.__main__ import _color
-from plyngent.cli.pager import Pager
 from plyngent.cli.render import STYLES, Role, Shown, code_spans
 from plyngent.cli.terminal import Terminal
 
@@ -82,14 +81,6 @@ def test_a_block_no_language_was_named_for_is_written_as_it_stands() -> None:
 
         assert ["".join(part for _, part in row) for row in rows] == ["a = 1", "b"]
         assert {style for row in rows for style, _ in row} == {""}, "nothing is claimed about what this is"
-
-
-def test_the_screen_of_its_own_paints_what_it_shows() -> None:
-    """The pager reads its rows off the same function, so the two blocks look alike by construction."""
-    drawn = Pager(text="echo hi", height=2, language="sh").draw()
-
-    assert "".join(piece[1] for piece in drawn) == "echo hi\nlines 1-1 of 1 — q goes back\n"
-    assert any(piece[0] for piece in drawn if not piece[0].startswith("class:")), "the row is painted in a style"
 
 
 async def test_a_block_above_a_prompt_says_the_same_words_painted_or_not() -> None:

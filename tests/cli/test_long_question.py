@@ -1,9 +1,9 @@
 """A question about a block too long for the screen: three answers, and one of them is not an answer.
 
-The pieces are tested where they live — the window in :mod:`tests.cli.test_pager`, the screen of its own in
-:mod:`tests.cli.test_terminal`, the menu in :mod:`tests.cli.test_menu`. What only a whole question can say is
-the shape they make together: the block is never printed, ``View`` reads it and gives the question back with
-the same three answers, and the answer a person finally gives is the one the kernel reads.
+The pieces are tested where they live — the reading in :mod:`tests.cli.test_terminal`, the menu in
+:mod:`tests.cli.test_menu`. What only a whole question can say is the shape they make together: the block is
+never printed, ``View`` hands the terminal to a pager, and the question comes back with the same three
+answers once the pager has given the screen up.
 
 So this drives the editor's own ask over a pty, and reads back rows rather than bytes.
 """
@@ -11,12 +11,14 @@ So this drives the editor's own ask over a pty, and reads back rows rather than 
 from __future__ import annotations
 
 import asyncio
+import shlex
+import sys
+from pathlib import Path
 
 import pytest
 
 from plyngent.cli.line import PromptEditor
 from plyngent.cli.menu import POINTER
-from plyngent.cli.render import Shown
 from plyngent.cli.terminal import Terminal
 from plyngent.wire.ask import Agreed, By, Confirmation
 from tests.cli.screenbox import SUPPORTED, Screenbox
@@ -40,6 +42,48 @@ UP = "\x1b[A"
 ENTER = "\r"
 SCRIPT = "\n".join(f"echo line {number}" for number in range(1, 41))
 """A script of forty lines: the sentence, then a screen of the text, then the rest of it below."""
+
+CHILD = Path(__file__).with_name("pager_child.py")
+"""The pager these tests hand the terminal to: it shows the block and stops (:mod:`tests.cli.pager_child`)."""
+
+SHOWS = f"{shlex.quote(sys.executable)} {shlex.quote(str(CHILD))}"
+"""A reading that ends on its own: the block appears and the screen is given straight back."""
+
+
+class _Held:
+    """A reading that is still going when the test says something else, and ends when the test ends it.
+
+    The program it stands for draws nothing, which is the point: what these tests are about is a reading in
+    progress, and a pager showing nothing cannot be confused with the rows of a question. A task holds it, so
+    nothing here depends on a signal reaching a child process in time.
+    """
+
+    def __init__(self) -> None:
+        self.started = asyncio.Event()
+        """Set once the reading has the terminal."""
+
+    async def __call__(self, program: object, text: object) -> None:
+        del program, text
+        self.started.set()
+        await asyncio.Event().wait()
+
+
+def _held(monkeypatch: pytest.MonkeyPatch) -> _Held:
+    """Put a reading that waits for the test in place of the program, and hand back its starting gun."""
+    holding = _Held()
+    monkeypatch.setattr(Terminal, "_running", holding)
+    return holding
+
+
+def _pager(monkeypatch: pytest.MonkeyPatch, program: str) -> None:
+    """Make the reading be this program, whatever the machine or the suite would have answered."""
+    monkeypatch.setenv("PAGER", program)
+
+
+async def _reading(terminal: Terminal, holding: _Held) -> None:
+    """Wait until the reading has the terminal, and refuse to wait for ever."""
+    _ = await asyncio.wait_for(holding.started.wait(), timeout=PATIENCE)
+    assert terminal.reading(), "the client knows the screen is a program's"
 
 
 def _asked() -> Confirmation:
@@ -86,12 +130,13 @@ async def test_a_block_past_the_screen_is_a_sentence_and_three_answers_and_no_te
         await _done(terminal, drawing)
 
 
-async def test_a_reading_taken_away_does_not_ask_the_question_again() -> None:
+async def test_a_reading_taken_away_does_not_ask_the_question_again(monkeypatch: pytest.MonkeyPatch) -> None:
     """A question withdrawn while its text is being read is gone: the reading ends and nothing re-asks it.
 
     This is the deadline path too — the same verb, taken by whatever stopped waiting — and the fault it
-    guards against is a pager that gives the screen back into a question nobody is waiting for any more.
+    guards against is a pager left holding a screen nobody is waiting for any more.
     """
+    holding = _held(monkeypatch)
     with Screenbox(width=WIDTH, height=HEIGHT) as box:
         terminal, drawing = await _terminal(box)
         editor = PromptEditor(session="main", screen=terminal)
@@ -99,21 +144,23 @@ async def test_a_reading_taken_away_does_not_ask_the_question_again() -> None:
         asking = asyncio.create_task(editor.ask(_asked()))
         await box.settle()
         box.type(UP + ENTER)
-        await box.settle()
-        assert "echo line 1" in _stood(box), "the block is up, which is when the question is taken away"
+        await _reading(terminal, holding)
+        assert not asking.done(), "the reading is going, which is when the question is taken away"
 
         terminal.withdraw()
         answer = await asyncio.wait_for(asking, timeout=PATIENCE)
         await box.settle()
 
         assert answer == Agreed(accepted=False, by=By.NOBODY), "a reading cut short answered nothing"
-        assert not any(row.startswith("echo line") for row in _stood(box)), "and its screen went with it"
-        assert "run this script? it is 40 lines [y/n]" not in _stood(box), "the question was not put again"
+        assert _stood(box).count("run this script? it is 40 lines [y/n]") == 1, (
+            "the question stands once: the one that was answered with View"
+        )
         await _done(terminal, drawing)
 
 
-async def test_a_line_wanting_the_cursor_ends_the_reading_the_same_way() -> None:
+async def test_a_line_wanting_the_cursor_ends_the_reading_the_same_way(monkeypatch: pytest.MonkeyPatch) -> None:
     """``take_back`` is the other verb that takes a question down, and it ends a reading the same way."""
+    holding = _held(monkeypatch)
     with Screenbox(width=WIDTH, height=HEIGHT) as box:
         terminal, drawing = await _terminal(box)
         editor = PromptEditor(session="main", screen=terminal)
@@ -121,50 +168,21 @@ async def test_a_line_wanting_the_cursor_ends_the_reading_the_same_way() -> None
         asking = asyncio.create_task(editor.ask(_asked()))
         await box.settle()
         box.type(UP + ENTER)
-        await box.settle()
+        await _reading(terminal, holding)
+        assert not asking.done(), "the reading is going"
 
         assert terminal.take_back() == "", "there was no line to keep"
         answer = await asyncio.wait_for(asking, timeout=PATIENCE)
         await box.settle()
 
         assert answer == Agreed(accepted=False, by=By.NOBODY)
-        assert not any(row.startswith("echo line") for row in _stood(box))
+        assert _stood(box).count("run this script? it is 40 lines [y/n]") == 1, "the question stands once"
         await _done(terminal, drawing)
 
 
-async def test_a_row_written_while_the_text_is_up_lands_above_it_and_the_text_stays() -> None:
-    """One screen, two writers: a notice goes above the block, and the block is drawn again under it.
-
-    The hand-over that every final row goes through already erases what the layout drew and draws it again,
-    and a pager is a row of that layout. So a turnaround this client writes during a reading needs no verb of
-    its own — but the fact that it works is worth one line of a test.
-    """
-    with Screenbox(width=WIDTH, height=HEIGHT) as box:
-        terminal, drawing = await _terminal(box)
-        editor = PromptEditor(session="main", screen=terminal)
-
-        asking = asyncio.create_task(editor.ask(_asked()))
-        await box.settle()
-        box.type(UP + ENTER)
-        await box.settle()
-
-        await terminal.tell(Shown("a notice from somewhere else", "notice"))
-        await box.settle()
-        stood = _stood(box)
-
-        assert "a notice from somewhere else" in stood, f"the row was written: {stood}"
-        assert "echo line 1" in stood, "and the block is still standing under it"
-        assert stood.index("a notice from somewhere else") < stood.index("echo line 1"), "above it, not through it"
-
-        box.type("q")
-        await box.settle()
-        box.type(ENTER)
-        _ = await asyncio.wait_for(asking, timeout=PATIENCE)
-        await _done(terminal, drawing)
-
-
-async def test_view_reads_the_text_and_gives_the_same_question_back() -> None:
+async def test_view_reads_the_text_and_gives_the_same_question_back(monkeypatch: pytest.MonkeyPatch) -> None:
     """``View`` is not an answer: after it, the question is the question, with all three answers again."""
+    _pager(monkeypatch, SHOWS)
     with Screenbox(width=WIDTH, height=HEIGHT) as box:
         terminal, drawing = await _terminal(box)
         editor = PromptEditor(session="main", screen=terminal)
@@ -173,16 +191,9 @@ async def test_view_reads_the_text_and_gives_the_same_question_back() -> None:
         await box.settle()
 
         box.type(UP + ENTER)
-        await box.settle()
-        reading = _stood(box)
-        assert "echo line 1" in reading, f"the block is on a screen of its own: {reading}"
-        assert reading[-1].startswith("lines 1-") and reading[-1].endswith("of 40 — q goes back"), (
-            f"and its last row says where in the block it is: {reading[-1]!r}"
-        )
-
-        box.type("q")
         await box.settle()
         told = _stood(box)
+
         assert "run this script? it is 40 lines [y/n]" in told, f"the question came back: {told}"
         assert told.count("run this script? it is 40 lines [y/n]") == 1, "and it stands once, not once per visit"
         assert told[-3:] == ["  Yes", "  View", f"{POINTER} No"], "with every answer it had, the pointer where it stood"
@@ -192,7 +203,4 @@ async def test_view_reads_the_text_and_gives_the_same_question_back() -> None:
         await box.settle()
 
         assert answer == Agreed(accepted=False, by=By.HUMAN), "the answer the pointer stood on is the one it takes"
-        assert not any(row.startswith("echo line") for row in _stood(box)), (
-            "and the script is not in the scrollback of the screen it was read over"
-        )
         await _done(terminal, drawing)

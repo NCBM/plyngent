@@ -7,6 +7,9 @@ here is what a test asked for through :func:`tests.cli.console.console`.
 
 from __future__ import annotations
 
+import shlex
+import sys
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
@@ -24,11 +27,12 @@ async def _screens_given_back() -> AsyncIterator[None]:
 
 
 @pytest.fixture(autouse=True)
-def _no_configured_pager(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Leave ``$PAGER`` out of it: a block is read in the region unless a test asks for a program.
+def _a_pager_the_test_drives(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Aim ``$PAGER`` at this repository's own pager-for-tests, whichever machine runs the suite.
 
-    What a test asserts is the rows this client draws and the keys this client reads, and a pager somebody
-    else configured draws its own — so the machine's answer is dropped, and the one test that is about a
-    configured pager sets its own.
+    A reading is a program holding the screen, and a test has to say when it starts and when it is over — so
+    the program is one this repository keeps (:mod:`tests.cli.pager_child`) and not whatever pager the machine
+    happens to have, nor the ``less`` a machine without ``$PAGER`` falls back to.
     """
-    monkeypatch.delenv("PAGER", raising=False)
+    child = Path(__file__).with_name("pager_child.py")
+    monkeypatch.setenv("PAGER", f"{shlex.quote(sys.executable)} {shlex.quote(str(child))}")

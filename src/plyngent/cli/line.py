@@ -550,9 +550,7 @@ class PromptEditor:
             )
             match took:
                 case Took.SAID if picked == VIEW:
-                    reading = await self._screen.view(
-                        text="\n".join(code_lines(question)), heading=line, language=question.language
-                    )
+                    reading = await self._screen.view(text="\n".join(code_lines(question)), language=question.language)
                     if reading is not Took.SAID:
                         return EndOfInput()
                 case Took.SAID:

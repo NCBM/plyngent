@@ -46,6 +46,7 @@ from __future__ import annotations
 import asyncio
 import os
 import shlex
+import shutil
 import sys
 import time
 from contextlib import asynccontextmanager, contextmanager
@@ -73,8 +74,7 @@ from prompt_toolkit.patch_stdout import patch_stdout
 from prompt_toolkit.utils import get_cwidth
 
 from plyngent.cli.menu import Menu
-from plyngent.cli.pager import Pager
-from plyngent.cli.render import DEFAULT_WIDTH, STYLING, Painted, Shown, styled
+from plyngent.cli.render import DEFAULT_WIDTH, STYLING, Painted, Shown, code_spans, styled
 
 if TYPE_CHECKING:
     from collections.abc import AsyncGenerator, Callable, Generator, Sequence
@@ -189,15 +189,18 @@ def _one_device(left: TextIO, right: TextIO) -> bool:
 
 
 def _pager() -> tuple[str, ...] | None:
-    """The program this machine reads a long block with, or none when it has not said.
+    """The program this machine reads a long block with, or none when it has no pager at all.
 
-    ``$PAGER`` is the one answer there is to that question: it is what ``git``, ``man`` and ``less`` itself
-    read, so a person who has configured a pager has configured this. Nothing is guessed — a machine with no
-    ``$PAGER`` has not asked for a program to be started, and the region (:meth:`Terminal.view`) reads the
-    block perfectly well without one.
+    The variable ``$PAGER`` comes first: it is what ``git``, ``man`` and ``less`` itself read, so a person who
+    has configured a pager has configured this. Its fallback is ``less``, which is the program those tools fall
+    back to as well and the one every such block has always been read with. Nothing else is guessed — a machine
+    with neither has no pager, and :meth:`Terminal.view` writes the block out, which is the one thing left.
     """
     chosen = shlex.split(os.environ.get("PAGER", ""))
-    return tuple(chosen) or None
+    if chosen:
+        return tuple(chosen)
+    found = shutil.which("less")
+    return None if found is None else (found,)
 
 
 def _onto(app: Application[None] | None) -> int | None:
@@ -312,7 +315,8 @@ class Terminal:
         self._asking = False
         self._message = ""
         self._menu = None
-        self._pager: Pager | None = None
+        self._reading: bool = False
+        """Whether a pager has the terminal: a question that is being read has no answers to take back."""
         self._answer = None
         self._kept = []
         self._stopped = False
@@ -343,29 +347,14 @@ class Terminal:
                 FloatContainer(
                     HSplit(
                         [
-                            ConditionalContainer(
-                                Window(
-                                    FormattedTextControl(self._drawn),
-                                    # A row wider than the screen is several rows once the terminal has wrapped
-                                    # it, and the region has to count them: without this the text runs past the
-                                    # edge and the row that follows is drawn over its leftovers.
-                                    wrap_lines=True,
-                                    dont_extend_height=True,
-                                    height=lambda: Dimension(min=0, max=self.cap),
-                                ),
-                                # A block being read on a screen of its own is the whole screen: the region is
-                                # still there holding the conversation, and drawing it under the pager would
-                                # be two screens in one.
-                                filter=Condition(lambda: self._pager is None),
-                            ),
-                            ConditionalContainer(
-                                Window(
-                                    FormattedTextControl(self._paged),
-                                    wrap_lines=False,
-                                    dont_extend_height=True,
-                                    height=lambda: Dimension(min=0, max=self.cap),
-                                ),
-                                filter=Condition(lambda: self._pager is not None),
+                            Window(
+                                FormattedTextControl(self._drawn),
+                                # A row wider than the screen is several rows once the terminal has wrapped
+                                # it, and the region has to count them: without this the text runs past the
+                                # edge and the row that follows is drawn over its leftovers.
+                                wrap_lines=True,
+                                dont_extend_height=True,
+                                height=lambda: Dimension(min=0, max=self.cap),
                             ),
                             ConditionalContainer(
                                 Window(
@@ -374,7 +363,7 @@ class Terminal:
                                     height=Dimension(min=1),
                                     get_line_prefix=self._lead,
                                 ),
-                                filter=Condition(lambda: self._asking and self._pager is None),
+                                filter=Condition(lambda: self._asking),
                             ),
                             ConditionalContainer(
                                 Window(FormattedTextControl(self._choices), dont_extend_height=True),
@@ -682,18 +671,18 @@ class Terminal:
             await self._close(accepted=spoken)
         return cast("Took", taken[0]), cast("str", taken[1])
 
-    async def view(self, *, text: str, heading: str = "", language: str = "") -> Took:
+    async def view(self, *, text: str, language: str = "") -> Took:
         """Let a person read one block of text, and say how the reading ended.
 
-        A block is read by the pager this machine configured, when it configured one (``$PAGER``): a program
-        that knows how to read is better at it than this client is, and it is the program the person already
-        uses. The terminal is handed over for the reading (:meth:`giving_way`) and taken back afterwards, so
-        the conversation comes out of it exactly as it went in and nothing of the block reaches the
-        scrollback. What a person answers *with* is never read from here — the pager's keys are the pager's.
+        A block is read by a pager — a program that knows how to read is better at it than this client is, and
+        it is the program the person already uses (:func:`_pager`). The terminal is handed over for the
+        reading (:meth:`giving_way`) and taken back afterwards, so the conversation comes out of it exactly as
+        it went in and nothing of the block reaches the scrollback. What a person answers *with* is never read
+        from here: the pager's keys are the pager's.
 
-        Without that program the block is drawn in the region, which is what this client has for a screen of
-        its own: the block is still all readable, one page at a time, and the keys are this client's own
-        (:meth:`_pager_keys`).
+        A machine with no pager gets the block written out as rows, painted in the language it was said to be
+        written in. That is not a reading — those rows are history the moment they are written — and it is what
+        is left when there is no program to hold a screen.
 
         :attr:`Took.SAID` is a person who has finished reading; anything else is the reading being taken
         away, which the caller may not answer a question with.
@@ -703,18 +692,15 @@ class Terminal:
         await self._ensure_going()
         program = _pager()
         if program is None:
-            self._pager = Pager(text=text, heading=heading, height=max(1, self.cap - 2), language=language)
-            self._open()
-            try:
-                took, _ = await self._taken()
-                return took
-            finally:
-                self._pager = None
-                await self._close()
+            rows = code_spans(text, language)
+            await self.tell(*(Shown("".join(one for _, one in row), "assistant", spans=row) for row in rows))
+            return Took.SAID
         self._open()
+        self._reading = True
         try:
             return await self._read_by(program, text)
         finally:
+            self._reading = False
             await self._close()
 
     async def _read_by(self, program: Sequence[str], text: str) -> Took:
@@ -811,8 +797,12 @@ class Terminal:
         """
         if not self._asking:
             return
-        if self._menu is not None or self._pager is not None or self._answerable:
+        if self._menu is not None or self._reading or self._answerable:
             self._finish((Took.ENDED, ""))
+
+    def reading(self) -> bool:
+        """Whether a pager has the terminal right now: the screen belongs to a program, and this client waits."""
+        return self._reading
 
     def stopped(self) -> bool:
         """Whether somebody asked for the whole turn to stop since this was last asked, and forget it."""
@@ -838,10 +828,9 @@ class Terminal:
         """
         keys = KeyBindings()
         self._stop_keys(keys)
-        self._line_keys(keys, asking=Condition(lambda: self._asking and self._pager is None))
+        self._line_keys(keys, asking=Condition(lambda: self._asking))
         self._choice_keys(keys, choosing=Condition(lambda: self._menu is not None))
-        self._pager_keys(keys, paging=Condition(lambda: self._pager is not None))
-        self._idle_keys(keys, idle=Condition(lambda: not self._asking and self._menu is None and self._pager is None))
+        self._idle_keys(keys, idle=Condition(lambda: not self._asking and self._menu is None))
         return keys
 
     def _stop_keys(self, keys: KeyBindings) -> None:
@@ -1012,7 +1001,7 @@ class Terminal:
     def _finish(self, answer: tuple[Took, object]) -> None:
         """Say how this turn ended — once: a second key on the same turn has nothing left to answer."""
         if self._answer is not None and not self._answer.done():
-            if answer[0] == Took.SAID and self._menu is None and self._pager is None:
+            if answer[0] == Took.SAID and self._menu is None:
                 self._line.append_to_history()
             self._answer.set_result(answer)
             if self._app is not None:
@@ -1065,80 +1054,6 @@ class Terminal:
         if line_number == 0 and wrap_count == 0:
             return [("class:prompt", self._message)]
         return [("class:prompt-continuation", " " * get_cwidth(self._message))]
-
-    def _paged(self) -> StyleAndTextTuples:
-        """The block being read, when one is, and nothing at all otherwise."""
-        pager = self._pager
-        return [] if pager is None else pager.draw()
-
-    def _pager_keys(self, keys: KeyBindings, *, paging: Condition) -> None:
-        """What a key means while a block is being read in the region: the keys a reader of ``less`` has.
-
-        With a pager configured these are never read — the program owns the keys of a screen it fills
-        (:meth:`view`) — and they are the whole of what this client draws a reading with when there is none.
-
-        ``q`` and ``escape`` are how the screen is given back. The rest move the window — a row, a page, or
-        all the way — and every one of them stops where the text does, so a key held down cannot leave the
-        window past the end of the block.
-        """
-
-        @keys.add("q", filter=paging)
-        @keys.add("escape", filter=paging)
-        def _done(event: KeyPressEvent) -> None:
-            del event
-            self._finish((Took.SAID, ""))
-
-        @keys.add("space", filter=paging)
-        @keys.add("f", filter=paging)
-        @keys.add("pagedown", filter=paging)
-        @keys.add("c-f", filter=paging)
-        def _forward(event: KeyPressEvent) -> None:
-            del event
-            assert self._pager is not None
-            self._pager.page_down()
-            self._invalidate()
-
-        @keys.add("b", filter=paging)
-        @keys.add("pageup", filter=paging)
-        @keys.add("c-b", filter=paging)
-        def _back(event: KeyPressEvent) -> None:
-            del event
-            assert self._pager is not None
-            self._pager.page_up()
-            self._invalidate()
-
-        @keys.add("down", filter=paging)
-        @keys.add("j", filter=paging)
-        @keys.add("enter", filter=paging)
-        def _one_down(event: KeyPressEvent) -> None:
-            del event
-            assert self._pager is not None
-            self._pager.down()
-            self._invalidate()
-
-        @keys.add("up", filter=paging)
-        @keys.add("k", filter=paging)
-        def _one_up(event: KeyPressEvent) -> None:
-            del event
-            assert self._pager is not None
-            self._pager.up()
-            self._invalidate()
-
-        @keys.add("home", filter=paging)
-        @keys.add("g", filter=paging)
-        def _top(event: KeyPressEvent) -> None:
-            del event
-            assert self._pager is not None
-            self._pager.first()
-            self._invalidate()
-
-        @keys.add("end", filter=paging)
-        @keys.add("G", filter=paging)
-        def _end(event: KeyPressEvent) -> None:
-            del event
-            assert self._pager is not None
-            self._pager.last()
-            self._invalidate()
 
     def _invalidate(self) -> None:
         """Ask for one frame, now that what it draws has changed."""
