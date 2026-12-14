@@ -496,9 +496,9 @@ async def test_a_model_that_cannot_take_a_moving_block_gets_every_tool_callable(
 
     A model's listing says what it can be sent, and silence is not a yes: ``tool_update`` stays ``unknown``
     unless the endpoint answered, so the gate is shut and the block written is the whole table callable —
-    the bytes are the program's table from the first request on, and a group arriving changes what the
-    prompt *says* about it rather than what the model may call. That is why the answer to asking is a
-    sentence about the section and not a list of tools that became usable.
+    the bytes are the program's table from the first request on. A block that holds everything has no
+    asking call left to make: every group's section travels with it, so ``tool_require`` is not in the
+    block at all, and a model that calls it anyway is told what it met.
     """
     settings = _settings(
         tmp_path,
@@ -520,13 +520,18 @@ async def test_a_model_that_cannot_take_a_moving_block_gets_every_tool_callable(
 
     first, second = story.requests()[:2]
     assert first.tools == second.tools, "a reveal moves nothing in front of the prompt"
-    assert "vcs_log" in {one.name for one in first.tools}, "a group nobody asked for is declared already"
+    names = {one.name for one in first.tools}
+    assert "vcs_log" in names, "a group nobody asked for is declared already"
+    assert "tool_require" not in names, "and there is nothing left for the asking call to add"
     assert not any(one.deferred for one in first.tools), "and nothing is deferred: this block holds it all"
-    assert told(second).startswith("vcs is callable already"), told(second)
-    assert "Version control: ask the repository" in second.system, (
-        "what the asking bought is the section about that group"
+    assert "Version control: ask the repository" in first.system, (
+        "the section a group is used by travels with the block that holds its tools"
     )
-    assert "Version control: ask the repository" not in first.system, "which was not there before it asked"
+    assert told(second) == (
+        "'tool_require' is not offered in this round: every tool of this program's own is callable from the "
+        "first request, and this prompt already says how to use each group"
+    )
+    assert second.system == first.system, "and asking changed nothing, because there was nothing to change"
 
 
 async def test_defer_chat_lets_chat_join_by_rewriting_the_list(tmp_path: Path, transport: str) -> None:

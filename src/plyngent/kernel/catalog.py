@@ -186,6 +186,12 @@ class ToolCatalog:
         ``whole`` is a round that sends the program's whole table, so a group nobody has been shown is
         already callable: what asking for it buys is its instructions. The block and the refusal have to
         agree about that, which is why the widening happens here rather than at the request.
+
+        A whole round whose table has nothing to bring in goes one step further and drops
+        :data:`~plyngent.kernel.tools.meta.TOOL_REQUIRE`: every tool of the program's own is callable from
+        the first request and the sections that say how to use them travel with the block
+        (:meth:`ToolView.index` stops promising them), so asking is a call with nothing left to add. A
+        provider's group is the one thing that does arrive by asking, so the call stays while one can.
         """
         visible = {
             name: spec
@@ -194,6 +200,8 @@ class ToolCatalog:
         }
         if reading:
             visible = {name: spec for name, spec in visible.items() if spec.mutates == Mutation.NONE}
+        if whole and not available:
+            _ = visible.pop(meta.TOOL_REQUIRE.name, None)
         return ToolView(
             specs=visible,
             all=self._specs,
@@ -334,18 +342,11 @@ class ToolView:
         could promise.
 
         A round that sent the whole table has no missing group — every one of those tools is callable
-        already — so what asking for a group buys there is its instructions, and the line says that
-        instead of counting tools nobody is missing.
+        already — and the sections that say how to use each group travel with that block, so the line says
+        nothing about the program's own groups at all: what is left for it to say is a provider's.
         """
         parts: list[str] = []
-        if self.whole:
-            unread = [group for group, _members in self.groups if group not in self.disclosed]
-            if unread:
-                parts.append(
-                    f"{len(unread)} more {plural(len(unread), 'group')} ({', '.join(unread)}) — every tool is "
-                    f"callable already, and tool_require(group=…) adds what this prompt says about one"
-                )
-        elif self.missing:
+        if self.missing and not self.whole:
             hidden = sum(count for _group, count in self.missing)
             groups = ", ".join(f"{group}({count})" for group, count in self.missing)
             parts.append(

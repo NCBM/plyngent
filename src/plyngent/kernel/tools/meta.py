@@ -98,18 +98,24 @@ async def _not_here(env: Env, view: ToolView, group: str) -> ToolResult:
 
 
 def _waiting(view: ToolView) -> list[str]:
-    """The groups asking would add something to: a tool this session cannot call, or a section of the prompt.
+    """The groups asking would add something to: a tool this session cannot call.
 
-    A round that sent the whole table has made every tool of the program's own callable, so what is left
-    for a group to add there is what this prompt says about it: a group nobody has asked for.
+    A round that sent the whole table has made every tool of the program's own callable and put the
+    sections that say how to use them in the prompt, so nothing of the program's own is on this list —
+    only what the call cannot make at all, and that is a provider's group.
     """
-    return [group for group, names in view.groups if _adds(view, group, names)]
+    return [group for group, names in view.groups if _adds(view, names)]
 
 
-def _adds(view: ToolView, group: str, names: Collection[str]) -> bool:
-    """Whether one group still has something to give this session."""
+def _adds(view: ToolView, names: Collection[str]) -> bool:
+    """Whether this group still has something to give this session.
+
+    A round that sent the whole table has made every tool of the program's own callable and put the
+    sections that say how to use them in the prompt, so no group of the program's own has anything left —
+    what is left for this call to give there is a provider's group, and that is not a group of this table.
+    """
     if view.whole:
-        return group not in view.disclosed
+        return False
     return any(view.get(name) is None for name in names)
 
 
@@ -122,13 +128,14 @@ def _nothing_added(view: ToolView, group: str) -> ToolResult:
     """The answer to asking for a group whose tools this session can already call.
 
     Which of the two sentences is the difference between a group that is already reachable and one this
-    round declared callable: a model told "resident" about a group it has never seen would not know that
-    asking again is how the prompt comes to say how to use it.
+    round declared callable: a whole round has already put the section that says how to use the group in
+    the prompt, so there is nothing left to buy; a growing block has the tools but not yet that section,
+    and a model told "resident" would not know that asking again is how the prompt comes to say it.
     """
     if view.whole:
         return ToolResult.ok(
             f"{group} is callable already: this program declares every tool of its own from the first "
-            f"request, and what asking for the group adds is this prompt's section about it"
+            f"request, and this prompt already says how to use it"
         )
     return ToolResult.ok(f"{group} has nothing left to give: its tools are resident already")
 

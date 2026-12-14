@@ -815,8 +815,10 @@ def _unreachable(catalog: ToolCatalog, view: ToolView, name: str) -> ToolResult:
     is told is which of the two it met — a tool this turn withholds for what it does, or a tool in a group
     nobody has shown, which this turn cannot show either.
 
-    A round that sent the program's whole table has no third answer: every tool of the program's own is in
-    its view, so a name that arrives here is one nothing has, and it is answered as such.
+    A round that sent the program's whole table has a third: the asking tool itself is not in the block,
+    because nothing is left for it to add and no group's section has to be fetched. A name from that block
+    that arrives here is the asking call, and the answer says what it met rather than pointing at the call
+    that was just made.
     """
     group = catalog.group_of(name)
     spec = catalog.get(name)
@@ -824,6 +826,12 @@ def _unreachable(catalog: ToolCatalog, view: ToolView, name: str) -> ToolResult:
         return ToolResult.of(Failure.ARGS, f"no tool is named {name!r}")
     if view.reading:
         return ToolResult.of(Failure.ARGS, _nothing_written(spec, group))
+    if view.whole:
+        return ToolResult.of(
+            Failure.ARGS,
+            f"{name!r} is not offered in this round: every tool of this program's own is callable from the "
+            f"first request, and this prompt already says how to use each group",
+        )
     return ToolResult.of(
         Failure.ARGS,
         f"{name!r} is not available yet: it is in the {group!r} group",

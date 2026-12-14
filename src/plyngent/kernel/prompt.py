@@ -296,14 +296,15 @@ class PromptPlan:
         section about nothing. The section itself is written for the tools that *are* reachable: the net
         group's depends on whether this kernel has an engine at all, which is why it is not one paragraph
         in the table.
+
+        A round that sent the whole table has no asking call to fetch a section with, so the section
+        travels with the block: what a group is for is part of what makes its tools usable, and a model
+        handed all of them at once has no way to come by that later.
         """
         reached = {group for group, members in view.groups if any(name in view.specs for name in members)}
+        shown = reached if view.whole else reached & frozenset(view.disclosed)
         served = frozenset(view.specs)
-        return tuple(
-            _described(group, served, self.engines)
-            for group in sorted(Group)
-            if group in reached and group.value in view.disclosed
-        )
+        return tuple(_described(group, served, self.engines) for group in sorted(Group) if group in shown)
 
 
 def _described(group: Group, served: Collection[str], engines: Sequence[str]) -> str:

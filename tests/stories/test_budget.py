@@ -5,10 +5,10 @@ checkpoint — a prune row, and the line the model reads about it — and, when 
 ends the turn at the wall, and no request a provider would reject is sent. Both are stories, because both
 are things this program does to a conversation somebody is having.
 
-Every window here is a real one, and it has to be: this program's standing prompt — a persona, the
-playbook and the tool declarations — is about twelve thousand tokens, because a round that writes nothing
-back sends every declaration the program has. The numbers below are chosen against that, and a turn that
-ends at the wall says so in its own line, so the arithmetic is never a guess a person has to make.
+Every window here is computed, never remembered: a route's room is set against what this program's own
+prompt measures *now* (:func:`_standing`) and against the size of the message the story sends, so a
+section added to the playbook or a tool declaration added to the table moves the windows with it. A
+number copied from a measurement is a test that fails for a reason its author never meant.
 """
 
 from __future__ import annotations
@@ -16,9 +16,10 @@ from __future__ import annotations
 import re
 from typing import TYPE_CHECKING
 
+from plyngent.kernel.budget import estimate
 from plyngent.kernel.lm.caps import Caps
 from plyngent.kernel.lm.route import ModelEntry, Route
-from plyngent.kernel.model import Note, Reply, User
+from plyngent.kernel.model import Note, Reply, Request, User
 from plyngent.kernel.model import Usage as Cost
 from plyngent.kernel.trail import NOTICE_MARKER
 from plyngent_creative.model import text
@@ -45,30 +46,68 @@ HIDDEN = (
 Model-visible, so pinned.
 """
 
+CHECKPOINT = Note(text=f"{NOTICE_MARKER}\n{HIDDEN}")
+"""The message a checkpoint puts in front of what is left: the marker, then that line."""
+
 LONG = "x" * 20_000
-"""An answer long enough that keeping it would not leave room for another one: twenty thousand characters
-is five thousand tokens, against a standing prompt of twelve thousand in a fifteen thousand token window.
-"""
+"""An answer long enough that keeping it would not leave room for another one: five thousand tokens."""
 
 HUGE = "y" * 54_000
-"""An answer no summary of it could be sent whole: fifty-four thousand characters is thirteen and a half
-thousand tokens, which is more than the room a compaction has once its own instruction is counted.
+"""An answer no summary of it could be sent whole: thirteen and a half thousand tokens, which is more than
+the room a compaction has once its own instruction is counted.
 """
 
 
-def _route(name: str, *, window: int) -> Route:
-    """One endpoint that states what it can hold. Nothing answers at it: the scripted model does."""
+MAX_OUTPUT = 64
+"""What every route here gives the answer: taken off the top of the window, so a room is a window minus it."""
+
+
+def _route(name: str, *, room: int) -> Route:
+    """One endpoint with this much room for a request. Nothing answers at it: the scripted model does."""
     return Route(
         name=name,
         dialect="messages",
         base=f"http://{name}.invalid/v1",
-        models=(ModelEntry(name="m", caps=Caps(max_output=64, context_window=window)),),
+        models=(ModelEntry(name="m", caps=Caps(max_output=MAX_OUTPUT, context_window=room + MAX_OUTPUT)),),
     )
 
 
+def _size(request: Request) -> int:
+    """What one request this program built is counted as: the same measure the turn makes its decision on."""
+    return estimate(request.messages, system=request.system, tools=request.tools)
+
+
+async def _sized(
+    story_with: Scripted,
+    *replies: Reply,
+    said: tuple[str, ...],
+    answer: str = "probe",
+) -> int:
+    """What the request after *said* rounds is counted as, read from a request the kernel built itself.
+
+    A window is chosen against a size, and the size of this program's own round is a fact that moves: every
+    tool declaration and every section of the playbook is in it. Taking it from a live request — with a route
+    that has no limit, so nothing is pruned — is the one measurement that cannot go stale.
+    """
+    story = await story_with(*replies, text(answer), routes=(_route("probe", room=0),), route="probe")
+    try:
+        for index, one in enumerate(said, 1):
+            await story.type(one)
+            await story.finished(index)
+        return _size(story.requests()[len(said) - 1])
+    finally:
+        await story.close()
+
+
 async def test_a_conversation_that_outgrows_its_window_puts_the_oldest_rounds_aside(story_with: Scripted) -> None:
-    """It is written down: a row, a line about it, and the entries still there."""
-    story = await story_with(text(LONG), text("done"), routes=(_route("roomy", window=15_000),), route="roomy")
+    """It is written down: a row, a line about it, and the entries still there.
+
+    The room is one token short of what the second request is counted as, measured from a round this
+    program built: the first round fits and the two together do not, which is the situation this story is
+    about.
+    """
+    room = await _sized(story_with, text(LONG), said=("a first question", "a second question")) - 1
+    story = await story_with(text(LONG), text("done"), routes=(_route("roomy", room=room),), route="roomy")
 
     await story.type("a first question")
     await story.finished(1)
@@ -97,17 +136,23 @@ async def test_a_conversation_that_outgrows_its_window_puts_the_oldest_rounds_as
 async def test_a_route_that_counts_three_times_as_much_is_measured_at_what_it_charged(story_with: Scripted) -> None:
     """The characters were only ever a guess, and the provider's own count of the same payload is the fix.
 
-    Every number here is chosen so the two runs differ: this build reads the first request as ~12.2k tokens,
-    the route says it charged 17.4k for exactly that, and from then on it is counted at about one and a half
-    times what the text looks like. The window is wide enough for the conversation as this build reads it —
-    17.2k against 19.9k — and narrow enough that the corrected reading (24.5k) does not fit, so a checkpoint
-    on the second turn is the correction being in force, and no checkpoint is it having been written down
-    and never used.
+    The route charges one and a half times what the first request looks like to this build, and the room is
+    what the second request is counted as with no correction at all: the uncorrected reading fits it and the
+    corrected one does not, so a checkpoint on the second turn is the correction being in force, and no
+    checkpoint would be it having been written down and never used.
     """
+    alone = await _sized(story_with, text(LONG), said=("a second question",))
+    looks_like = await _sized(story_with, text(LONG), said=("a first question",))
+    charged = looks_like * 3 // 2
+    # What a checkpoint leaves behind is that one round and the line the model is owed about it, and the
+    # room is that, counted the way the route counts it. Both numbers come from here, so the ratio is the
+    # story's own choice and the sizes are this program's.
+    residue = (4 * alone + len(CHECKPOINT.text) + 3) // 4
+    room = residue * charged // looks_like + 2
     story = await story_with(
-        Reply(text=LONG, usage=Cost(prompt=17_400)),
+        Reply(text=LONG, usage=Cost(prompt=charged)),
         text("done"),
-        routes=(_route("roomy", window=20_000),),
+        routes=(_route("roomy", room=room),),
         route="roomy",
     )
 
@@ -132,11 +177,11 @@ async def test_a_summary_of_a_conversation_that_does_not_fit_leaves_the_beginnin
 
     So its input is cut instead — from the oldest, since a summary of the part somebody is working on is
     still a summary — and the instruction says so, because a summary written as if the whole conversation
-    had been read is worse than a short one.
+    had been read is worse than a short one. The room is exactly what this program's own first request is
+    counted as, so the turn that asks fits and the round it left behind does not follow it into the summary.
     """
-    story = await story_with(
-        text(HUGE), text("a summary of it"), routes=(_route("roomy", window=13_000),), route="roomy"
-    )
+    room = await _sized(story_with, text(HUGE), said=("a first question",))
+    story = await story_with(text(HUGE), text("a summary of it"), routes=(_route("roomy", room=room),), route="roomy")
 
     await story.type("a first question")
     await story.finished()
@@ -160,7 +205,7 @@ async def test_a_conversation_that_cannot_fit_at_all_ends_at_the_wall(story_with
     Pruning to nothing would be a request carrying an instruction and no history, which is not what the
     person asked for; sending it would be a provider saying no. Saying so is the third answer.
     """
-    story = await story_with(text("hello"), routes=(_route("narrow", window=1_000),), route="narrow")
+    story = await story_with(text("hello"), routes=(_route("narrow", room=1),), route="narrow")
 
     await story.type("hi")
     await story.until("Turn 1 failed")
