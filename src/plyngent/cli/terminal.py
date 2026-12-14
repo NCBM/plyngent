@@ -22,6 +22,8 @@ measurement lives:
   being typed, and a menu — and never more rows than the screen has actually left below the cursor;
 * **every final row leaves through the application's own hand-over**, into the terminal's history, where
   nothing is taken back: a row said is a row said, and the count of them is not this program's to keep;
+* **a reading hands the terminal to a program**, through that same hand-over: a pager somebody configured
+  knows how to read, and it can only be it that owns the keys of a screen it fills;
 * **a prompt and a menu are rows of that same layout**, so the region goes when one of them stands and comes
   back afterwards, and the two never interleave. A write of this client's own goes through the same
   hand-over, which is how a row said while somebody is typing lands above the prompt instead of inside it.
@@ -43,6 +45,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+import shlex
 import sys
 import time
 from contextlib import asynccontextmanager, contextmanager
@@ -74,7 +77,7 @@ from plyngent.cli.pager import Pager
 from plyngent.cli.render import DEFAULT_WIDTH, STYLING, Painted, Shown, styled
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncGenerator, Callable, Generator
+    from collections.abc import AsyncGenerator, Callable, Generator, Sequence
     from typing import TextIO
 
     from prompt_toolkit.completion import Completer
@@ -183,6 +186,35 @@ def _one_device(left: TextIO, right: TextIO) -> bool:
     except AttributeError, OSError, ValueError:
         return False
     return (here.st_dev, here.st_ino) == (there.st_dev, there.st_ino)
+
+
+def _pager() -> tuple[str, ...] | None:
+    """The program this machine reads a long block with, or none when it has not said.
+
+    ``$PAGER`` is the one answer there is to that question: it is what ``git``, ``man`` and ``less`` itself
+    read, so a person who has configured a pager has configured this. Nothing is guessed — a machine with no
+    ``$PAGER`` has not asked for a program to be started, and the region (:meth:`Terminal.view`) reads the
+    block perfectly well without one.
+    """
+    chosen = shlex.split(os.environ.get("PAGER", ""))
+    return tuple(chosen) or None
+
+
+def _onto(app: Application[None] | None) -> int | None:
+    """The descriptor a child of this client writes on: the one behind the application's own output.
+
+    A row of a child's goes where *this client's* rows go. ``None`` is a child that inherits, which is the
+    plain lane: there the process's own descriptors are what is being written to.
+    """
+    output = getattr(app, "output", None)
+    device = getattr(output, "stdout", None)
+    fileno = getattr(device, "fileno", None)
+    if fileno is None:
+        return None
+    try:
+        return cast("int", fileno())
+    except OSError, ValueError:
+        return None
 
 
 def _pieces(row: Shown, *, end: str) -> list[tuple[str, str]]:
@@ -651,12 +683,17 @@ class Terminal:
         return cast("Took", taken[0]), cast("str", taken[1])
 
     async def view(self, *, text: str, heading: str = "", language: str = "") -> Took:
-        """Put one block of text on a screen of its own, and say how the reading ended.
+        """Let a person read one block of text, and say how the reading ended.
 
-        This is where a block too long for the question's sentence is read. It is the whole screen while it
-        stands: the module's own renderer draws its rows where the region stood and erases them when it goes,
-        so nothing of the block is written *above* the cursor — which is what keeps a long script out of the
-        scrollback, and why this needs no second screen of the terminal's own.
+        A block is read by the pager this machine configured, when it configured one (``$PAGER``): a program
+        that knows how to read is better at it than this client is, and it is the program the person already
+        uses. The terminal is handed over for the reading (:meth:`giving_way`) and taken back afterwards, so
+        the conversation comes out of it exactly as it went in and nothing of the block reaches the
+        scrollback. What a person answers *with* is never read from here — the pager's keys are the pager's.
+
+        Without that program the block is drawn in the region, which is what this client has for a screen of
+        its own: the block is still all readable, one page at a time, and the keys are this client's own
+        (:meth:`_pager_keys`).
 
         :attr:`Took.SAID` is a person who has finished reading; anything else is the reading being taken
         away, which the caller may not answer a question with.
@@ -664,14 +701,67 @@ class Terminal:
         app = self._app
         assert app is not None, "a pager is a terminal's, and there is none"
         await self._ensure_going()
-        self._pager = Pager(text=text, heading=heading, height=max(1, self.cap - 2), language=language)
+        program = _pager()
+        if program is None:
+            self._pager = Pager(text=text, heading=heading, height=max(1, self.cap - 2), language=language)
+            self._open()
+            try:
+                took, _ = await self._taken()
+                return took
+            finally:
+                self._pager = None
+                await self._close()
         self._open()
         try:
-            took, _ = await self._taken()
-            return took
+            return await self._read_by(program, text)
         finally:
-            self._pager = None
             await self._close()
+
+    async def _read_by(self, program: Sequence[str], text: str) -> Took:
+        """Borrow the terminal for one program, then take it back.
+
+        The reading and being taken away are two things that can happen first, and both have to leave the
+        terminal in this client's hands: a program still reading when the question is withdrawn is stopped
+        with the rest of it, or the next frame would be drawn under it.
+        """
+        reading = asyncio.create_task(self._running(program, text))
+        ending = asyncio.ensure_future(self._taken())
+        try:
+            done, _ = await asyncio.wait({reading, ending}, return_when=asyncio.FIRST_COMPLETED)
+            if reading in done:
+                return Took.SAID
+            return ending.result()[0]
+        finally:
+            _ = ending.cancel()
+            _ = reading.cancel()
+            _ = await asyncio.gather(reading, return_exceptions=True)
+
+    async def _running(self, program: Sequence[str], text: str) -> None:
+        """Run the pager on the block with the terminal given over to it.
+
+        The hand-over is the library's and does the whole job: it erases the frame this client is drawing,
+        detaches the keys, puts the terminal back in cooked mode for the child, and afterwards resets the
+        renderer, asks the terminal where the cursor is, and draws the frame again. Doing any of that by hand
+        is what leaves a question standing twice — the library re-anchors itself, and nothing else does.
+
+        The child writes where *this client* writes and not where the process's first descriptor points: a run
+        whose rows are painted on a device that was handed to it (a story's pty, a test's) has a ``print`` of
+        the child's landing somewhere else entirely otherwise.
+        """
+        async with self.giving_way():
+            where = _onto(self._app)
+            child = await asyncio.create_subprocess_exec(
+                *program,
+                stdin=asyncio.subprocess.PIPE,
+                stdout=where,
+                stderr=where,
+            )
+            try:
+                _ = await child.communicate(text.encode())
+            finally:
+                if child.returncode is None:
+                    child.terminate()
+                    _ = await child.wait()
 
     async def choose(
         self,
@@ -982,7 +1072,10 @@ class Terminal:
         return [] if pager is None else pager.draw()
 
     def _pager_keys(self, keys: KeyBindings, *, paging: Condition) -> None:
-        """What a key means while a block is being read: the keys a reader of ``less`` already has.
+        """What a key means while a block is being read in the region: the keys a reader of ``less`` has.
+
+        With a pager configured these are never read — the program owns the keys of a screen it fills
+        (:meth:`view`) — and they are the whole of what this client draws a reading with when there is none.
 
         ``q`` and ``escape`` are how the screen is given back. The rest move the window — a row, a page, or
         all the way — and every one of them stops where the text does, so a key held down cannot leave the

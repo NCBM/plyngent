@@ -21,3 +21,14 @@ if TYPE_CHECKING:
 async def _screens_given_back() -> AsyncIterator[None]:
     yield
     await close_consoles()
+
+
+@pytest.fixture(autouse=True)
+def _no_configured_pager(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Leave ``$PAGER`` out of it: a block is read in the region unless a test asks for a program.
+
+    What a test asserts is the rows this client draws and the keys this client reads, and a pager somebody
+    else configured draws its own — so the machine's answer is dropped, and the one test that is about a
+    configured pager sets its own.
+    """
+    monkeypatch.delenv("PAGER", raising=False)

@@ -376,7 +376,8 @@ def test_only_the_loader_reads_the_environment() -> None:
     The readers that are not configuration are named, because a name in
     this list is a claim somebody has to write down: a child process is handed the environment its parent
     had — twice, once for a tool's command and once for the git this build keeps versions with — then
-    ``$EDITOR`` is how a person says which program they write in, and the last two are facts about
+    ``$EDITOR`` is how a person says which program they write in, and ``$PAGER`` which one reads a long
+    block, and the last two are facts about
     the stream in front of this run — there is no terminal here, and ``NO_COLOR`` says not to paint. They
     are the exception, and they are narrow on purpose: they say what the *input and output* are,
     not what the program does, and setting them where a terminal was reading is a worse picture,
@@ -394,12 +395,13 @@ def test_only_the_loader_reads_the_environment() -> None:
         "process.py:_environment",
         "history.py:_environment",
         "line.py:_composed",
+        "terminal.py:_pager",
         "__main__.py:_plainly_asked",
         "__main__.py:_color",
         "argpaths.py:furniture",
     }, (
-        "the loader, the two places a child is handed an environment, the person's editor, "
-        "the two facts about a stream, and where the machine keeps its programs"
+        "the loader, the two places a child is handed an environment, the person's editor, the program a "
+        "long block is read by, the two facts about a stream, and where the machine keeps its programs"
     )
 
 

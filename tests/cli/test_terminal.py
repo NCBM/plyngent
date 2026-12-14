@@ -21,6 +21,8 @@ from __future__ import annotations
 
 import asyncio
 import io
+import os
+import shutil
 import sys
 from pathlib import Path
 from typing import TYPE_CHECKING, override
@@ -334,6 +336,74 @@ async def test_a_block_read_on_its_own_screen_leaves_the_screen_as_it_was() -> N
         assert [row for row in box.standing() if row.strip()] == ["what the kernel said"], (
             "the screen came back as it stood, with nothing of the block on it"
         )
+        await _done(terminal, drawing)
+
+
+@TERMINAL
+async def test_a_configured_pager_reads_the_block_and_the_conversation_comes_back(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """With ``$PAGER`` set, the block is read by that program, on a terminal this client hands over.
+
+    ``cat`` stands in for ``less``: what is being measured is the hand-over and the take-back, not how a
+    pager draws. The block is the child's to write, so its rows land where it wrote them — a pager that keeps
+    to the history leaves them there, and one that takes the whole screen leaves nothing — and what this
+    client owes is the conversation neither lost nor said twice.
+    """
+    monkeypatch.setenv("PAGER", "cat")
+    with Screenbox(width=WIDTH, height=HEIGHT) as box:
+        terminal, drawing = await _drawing(box)
+        await terminal.say(Shown("what the kernel said", "assistant"))
+        await box.settle()
+
+        reading = asyncio.create_task(terminal.view(text="first line\nsecond line", heading="run this script?"))
+        await _shows(box, "first line")
+        stood = [row for row in box.standing() if row.strip()]
+        assert "first line" in stood, f"the program was given the block: {stood}"
+        assert "what the kernel said" in stood, "and the conversation is where the program left it"
+
+        took = await asyncio.wait_for(reading, timeout=PATIENCE)
+        await box.settle()
+
+        assert took == Took.SAID, "a pager that ended on its own is a reading that finished"
+        back = [row for row in box.standing() if row.strip()]
+        assert back.count("what the kernel said") == 1, f"the conversation stands once: {back}"
+        assert back[-2:] == ["first line", "second line"], f"and the block is where the pager wrote it: {back}"
+        await _done(terminal, drawing)
+
+
+@TERMINAL
+@pytest.mark.skipif(shutil.which("less") is None, reason="the pager this machine would configure is not here")
+async def test_a_full_screen_pager_gives_the_screen_back_with_nothing_of_the_block_on_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """``less`` is the program most likely to be configured, and it takes the whole screen for the reading.
+
+    That is what makes the block readable without ever being history: ``less`` enters the terminal's other
+    screen, so the rows are the program's own and the screen comes back as this client left it.
+
+    The reading ends with the pager's own quit key, which is the pager reading the keys — the point of
+    handing the terminal over instead of drawing a pager of our own.
+    """
+    monkeypatch.setenv("TERM", os.environ.get("TERM") or "xterm")
+    monkeypatch.delenv("LESS", raising=False)
+    monkeypatch.setenv("PAGER", "less")
+    text = "\n".join(f"line {one}" for one in range(1, 41))
+    with Screenbox(width=WIDTH, height=HEIGHT) as box:
+        terminal, drawing = await _drawing(box)
+        await terminal.say(Shown("what the kernel said", "assistant"))
+        await box.settle()
+
+        reading = asyncio.create_task(terminal.view(text=text))
+        await _shows(box, "line 1")
+
+        box.type("q")
+        took = await asyncio.wait_for(reading, timeout=PATIENCE)
+        await box.settle()
+
+        assert took == Took.SAID, "the reading ended with the pager's own key"
+        back = [row for row in box.standing() if row.strip()]
+        assert back == ["what the kernel said"], f"the screen came back as it stood: {back}"
         await _done(terminal, drawing)
 
 
