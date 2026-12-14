@@ -42,6 +42,7 @@ import msgspec
 from composat import Component
 from platformdirs import user_data_path
 
+from plyngent.kernel.approvals import Approved
 from plyngent.kernel.budget import CHARS_PER_TOKEN
 from plyngent.kernel.model import MODEL_TAGS, AnyMessage
 from plyngent.kernel.trail import (
@@ -82,6 +83,7 @@ from plyngent.kernel.trail import (
     trimmed,
     without_thinking,
 )
+from plyngent.wire.ask import SEVERITIES
 from plyngent.wire.event import TurnKind
 
 if TYPE_CHECKING:
@@ -255,7 +257,59 @@ nothing here rewrites or deletes a row: taking a tree out of a space is a second
 person take it back and what a reader of the file can see happened.
 """
 
-MIGRATIONS: tuple[str, ...] = (_SCHEMA_1, _SCHEMA_2, _SCHEMA_3, _SPACE_4)
+_APPROVED_5 = """
+CREATE TABLE IF NOT EXISTS approved (
+    scope TEXT NOT NULL,
+    subject TEXT NOT NULL,
+    severity TEXT NOT NULL,
+    at TEXT NOT NULL,
+    fingerprint TEXT NOT NULL DEFAULT '',
+    PRIMARY KEY (scope, subject)
+);
+"""
+"""Schema version 5: the answers this workspace gave, one row per scope and subject.
+
+A row is a decision about a tree and not about a conversation, so it lives beside the tree's own history
+and outlives every process that served it — which is the whole point of keeping it: a question repeated
+after a restart is not a second decision. The subject is one string because a tuple has no column of its
+own and two spellings of the same tuple would be two rows; ``\\x1f`` separates the parts, and a part has
+no such byte in it (they are program names and paths). ``at`` is when the person said yes, kept for a
+reader and read by nothing — there is no expiry, because an answer that lapses on a clock is one a person
+would have to give again without anything having changed. ``fingerprint`` is what the row was agreed
+about; an empty one holds a row that only its subject and level bind, which is every call with nothing
+behind it but itself.
+"""
+
+_APPROVALS = "SELECT scope, subject, severity, at, fingerprint FROM approved"
+"""Every row this workspace keeps, for the one moment they are read: opening a conversation."""
+
+_KEEP_APPROVAL = """
+INSERT INTO approved (scope, subject, severity, at, fingerprint)
+VALUES (:scope, :subject, :severity, :at, :fingerprint)
+ON CONFLICT (scope, subject) DO UPDATE SET
+    severity = excluded.severity,
+    at = excluded.at,
+    fingerprint = excluded.fingerprint
+"""
+"""One answer written down, replacing the row it lands on.
+
+A later yes at a lighter level replaces a heavier one, because the row is what this tree answered last and
+:class:`~plyngent.kernel.approvals.Approvals` has already merged the two in memory: what reaches here is
+the answer that table holds. A row that is not improved is not written, so the table does not churn.
+"""
+
+
+def _held(parts: tuple[str, ...]) -> str:
+    """One subject as one column: the parts, separated by a byte a path cannot contain."""
+    return "\x1f".join(parts)
+
+
+def _parts(subject: str) -> tuple[str, ...]:
+    """The subject one column holds back into the parts it was made of."""
+    return tuple(subject.split("\x1f"))
+
+
+MIGRATIONS: tuple[str, ...] = (_SCHEMA_1, _SCHEMA_2, _SCHEMA_3, _SPACE_4, _APPROVED_5)
 
 CHECKPOINTS = 1
 """Which snapshot shape this build writes. It is stored in every checkpoint row, so raising it makes
@@ -597,6 +651,45 @@ class SqliteTrail(Trail):
             return False
         _ = await self._execute(_ADD_MEMBER, {"verb": "drop", "path": path, "label": ""})
         return True
+
+    @override
+    async def approved(self) -> tuple[Approved, ...]:
+        """Every answer this workspace has given, as the file holds it.
+
+        Read once, when a conversation opens: the table is this tree's, so a second conversation in the same
+        tree reads the same rows, and a row that a later build wrote with a word this one does not know is
+        skipped where it is loaded rather than guessed at.
+        """
+        rows = await self._read_all(_APPROVALS, ())
+        kept: list[Approved] = []
+        for scope, subject, severity, at, fingerprint in rows:
+            level = next((one for one in SEVERITIES if one.value == severity), None)
+            if level is None:
+                continue
+            kept.append(
+                Approved(
+                    scope=str(scope),
+                    subject=_parts(str(subject)),
+                    severity=level,
+                    at=str(at),
+                    fingerprint=str(fingerprint),
+                )
+            )
+        return tuple(kept)
+
+    @override
+    async def approve(self, row: Approved) -> None:
+        """Write one answer down, replacing whatever this tree said about that subject before."""
+        _ = await self._execute(
+            _KEEP_APPROVAL,
+            {
+                "scope": row.scope,
+                "subject": _held(row.subject),
+                "severity": row.severity.value,
+                "at": row.at or _now(),
+                "fingerprint": row.fingerprint,
+            },
+        )
 
     async def _kept(self, session: str, payload: AnyRecord) -> None:
         """Keep this conversation's weight in step with the row just written.
@@ -1028,6 +1121,16 @@ class Journal(Component, Trail):
     async def used(self, session: str) -> Weight | None:
         """When this conversation was last written to, and how much it has carried."""
         return await self._backend.used(session)
+
+    @override
+    async def approved(self) -> tuple[Approved, ...]:
+        """The answers this workspace has given, as its own file says."""
+        return await self._backend.approved()
+
+    @override
+    async def approve(self, row: Approved) -> None:
+        """Write one answer into this workspace's own file."""
+        await self._backend.approve(row)
 
     @override
     async def members(self) -> tuple[Member, ...]:

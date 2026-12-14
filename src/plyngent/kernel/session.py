@@ -902,6 +902,9 @@ class Session(Component):
         if stored or await self.host.trail.head(self.session_id) is not None:
             shown, epoch = _disclosure(self._state.get(DISCLOSURE))
             self._state[DISCLOSURE] = _disclosure_value(shown, epoch + 1)
+        # The answers this workspace has given, read once: they are the tree's and outlive the process
+        # that took them, which is what keeps a question from being put again after a restart.
+        self.approvals.load(await self.host.trail.approved())
 
     @override
     async def drain(self) -> None:

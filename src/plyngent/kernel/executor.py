@@ -530,7 +530,11 @@ class ToolExecutor:
         if answer.by is not By.POLICY and not writing:
             # A policy's yes is not a person's: it is what this program was started to do, so it says
             # nothing about the next call and is not written into what this conversation has been told.
-            approvals.agree(asking.posture, remember=asking.remember, key=scoped, severity=asking.severity)
+            row = approvals.agree(asking.posture, remember=asking.remember, key=scoped, severity=asking.severity)
+            if row is not None:
+                # The workspace's own file, not this process's memory: a question repeated after a restart
+                # is not a second decision, and the row is what keeps it from being put again.
+                await ctx.host.trail.approve(row)
         return None
 
     def _emit(self, ctx: TurnCtx, event: AnyEvent) -> None:

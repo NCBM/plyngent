@@ -72,6 +72,8 @@ from plyngent.kernel.model import AnyMessage, Assistant, Note, User
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping, Sequence
 
+    from plyngent.kernel.approvals import Approved
+
 
 STATE_CHANGE_TAG = "state-change"
 """The tag a session's own facts carry, so a projection can skip one unread — the same trick the
@@ -919,6 +921,23 @@ class Trail(ABC):
     @abstractmethod
     async def used(self, session: str) -> Weight | None:
         """When this conversation was last written to, and how much it has carried."""
+
+    @abstractmethod
+    async def approved(self) -> tuple[Approved, ...]:
+        """Every answer this workspace has given, as its file holds it.
+
+        Read when a conversation opens: the table belongs to the tree, so a second conversation in the same
+        tree reads the same rows. A row is a decision about a tree and outlives the process that recorded
+        it, which is why it is kept where the tree's own history is kept.
+        """
+
+    @abstractmethod
+    async def approve(self, row: Approved) -> None:
+        """Write one answer down, replacing whatever this tree said about that subject before.
+
+        One row per scope and subject: a later yes at another level replaces the answer, because the table
+        is what this tree said last and the merge of two answers happens before this is called.
+        """
 
     @abstractmethod
     async def members(self) -> tuple[Member, ...]:

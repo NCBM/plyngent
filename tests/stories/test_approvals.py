@@ -354,34 +354,31 @@ async def test_reading_is_never_asked_about(story_with: Scripted) -> None:
     assert story.questions() == (), "a read changes nothing, so there is nothing to agree to"
 
 
-async def test_a_conversation_opened_beside_it_is_asked_the_same_question(story_with: Scripted) -> None:
-    """A yes answers the conversation that gave it, so the one beside it starts over."""
+async def test_a_conversation_opened_beside_it_is_not_asked_again(story_with: Scripted) -> None:
+    """The answer is the tree's: a second conversation in it is not asked what this one already said."""
     story = await _written_once(story_with)
 
     await _opened(story, "beside", Inherit.NONE)
     await _says(story, "beside", "change it again")
-    await story.answer("y")
     await story.finished(1)  # the beside conversation numbers its own turns from 1
 
     assert [question.prompt for question in story.questions()] == [
         "Allow edit_replace on notes.txt?",
-        "Allow edit_replace on notes.txt?",
-    ], "the same call on the same path, asked again because it is another conversation's to answer"
+    ], "the same call on the same path in the same tree, and the tree has already said yes"
     # The second call ran on a thread: the row that says it is on the screen is the wait for the disk.
     await story.until("replaced 1 occurrence in notes.txt ('two' → 'three')")
     assert (story.workspace / "notes.txt").read_text(encoding="utf-8") == "three"
 
 
-async def test_a_seeded_conversation_is_asked_the_questions_again(story_with: Scripted) -> None:
-    """Text travels by default and answers do not: the copy has to hear the question for itself."""
+async def test_a_seeded_conversation_is_not_asked_either(story_with: Scripted) -> None:
+    """Text travels by default and answers travel with the tree, so the copy is not asked either."""
     story = await _written_once(story_with)
 
     await _opened(story, "copy", Inherit.NONE)
     await _says(story, "copy", "change it again")
-    await story.answer("y")
     await story.finished(1)  # the copy numbers its own turns from 1
 
-    assert [question.prompt for question in story.questions()] == ["Allow edit_replace on notes.txt?"] * 2
+    assert [question.prompt for question in story.questions()] == ["Allow edit_replace on notes.txt?"]
 
 
 async def test_carrying_the_answers_into_the_copy_is_said_on_the_command(story_with: Scripted) -> None:

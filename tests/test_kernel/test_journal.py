@@ -12,10 +12,12 @@ which is a table of its own beside the log and nothing a conversation continues 
 
 from __future__ import annotations
 
+import dataclasses
 import sqlite3
 from contextlib import closing
 from typing import TYPE_CHECKING
 
+from plyngent.kernel.approvals import Approvals, Approved
 from plyngent.kernel.journal import (
     CHECKPOINTS,
     KEEP_CHECKPOINTS,
@@ -26,6 +28,7 @@ from plyngent.kernel.journal import (
     journal_path,
 )
 from plyngent.kernel.model import Assistant, Call, Note, Result, Thought, User
+from plyngent.kernel.toolspec import Posture, Remember
 from plyngent.kernel.trail import (
     BY_BUDGET,
     BY_PERSON,
@@ -44,6 +47,9 @@ from plyngent.kernel.trail import (
 
 if TYPE_CHECKING:
     from plyngent.kernel.model import AnyMessage
+
+
+from plyngent.wire.ask import Severity
 
 
 async def test_a_workspace_names_its_journal_and_creates_nothing(tmp_path) -> None:
@@ -816,6 +822,65 @@ async def test_a_space_is_the_last_word_about_each_tree_it_gathered(tmp_path) ->
         assert await trail.drop_member("/one") is True
         assert [one.path for one in await trail.members()] == ["/two"], "and a tree taken out is out"
         assert await trail.drop_member("/one") is False, "taking out what is not in it says so"
+    finally:
+        await trail.close()
+
+
+async def test_an_answer_is_the_trees_and_outlives_the_process_that_took_it(tmp_path) -> None:
+    """A yes written down answers the next process, which is the whole point of keeping it at all.
+
+    No story reaches this: a story replaces the kernel, not the file, so what it can see is that a second
+    conversation in the same tree is not asked — and this is the row that makes that true across a restart.
+    """
+    path = tmp_path / "journal.db"
+    trail = SqliteTrail(path)
+    await trail.open()
+    try:
+        await trail.approve(
+            Approved(
+                scope=Remember.PATH.value,
+                subject=("notes.txt",),
+                severity=Severity.ROUTINE,
+                at="2026-01-02T03:04:05Z",
+            )
+        )
+    finally:
+        await trail.close()
+
+    again = SqliteTrail(path)
+    await again.open()
+    try:
+        rows = await again.approved()
+        assert [(row.scope, row.subject, row.severity, row.at) for row in rows] == [
+            (Remember.PATH.value, ("notes.txt",), Severity.ROUTINE, "2026-01-02T03:04:05Z")
+        ], "one row, as it was written, timestamp and all"
+
+        approvals = Approvals()
+        approvals.load(rows)
+        assert not approvals.needs(
+            Posture.ONCE, remember=Remember.PATH, key=("notes.txt",), severity=Severity.ROUTINE
+        ), "the answer is this tree's, so the next process is not asked again"
+        assert approvals.needs(Posture.ONCE, remember=Remember.PATH, key=("other.txt",), severity=Severity.ROUTINE), (
+            "and it reaches nothing it did not name"
+        )
+    finally:
+        await again.close()
+
+
+async def test_a_level_this_build_does_not_know_is_skipped_rather_than_guessed(tmp_path) -> None:
+    """A row written by a later build is not read as some other level: the rank is what compares."""
+    trail = SqliteTrail(tmp_path / "journal.db")
+    await trail.open()
+    try:
+        await trail.approve(Approved(scope=Remember.PATH.value, subject=("a.txt",), severity=Severity.ROUTINE, at=""))
+        rows = await trail.approved()
+        assert len(rows) == 1, "what this build wrote it can read"
+
+        approvals = Approvals()
+        approvals.load([dataclasses.replace(rows[0], severity="wat")])  # type: ignore[arg-type]
+        assert approvals.needs(Posture.ONCE, remember=Remember.PATH, key=("a.txt",), severity=Severity.ROUTINE), (
+            "a word this build cannot place is not an approval"
+        )
     finally:
         await trail.close()
 
