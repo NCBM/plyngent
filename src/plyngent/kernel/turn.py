@@ -35,7 +35,7 @@ from msgspec.structs import replace as replaced
 
 from plyngent.kernel.budget import calibrated, estimate
 from plyngent.kernel.cancel import Cancelled
-from plyngent.kernel.deferral import Deferral, decide
+from plyngent.kernel.deferral import Block, Deferral, decide
 from plyngent.kernel.documents import picture_media
 from plyngent.kernel.failure import Failure
 from plyngent.kernel.model import (
@@ -951,18 +951,19 @@ class TurnRunner:
             deferred = decide(
                 codec=spoken,
                 caps=ask.caps,
-                defer=ctx.host.workspace.config.defer,
-                defer_chat=ctx.host.workspace.config.defer_chat,
+                switch=ctx.host.workspace.config.defer,
                 always=ctx.host.workspace.config.always,
             )
-        # A block that does not move says nothing about who may call what: a group is reachable when the
-        # conversation reveals it, on every dialect. chat has no word for a held-back declaration, so it
-        # falls back to assembling its list as the session discloses — its prefix moves, which is the cost.
-        view = self._table.view(ctx.session.disclosed, reading=ctx.kind is TurnKind.ASIDE)
+        # Which block this round writes is the switch's answer: whole means every declaration is callable,
+        # so a group arriving moves nothing; deferred means the catalog travels once and a reveal moves
+        # permission; grows is the list this program used to write, rewritten on every reveal.
+        whole = deferred.block is Block.WHOLE
+        view = self._table.view(ctx.session.disclosed, reading=ctx.kind is TurnKind.ASIDE, whole=whole)
         system = ctx.host.prompt.compose(view, continuing=self._carrying_on(state))
         tools = view.prompts()
-        if deferred.on:
+        if deferred.block is Block.DEFERRED:
             tools = view.offered(resident=self._table.catalog.resident, always=deferred.always)
+        state = replace(state, ctx=replace(ctx, whole=whole))
         state, messages = await self._fitted(state, system=system, tools=tools)
         return state, Request(
             system=system,

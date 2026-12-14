@@ -168,6 +168,7 @@ class ToolCatalog:
         disclosed: Collection[str],
         *,
         reading: bool = False,
+        whole: bool = False,
         available: Collection[tuple[str, str]] = (),
         gone: Collection[str] = (),
     ) -> ToolView:
@@ -181,9 +182,15 @@ class ToolCatalog:
         ``reading`` is a turn that writes nothing — an aside. What it may reach is what cannot change
         anything at all, which is a property of the tool: the alternative
         was a "read-only tools" table that would fall behind this one.
+
+        ``whole`` is a round that sends the program's whole table, so a group nobody has been shown is
+        already callable: what asking for it buys is its instructions. The block and the refusal have to
+        agree about that, which is why the widening happens here rather than at the request.
         """
         visible = {
-            name: spec for name, spec in self._specs.items() if name in self.resident or _group_of(spec) in disclosed
+            name: spec
+            for name, spec in self._specs.items()
+            if whole or name in self.resident or _group_of(spec) in disclosed
         }
         if reading:
             visible = {name: spec for name, spec in visible.items() if spec.mutates == Mutation.NONE}
@@ -195,6 +202,7 @@ class ToolCatalog:
             available=tuple(available),
             gone=tuple(gone),
             reading=reading,
+            whole=whole,
         )
 
 
@@ -243,6 +251,12 @@ class ToolView:
     what it dropped is not a group's absence: the refusal of such a call has to say which of the two it is,
     and only the view knows.
     """
+    whole: bool = False
+    """Whether this round sent the program's whole table, so a group nobody asked for is callable.
+
+    ``missing`` is empty in that view and the index line has nothing left to count, which is the honest
+    answer: there is no group whose arrive would add a callable name, only one that would add a section.
+    """
 
     def __len__(self) -> int:
         return len(self.specs)
@@ -281,7 +295,7 @@ class ToolView:
         return _declared(self.specs)
 
     def offered(self, *, resident: Collection[str], always: Collection[str] = ()) -> tuple[ToolDecl, ...]:
-        """Every declaration the program has, with the ones this session may not call yet marked deferred.
+        """Every declaration the program has, with the ones this session may not call yet deferred.
 
         This is the block that does not move. What it lists is the program's table, so the bytes are the
         same from the first request on; a group arriving changes *which entries the model may call*, and the
@@ -291,8 +305,8 @@ class ToolView:
         that asks for a group is one of them — along with whatever a person kept out by hand. A provider's
         group is not here at all: it has no tools until somebody asks, so it arrives the way it always did.
 
-        An entry stays marked deferred after its group arrives: what a reveal changes is whether the model
-        may *call* it, and that is said in the conversation. Clearing the mark would put the group's bytes
+        An entry stays deferred after its group arrives: what a reveal changes is whether the model
+        may *call* it, and that is said in the conversation. Clearing the flag would put the group's bytes
         back in front of the prompt and throw away the cache this exists to keep.
         """
         return tuple(
@@ -318,9 +332,20 @@ class ToolView:
         buy. A provider's group is *available*: nothing of it exists until it is asked for, so a count
         would be a number nobody knows, and what the line says instead is the one phrase the provider
         could promise.
+
+        A round that sent the whole table has no missing group — every one of those tools is callable
+        already — so what asking for a group buys there is its instructions, and the line says that
+        instead of counting tools nobody is missing.
         """
         parts: list[str] = []
-        if self.missing:
+        if self.whole:
+            unread = [group for group, _members in self.groups if group not in self.disclosed]
+            if unread:
+                parts.append(
+                    f"{len(unread)} more {plural(len(unread), 'group')} ({', '.join(unread)}) — every tool is "
+                    f"callable already, and tool_require(group=…) adds what this prompt says about one"
+                )
+        elif self.missing:
             hidden = sum(count for _group, count in self.missing)
             groups = ", ".join(f"{group}({count})" for group, count in self.missing)
             parts.append(
@@ -352,9 +377,9 @@ class ToolTable:
     available: tuple[tuple[str, str], ...] = ()
     gone: tuple[str, ...] = ()
 
-    def view(self, disclosed: Collection[str], *, reading: bool = False) -> ToolView:
+    def view(self, disclosed: Collection[str], *, reading: bool = False, whole: bool = False) -> ToolView:
         """What one session may reach, and the groups it could still ask for."""
-        return self.catalog.view(disclosed, reading=reading, available=self.available, gone=self.gone)
+        return self.catalog.view(disclosed, reading=reading, whole=whole, available=self.available, gone=self.gone)
 
 
 def _declared(specs: Mapping[str, ToolSpec]) -> tuple[ToolDecl, ...]:

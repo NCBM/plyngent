@@ -132,6 +132,8 @@ class _Ctx:
     session: _Session = field(default_factory=_Session)
     turn_id: int = 1
     kind: TurnKind = TurnKind.CHAT
+    whole: bool = False
+    """Whether the round this stands for sent the program's whole table; the refusals read it."""
     asker: _Recording = field(default_factory=_Recording)
 
     def scope(self, *segments: str) -> Scope:

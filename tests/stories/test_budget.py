@@ -6,9 +6,9 @@ ends the turn at the wall, and no request a provider would reject is sent. Both 
 are things this program does to a conversation somebody is having.
 
 Every window here is a real one, and it has to be: this program's standing prompt — a persona, the
-playbook and the tool declarations — is nearly six thousand tokens. The numbers below are chosen
-against that, and a turn that ends at the wall says so in its own line, so the arithmetic is never a
-guess a person has to make.
+playbook and the tool declarations — is about twelve thousand tokens, because a round that writes nothing
+back sends every declaration the program has. The numbers below are chosen against that, and a turn that
+ends at the wall says so in its own line, so the arithmetic is never a guess a person has to make.
 """
 
 from __future__ import annotations
@@ -47,12 +47,12 @@ Model-visible, so pinned.
 
 LONG = "x" * 20_000
 """An answer long enough that keeping it would not leave room for another one: twenty thousand characters
-is five thousand tokens, which is most of a seven thousand token window.
+is five thousand tokens, against a standing prompt of twelve thousand in a fifteen thousand token window.
 """
 
-HUGE = "y" * 30_000
-"""An answer no summary of it could be sent whole: thirty thousand characters is seven and a half thousand
-tokens, which is more than the room a compaction has once its own instruction is counted.
+HUGE = "y" * 54_000
+"""An answer no summary of it could be sent whole: fifty-four thousand characters is thirteen and a half
+thousand tokens, which is more than the room a compaction has once its own instruction is counted.
 """
 
 
@@ -68,7 +68,7 @@ def _route(name: str, *, window: int) -> Route:
 
 async def test_a_conversation_that_outgrows_its_window_puts_the_oldest_rounds_aside(story_with: Scripted) -> None:
     """It is written down: a row, a line about it, and the entries still there."""
-    story = await story_with(text(LONG), text("done"), routes=(_route("roomy", window=7_000),), route="roomy")
+    story = await story_with(text(LONG), text("done"), routes=(_route("roomy", window=15_000),), route="roomy")
 
     await story.type("a first question")
     await story.finished(1)
@@ -97,11 +97,12 @@ async def test_a_conversation_that_outgrows_its_window_puts_the_oldest_rounds_as
 async def test_a_route_that_counts_three_times_as_much_is_measured_at_what_it_charged(story_with: Scripted) -> None:
     """The characters were only ever a guess, and the provider's own count of the same payload is the fix.
 
-    Every number here is chosen so the two runs differ: this build reads the first request as ~5.8k tokens,
-    the route says it charged 17.4k for exactly that, and from then on it is counted at three times what
-    the text looks like. The window is wide enough for the conversation as this build reads it *and* narrow
-    enough that the corrected reading does not fit — so a checkpoint on the second turn is the correction
-    being in force, and no checkpoint is it having been written down and never used.
+    Every number here is chosen so the two runs differ: this build reads the first request as ~12.2k tokens,
+    the route says it charged 17.4k for exactly that, and from then on it is counted at about one and a half
+    times what the text looks like. The window is wide enough for the conversation as this build reads it —
+    17.2k against 19.9k — and narrow enough that the corrected reading (24.5k) does not fit, so a checkpoint
+    on the second turn is the correction being in force, and no checkpoint is it having been written down
+    and never used.
     """
     story = await story_with(
         Reply(text=LONG, usage=Cost(prompt=17_400)),
@@ -134,7 +135,7 @@ async def test_a_summary_of_a_conversation_that_does_not_fit_leaves_the_beginnin
     had been read is worse than a short one.
     """
     story = await story_with(
-        text(HUGE), text("a summary of it"), routes=(_route("roomy", window=7_000),), route="roomy"
+        text(HUGE), text("a summary of it"), routes=(_route("roomy", window=13_000),), route="roomy"
     )
 
     await story.type("a first question")

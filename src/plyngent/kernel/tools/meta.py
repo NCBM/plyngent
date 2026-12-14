@@ -35,6 +35,9 @@ from plyngent.kernel.toolspec import Group, Mutation, Res, ToolArgs, ToolSpec
 from plyngent.kernel.words import counted
 
 if TYPE_CHECKING:
+    from collections.abc import Collection
+
+    from plyngent.kernel.catalog import ToolView
     from plyngent.kernel.env import Env
 
 
@@ -61,31 +64,73 @@ async def tool_require(env: Env, args: RequireArgs) -> ToolResult:
     view = env.tools
     members = dict(view.groups).get(args.group)
     if members is None:
-        if args.group in {group for group, _summary in view.available}:
-            return await _arriving(env, args.group)
-        # Only the groups with something left in them: a name the index line never prints is not a name
-        # worth teaching a model, and a group whose tools are all resident has nothing to give.
-        waiting = [group for group, names in view.groups if any(view.get(name) is None for name in names)]
-        can = [group for group, _summary in view.available]
-        if args.group in view.gone:
-            return ToolResult.of(
-                Failure.ARGS,
-                f"{args.group} was asked for in this program and did not come up, so it is not offered "
-                f"again until the program restarts. It can still give: {', '.join([*waiting, *can])}",
-            )
-        return ToolResult.of(Failure.ARGS, f"no group named {args.group!r}; there are: {', '.join([*waiting, *can])}")
+        return await _not_here(env, view, args.group)
     # Asked before the disclosure, so "not visible" means "arriving now": the view a call is handed was
     # built for the round it runs in, and the group it is about to add is exactly what it does not hold.
     arriving = [name for name in members if view.get(name) is None]
     if not await env.session_state.disclose([args.group]):
         return ToolResult.ok(f"{args.group} is already usable")
     if not arriving:
-        return ToolResult.ok(f"{args.group} has nothing left to give: its tools are resident already")
+        return _nothing_added(view, args.group)
     said = (
         f"{counted(len(arriving), 'tool')} from {args.group} "
         f"{'is' if len(arriving) == 1 else 'are'} usable from the next round: {', '.join(arriving)}"
     )
     return ToolResult.ok(said, body=(Reach(group=args.group, tools=tuple(arriving)),))
+
+
+async def _not_here(env: Env, view: ToolView, group: str) -> ToolResult:
+    """What to answer for a name that is not a group of the program's own.
+
+    Three answers, and the order is the point: a provider's group is worth asking for, a group this
+    program gave up on is not offered again until it restarts, and anything else is a name nothing has.
+    """
+    if group in _brought(view):
+        return await _arriving(env, group)
+    can = ", ".join([*_waiting(view), *_brought(view)])
+    if group in view.gone:
+        return ToolResult.of(
+            Failure.ARGS,
+            f"{group} was asked for in this program and did not come up, so it is not offered again until "
+            f"the program restarts. It can still give: {can}",
+        )
+    return ToolResult.of(Failure.ARGS, f"no group named {group!r}; there are: {can}")
+
+
+def _waiting(view: ToolView) -> list[str]:
+    """The groups asking would add something to: a tool this session cannot call, or a section of the prompt.
+
+    A round that sent the whole table has made every tool of the program's own callable, so what is left
+    for a group to add there is what this prompt says about it: a group nobody has asked for.
+    """
+    return [group for group, names in view.groups if _adds(view, group, names)]
+
+
+def _adds(view: ToolView, group: str, names: Collection[str]) -> bool:
+    """Whether one group still has something to give this session."""
+    if view.whole:
+        return group not in view.disclosed
+    return any(view.get(name) is None for name in names)
+
+
+def _brought(view: ToolView) -> list[str]:
+    """The groups a provider could make, which is a different question from a group that exists."""
+    return [group for group, _summary in view.available]
+
+
+def _nothing_added(view: ToolView, group: str) -> ToolResult:
+    """The answer to asking for a group whose tools this session can already call.
+
+    Which of the two sentences is the difference between a group that is already reachable and one this
+    round declared callable: a model told "resident" about a group it has never seen would not know that
+    asking again is how the prompt comes to say how to use it.
+    """
+    if view.whole:
+        return ToolResult.ok(
+            f"{group} is callable already: this program declares every tool of its own from the first "
+            f"request, and what asking for the group adds is this prompt's section about it"
+        )
+    return ToolResult.ok(f"{group} has nothing left to give: its tools are resident already")
 
 
 async def _arriving(env: Env, group: str) -> ToolResult:

@@ -46,6 +46,7 @@ from plyngent.boot import install as install_kernel
 from plyngent.boot import serve as serve_kernel
 from plyngent.cli.render import DEFAULT_THOUGHTS, Thoughts
 from plyngent.kernel.command import DEFAULT_COMMAND_DENYLIST, Nudge
+from plyngent.kernel.deferral import DeferralSwitch
 from plyngent.kernel.documents import KEEP_CHARS
 from plyngent.kernel.journal import DEFAULT_CHECKPOINT_ROWS
 from plyngent.kernel.lm import codec_named
@@ -191,7 +192,6 @@ class SandboxFile(Struct, forbid_unknown_fields=True, kw_only=True):
             hook_review=self.hook_review,
             nudge=(tools or ToolsFile()).nudge,
             defer=(tools or ToolsFile()).defer,
-            defer_chat=(tools or ToolsFile()).defer_chat,
             always=(tools or ToolsFile()).always,
         )
 
@@ -203,18 +203,21 @@ class ToolsFile(Struct, forbid_unknown_fields=True, kw_only=True):
     by default, because a model that runs ``cat`` has not been told what this program can do, and a hint is
     how it is told. ``off`` is for a person who would rather see the commands.
 
-    ``defer``, ``defer_chat`` and ``always`` are E196's three, and they are about one thing: a tool block
-    that does not move. ``defer`` writes the whole catalog from the first request on ``messages`` and
-    ``responses``, where a declaration may be marked as not offered yet; a reveal then moves permission and
-    leaves the endpoint's cached prefix where it is. ``defer_chat`` says chat may take part on the terms that
-    dialect has: its list is rewritten when a group arrives, and the prefix with it, which is the cost of the
-    fallback and is expected. ``always`` is the names a person keeps out of the marks, on top of the
-    residents, which are never deferred because the call that asks for a group is one of them.
+    ``defer`` picks which of the three blocks a round may write, which :mod:`plyngent.kernel.deferral` names:
+    it is about one thing, a tool block that does not move.
+    ``"yes"``, the default, defers a declaration the session has not revealed yet, on the routes and models
+    that can hold one back; where they cannot, it writes every declaration callable, which costs a bigger
+    block and no loss.
+    ``"no"`` writes every declaration callable on every route, so nothing about a group arriving moves the
+    prefix and no wire has to carry the word.
+    ``"force"`` defers where that is possible and falls back where it is not to the list this program used
+    to write — the one that grows on every reveal, and the prefix with it.
+    ``always`` is the names a person keeps callable in a deferred block, on top of the residents, which are
+    never deferred because the call that asks for a group is one of them.
     """
 
     nudge: Nudge = Nudge.REMIND
-    defer: bool = False
-    defer_chat: bool = False
+    defer: DeferralSwitch = DeferralSwitch.YES
     always: tuple[str, ...] = ()
 
 

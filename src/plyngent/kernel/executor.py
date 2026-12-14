@@ -229,7 +229,7 @@ class ToolExecutor:
         which group that tool is in — naming it here is this layer's job, because it is the only one
         that holds both the registry and the session.
         """
-        view = self._table.view(ctx.session.disclosed, reading=ctx.kind is TurnKind.ASIDE)
+        view = self._table.view(ctx.session.disclosed, reading=ctx.kind is TurnKind.ASIDE, whole=ctx.whole)
         nodes = _prepared(ctx, self._table.catalog, view, calls)
         _ordered(nodes)
         await self._run(ctx, nodes, view)
@@ -252,7 +252,7 @@ class ToolExecutor:
         A name this session was not shown is answered with the refusal a round would answer with, which is
         how a plan finds out that the tool it wanted is not there.
         """
-        view = self._table.view(ctx.session.disclosed, reading=ctx.kind is TurnKind.ASIDE)
+        view = self._table.view(ctx.session.disclosed, reading=ctx.kind is TurnKind.ASIDE, whole=ctx.whole)
         inside = Call(id="/".join(segments), tool=name, arguments=arguments)
         (node,) = _prepared(ctx, self._table.catalog, view, [(segments, inside)])
         if node.refusal is None:
@@ -814,6 +814,9 @@ def _unreachable(catalog: ToolCatalog, view: ToolView, name: str) -> ToolResult:
     that changes anything, so naming a group would send the model to a call this turn refuses too. What it
     is told is which of the two it met — a tool this turn withholds for what it does, or a tool in a group
     nobody has shown, which this turn cannot show either.
+
+    A round that sent the program's whole table has no third answer: every tool of the program's own is in
+    its view, so a name that arrives here is one nothing has, and it is answered as such.
     """
     group = catalog.group_of(name)
     spec = catalog.get(name)

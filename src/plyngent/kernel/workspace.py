@@ -28,6 +28,7 @@ from typing import TYPE_CHECKING
 
 from plyngent.kernel.access import AccessMode, covers
 from plyngent.kernel.command import DEFAULT_COMMAND_DENYLIST, DEFAULT_CONFIRM_TIMEOUT_SECONDS, CommandPolicy, Nudge
+from plyngent.kernel.deferral import DeferralSwitch
 from plyngent.kernel.ignore import Rules
 from plyngent.kernel.paths import normalize
 from plyngent.kernel.temps import TempWorkspaces
@@ -134,14 +135,12 @@ class WorkspaceConfig:
     nudge: Nudge = Nudge.REMIND
     """Whether a command this program has a tool for is worth a sentence — see :class:`Nudge`."""
 
-    defer: bool = False
-    """Whether a round may write a tool block that does not move — see
-    :mod:`plyngent.kernel.deferral`, which is where the gates are read.
+    defer: DeferralSwitch = DeferralSwitch.YES
+    """Which block a round may write — see :mod:`plyngent.kernel.deferral`, which is where the gates are
+    read and the three answers are named.
     """
-    defer_chat: bool = False
-    """The same for the dialect that cannot mark an entry, whose list is rewritten on every reveal."""
     always: tuple[str, ...] = ()
-    """The names a person keeps out of deferral, on top of the residents."""
+    """The names a person keeps callable in a deferred block, on top of the residents."""
 
 
 class Workspace:

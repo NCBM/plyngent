@@ -320,8 +320,16 @@ max_output = 64
 
 [route.web]
 share = true
+
+[tools]
+defer = "force"
 """
-"""One route that serves a model and a web half both, and the web table beside it."""
+"""One route that serves a model and a web half both, and the web table beside it.
+
+``defer = "force"`` because these stories read what a reveal *adds*: a block that declared everything
+callable would make the group reachable before anybody asked, and the sentence under test would be a
+different one.
+"""
 
 
 async def test_a_route_that_names_a_provider_gives_a_program_its_web_tools(
@@ -417,12 +425,14 @@ async def test_deferral_is_a_block_that_does_not_move(tmp_path: Path, transport:
     ``tool_reference`` in a result and nothing in front of the prompt. The story reads the block itself,
     which is the thing that has to stay still, and the reach the reveal recorded, which is the thing that
     replaced it.
+
+    No file says ``[tools] defer``: what this reads is the default, which writes a deferred block where the
+    dialect and the model both take one.
     """
     settings = _settings(
         tmp_path,
         '[[route]]\nname = "one"\ndialect = "messages"\nbase = "http://one.invalid/v1"\n'
-        '\n[route.models."m"]\nmax_output = 64\ntool_update = "in-history"\n'
-        "\n[tools]\ndefer = true\n",
+        '\n[route.models."m"]\nmax_output = 64\ntool_update = "in-history"\n',
     )
 
     story = await Story.start(
@@ -448,12 +458,19 @@ async def test_deferral_is_a_block_that_does_not_move(tmp_path: Path, transport:
     assert revealed.reached == (Reach(group="vcs", tools=VCS_TOOLS),), "the reveal is a fact the wire reads"
 
 
-async def test_the_same_file_without_deferral_offers_only_what_was_shown(tmp_path: Path, transport: str) -> None:
-    """``[tools] defer`` off is the block every build before this one wrote, and the one that grows."""
+async def test_force_on_a_wire_that_cannot_mark_writes_the_block_that_grows(tmp_path: Path, transport: str) -> None:
+    """``[tools] defer = "force"`` where a declaration cannot be deferred writes the list that grows.
+
+    This is the fallback, and it is the shape every build before deferral wrote: a group arriving rewrites
+    the tool block and the prefix with it. ``force`` is how a person says that cost is the one they will
+    pay — the alternative, ``"yes"``, sends everything callable instead, which is a bigger block and no
+    move at all.
+    """
     settings = _settings(
         tmp_path,
         '[[route]]\nname = "one"\ndialect = "messages"\nbase = "http://one.invalid/v1"\n'
-        '\n[route.models."m"]\nmax_output = 64\ntool_update = "in-history"\n',
+        '\n[route.models."m"]\nmax_output = 64\n'
+        '\n[tools]\ndefer = "force"\n',
     )
 
     story = await Story.start(
@@ -471,21 +488,59 @@ async def test_the_same_file_without_deferral_offers_only_what_was_shown(tmp_pat
     first, second = story.requests()[:2]
     assert "vcs_log" not in {one.name for one in first.tools}, "nothing is declared ahead of the asking"
     assert "vcs_log" in {one.name for one in second.tools}, "the group arrives as a block that grew"
-    assert any(one.deferred for one in second.tools) is False, "and nothing is marked deferred"
+    assert any(one.deferred for one in second.tools) is False, "and nothing is deferred"
+
+
+async def test_a_model_that_cannot_take_a_moving_block_gets_every_tool_callable(tmp_path: Path, transport: str) -> None:
+    """The default is ``yes``, and a route whose model never said it takes a moving block still gets it all.
+
+    A model's listing says what it can be sent, and silence is not a yes: ``tool_update`` stays ``unknown``
+    unless the endpoint answered, so the gate is shut and the block written is the whole table callable —
+    the bytes are the program's table from the first request on, and a group arriving changes what the
+    prompt *says* about it rather than what the model may call. That is why the answer to asking is a
+    sentence about the section and not a list of tools that became usable.
+    """
+    settings = _settings(
+        tmp_path,
+        '[[route]]\nname = "one"\ndialect = "messages"\nbase = "http://one.invalid/v1"\n'
+        '\n[route.models."m"]\nmax_output = 64\n',
+    )
+
+    story = await Story.start(
+        tmp_path / "workspace",
+        transport=transport,
+        model=ScriptedModel([calling("tool_require", {"group": "vcs"}), text("known")]),
+        config=settings,
+    )
+    try:
+        await story.type("I will need the version control tools")
+        await story.finished()
+    finally:
+        await story.close()
+
+    first, second = story.requests()[:2]
+    assert first.tools == second.tools, "a reveal moves nothing in front of the prompt"
+    assert "vcs_log" in {one.name for one in first.tools}, "a group nobody asked for is declared already"
+    assert not any(one.deferred for one in first.tools), "and nothing is deferred: this block holds it all"
+    assert told(second).startswith("vcs is callable already"), told(second)
+    assert "Version control: ask the repository" in second.system, (
+        "what the asking bought is the section about that group"
+    )
+    assert "Version control: ask the repository" not in first.system, "which was not there before it asked"
 
 
 async def test_defer_chat_lets_chat_join_by_rewriting_the_list(tmp_path: Path, transport: str) -> None:
-    """``[tools] defer_chat`` is the fallback for the dialect that cannot hold a declaration back.
+    """chat has no word for "declared and not offered", so ``force`` falls back to rewriting the list.
 
-    There is no word on that wire for "declared and not offered", so a group arriving rewrites the tool list,
-    and the prefix with it. That is the expected cost of chat taking part: the story reads the list before
-    and after, and the two differ by exactly the group the model asked for.
+    A group arriving rewrites the tool list, and the prefix with it. That is the expected cost of chat
+    taking part: the story reads the list before and after, and the two differ by exactly the group the
+    model asked for.
     """
     settings = _settings(
         tmp_path,
         '[[route]]\nname = "one"\ndialect = "chat-completions"\nbase = "http://one.invalid/v1"\n'
         '\n[route.models."m"]\nmax_output = 64\n'
-        "\n[tools]\ndefer_chat = true\n",
+        '\n[tools]\ndefer = "force"\n',
     )
 
     story = await Story.start(

@@ -132,9 +132,9 @@ class Caps(Struct, frozen=True, kw_only=True):
     tool_update: ToolUpdate = ToolUpdate.UNKNOWN
     """Whether a deferred declaration can arrive mid-conversation, which is the model's half of one gate.
 
-    A deferred block is E196's: the declarations travel once and a group becomes usable when the
-    conversation says so. The dialect has to have a way to say it at all — ``messages`` says it with a
-    ``tool_reference`` in a tool result, ``responses`` with a client-side search — and this is whether the
-    model behind that wire obeys it. ``UNKNOWN`` is not this, because a block that moved on a guess is a
-    request an endpoint may refuse.
+    A deferred block is :mod:`plyngent.kernel.deferral`'s: the declarations travel once and a group becomes
+    usable when the conversation says so. The dialect has to have a way to say it at all — ``messages`` says
+    it with a ``tool_reference`` in a tool result, ``responses`` with a client-side search — and this is
+    whether the model behind that wire obeys it. ``UNKNOWN`` is not this, because a block that moved on a
+    guess is a request an endpoint may refuse.
     """

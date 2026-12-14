@@ -155,6 +155,13 @@ class TurnCtx:
     """
     kind: TurnKind = TurnKind.CHAT
     begin_after: str | None = None
+    whole: bool = False
+    """Whether this round sent the program's whole tool table.
+
+    It is the round's, not the turn's, because which block a round writes is read at the boundary that
+    builds a request: a route change or a switch may move it between two rounds, and a call has to be
+    refused by the same answer the block was written with.
+    """
     since: float = 0.0
     reads: Reads = field(default_factory=Reads)
     """What this turn has shown with line numbers, so ``edit_lineno`` can tell a range it may change
@@ -260,6 +267,7 @@ class TurnCtx:
             asker=self.asker,
             kind=self.kind,
             begin_after=self.begin_after,
+            whole=self.whole,
             since=self.since,
             reads=self.reads,
         )

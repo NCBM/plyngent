@@ -1647,3 +1647,40 @@ def test_the_plugin_distribution_reaches_the_kernel_through_a_client_s_doors() -
 
     assert checked, "the distribution has no module at the top of its package to check"
     assert _offenders(checked, beyond) == []
+
+
+LOCAL_ONLY = (
+    "rewrite-requirements",
+    "plan-argv-paths",
+    "plan-cli-and-kernel-gaps",
+    "plan-timeouts-and-prune",
+    "docs/archive",
+)
+"""The names of writing this checkout keeps beside the tree instead of in it.
+
+``docs/`` is where the design record lives and it is excluded from the repository, so a reader of what is
+published cannot follow a reference into it. What a module or a test has to say about *why* something is
+the way it is, it says in its own words or points at the module that decides it.
+"""
+
+
+def test_no_code_names_a_document_the_repository_does_not_carry() -> None:
+    """A reference a reader cannot follow is worse than none, so the source names only what is published.
+
+    A requirement number fails the same way: it is a row of a file in ``docs/``, and a reader of the
+    repository has no rows. What this cannot catch is a document described rather than named — "the notes
+    say so" — so keeping the rule means rewriting a citation into the reason it stood for. It does not read
+    itself, since the names it forbids are the ones it holds.
+    """
+    root = pathlib.Path(__file__).resolve().parents[1]
+    paths = sorted((root / "src" / "plyngent").rglob("*.py")) + sorted((root / "tests").rglob("*.py"))
+    paths = [path for path in paths if path.resolve() != pathlib.Path(__file__).resolve()]
+    assert paths, "the walk found no modules, so this asserts nothing"
+
+    offenders: list[str] = []
+    for path in paths:
+        written = path.read_text(encoding="utf-8")
+        offenders += [f"{path.relative_to(root)}: {name}" for name in LOCAL_ONLY if name in written]
+        offenders += [f"{path.relative_to(root)}: {one}" for one in re.findall(r"\bE\d{3}\b", written)]
+
+    assert offenders == []

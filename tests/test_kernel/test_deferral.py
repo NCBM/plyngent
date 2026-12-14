@@ -1,15 +1,19 @@
 """When a round may write a tool block that does not move.
 
-The two paths are tested apart from the request they end up in, because each of them is somebody else's
-answer. ``messages`` and ``responses`` mark a declaration as not offered yet, so their block needs the
-dialect's word (`Codec.deferral`) and the model's (`Caps.tool_update`). ``chat-completions`` writes the
-whole catalog as callable, which is a block that never moves and needs neither gate. Saying so here is what
-keeps a request from being written for an endpoint that would refuse it.
+The three shapes a block can have are tested apart from the request they end up in, because each of them
+is somebody else's answer. ``deferred`` is the full deferral: the wire has a word for "declared, not yet
+offered", so the catalog travels once and a reveal moves permission. ``whole`` sends everything callable,
+which needs neither gate and moves nothing either. ``grows`` is the list this program wrote before any of
+this, and it is the only one whose prefix a reveal rewrites.
+
+What ``[tools] defer`` decides is which of the three a round may write; what the route and the model
+decide is whether the deferred one is available at all. Saying so here is what keeps a request from being
+written for an endpoint that would refuse it.
 """
 
 from __future__ import annotations
 
-from plyngent.kernel.deferral import decide
+from plyngent.kernel.deferral import Block, DeferralSwitch, decide
 from plyngent.kernel.lm import Chat, Messages, Responses
 from plyngent.kernel.lm.caps import Caps, ToolUpdate
 
@@ -19,7 +23,7 @@ def _caps(**given: object) -> Caps:
     return Caps(max_output=1024, **given)  # type: ignore[arg-type]
 
 
-def test_both_gates_open_is_the_only_way_a_marked_round_defers() -> None:
+def test_both_gates_open_is_the_only_way_a_round_marks_what_is_held_back() -> None:
     """The dialect has to have the words, and the model has to accept a block that moves.
 
     ``messages`` has both words, and a model whose listing said ``in-history`` accepts them — that pair is
@@ -28,32 +32,38 @@ def test_both_gates_open_is_the_only_way_a_marked_round_defers() -> None:
     """
     open_caps = _caps(tool_update=ToolUpdate.IN_HISTORY)
 
-    assert decide(codec=Messages(), caps=open_caps, defer=True, defer_chat=False).on, "the one pair that defers"
-    assert not decide(codec=Messages(), caps=open_caps, defer=False, defer_chat=False).on, "a person turned it off"
-    assert not decide(codec=Messages(), caps=_caps(), defer=True, defer_chat=False).on, (
-        "nobody said this model takes it"
+    assert decide(codec=Messages(), caps=open_caps, switch=DeferralSwitch.YES).block is Block.DEFERRED
+    assert decide(codec=Messages(), caps=open_caps, switch=DeferralSwitch.NO).block is Block.WHOLE, (
+        "a person who said no writes everything callable even where deferral is possible"
+    )
+    assert decide(codec=Messages(), caps=_caps(), switch=DeferralSwitch.YES).block is Block.WHOLE, (
+        "nobody said this model takes a block that moves, so everything is callable instead"
     )
     fixed = _caps(tool_update=ToolUpdate.LEADING_ONLY)
-    assert not decide(codec=Messages(), caps=fixed, defer=True, defer_chat=False).on, (
-        "a model whose tools are fixed by the first request cannot be shown a group later"
+    assert decide(codec=Messages(), caps=fixed, switch=DeferralSwitch.YES).block is Block.WHOLE, (
+        "a model whose tools are fixed by the first request is sent everything callable"
     )
-    assert decide(codec=Responses(), caps=open_caps, defer=True, defer_chat=False).on, "responses asks with tool_search"
+    assert decide(codec=Responses(), caps=open_caps, switch=DeferralSwitch.YES).block is Block.DEFERRED, (
+        "responses asks with tool_search"
+    )
 
 
-def test_defer_chat_says_chat_may_join_on_the_terms_it_has() -> None:
-    """``defer_chat`` is ``defer`` plus a word for the dialect that cannot hold a declaration back.
+def test_force_is_the_switch_that_spends_the_prefix_on_a_wire_that_cannot_defer() -> None:
+    """``force`` asks for deferral where it is possible and takes the growing list where it is not.
 
-    That dialect has no mark, so it falls back to what this program always did: a group arriving rewrites the
-    tool list, and the prefix with it. The fallback is the answer, so no round over it ever defers — what the
-    switch settles is that chat may take part on those terms at all.
+    It is the one value that produces ``grows``: a person saying the cache may be spent rather than the
+    block grown, which is how chat took part before the switch had three values.
     """
     open_caps = _caps(tool_update=ToolUpdate.IN_HISTORY)
 
-    assert decide(codec=Messages(), caps=open_caps, defer=False, defer_chat=True).on, "chat's switch carries the rest"
-    assert not decide(codec=Chat(), caps=open_caps, defer=True, defer_chat=True).on, (
-        "the fallback assembles its list as the session discloses, so nothing is deferred"
+    assert decide(codec=Messages(), caps=open_caps, switch=DeferralSwitch.FORCE).block is Block.DEFERRED
+    assert decide(codec=Chat(), caps=open_caps, switch=DeferralSwitch.FORCE).block is Block.GROWS, (
+        "the dialect without the word grows its list, and the prefix with it"
     )
-    assert not decide(codec=Chat(), caps=open_caps, defer=True, defer_chat=False).on, "and that is the only answer"
+    assert decide(codec=Chat(), caps=open_caps, switch=DeferralSwitch.YES).block is Block.WHOLE, (
+        "yes is everything callable where deferral is impossible"
+    )
+    assert decide(codec=Chat(), caps=open_caps, switch=DeferralSwitch.NO).block is Block.WHOLE
 
 
 def test_a_name_kept_out_by_hand_is_not_deferred_even_when_the_gates_are_open() -> None:
@@ -66,18 +76,17 @@ def test_a_name_kept_out_by_hand_is_not_deferred_even_when_the_gates_are_open() 
     held = decide(
         codec=Messages(),
         caps=_caps(tool_update=ToolUpdate.IN_HISTORY),
-        defer=True,
-        defer_chat=False,
+        switch=DeferralSwitch.YES,
         always=["vcs_log"],
     )
 
-    assert held.on
+    assert held.block is Block.DEFERRED
     assert held.may("vcs_status", resident=False), "a name nobody kept out travels deferred"
     assert not held.may("vcs_log", resident=False), "and the one a person named does not"
     assert not held.may("execute", resident=True), "a resident is never deferred, whatever the file says"
-    shut = decide(codec=Messages(), caps=_caps(), defer=True, defer_chat=False, always=["vcs_log"])
+    shut = decide(codec=Messages(), caps=_caps(), switch=DeferralSwitch.YES, always=["vcs_log"])
 
-    assert not shut.may("vcs_status", resident=False), "a round that is not deferring defers nothing at all"
-    compat = decide(codec=Chat(), caps=_caps(), defer=False, defer_chat=True, always=["vcs_log"])
+    assert not shut.may("vcs_status", resident=False), "a block of whole declarations defers nothing"
+    grown = decide(codec=Chat(), caps=_caps(), switch=DeferralSwitch.FORCE, always=["vcs_log"])
 
-    assert not compat.may("vcs_log", resident=False), "the fallback writes nothing as unoffered"
+    assert not grown.may("vcs_log", resident=False), "neither does one that grows"
