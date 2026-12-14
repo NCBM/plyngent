@@ -685,7 +685,7 @@ class SqliteTrail(Trail):
             {
                 "scope": row.scope,
                 "subject": _held(row.subject),
-                "severity": row.severity.value,
+                "severity": str(row.severity),
                 "at": row.at or _now(),
                 "fingerprint": row.fingerprint,
             },

@@ -6,6 +6,7 @@ import base64
 
 import pytest
 
+from plyngent.kernel.approvals import TEXT, Approved
 from plyngent.kernel.command import (
     DEFAULT_COMMAND_DENYLIST,
     Allowed,
@@ -16,6 +17,7 @@ from plyngent.kernel.command import (
 )
 from plyngent.kernel.command_scan import REVIEW_SAYS, Review
 from plyngent.kernel.workspace import Workspace, WorkspaceConfig
+from plyngent.wire.ask import Severity
 
 
 def _blocked(policy: CommandPolicy, argv: list[str]) -> tuple[str, ...]:
@@ -153,6 +155,42 @@ def test_kill_is_judged_like_any_other_way_of_ending_something() -> None:
     assert _blocked(policy, ["kill", "-9", "1"]) == ("kill",)
     assert _blocked(policy, ["pkill", "-f", "pytest"]) == ("pkill",)
     assert _blocked(policy, ["killall", "python"]) == ("killall",)
+
+
+def test_a_denylist_approval_is_kept_by_key_and_a_fingerprint_by_its_text() -> None:
+    """The two memories this policy keeps, and what each is compared against."""
+    policy = CommandPolicy()
+
+    policy.approve("chmod")
+    policy.trust("abc123")
+
+    assert policy.trusted("abc123"), "the text a person read is agreed to"
+    assert not policy.trusted("def456"), "another text is another question"
+    assert policy.trust_fingerprints() == ("abc123",), "and it can be written down"
+
+
+def test_what_an_earlier_process_read_is_taken_back_from_the_same_policy() -> None:
+    """A fingerprint stored by the last process answers the next one: the whole point of keeping it.
+
+    A hook edited since hashes differently, so its stale row is never the key the gate computes now — it
+    is kept and never read, and nothing has to be watched for changes. A row about something else is not
+    a hook at all, and one with nothing in it is not a fingerprint of anything.
+    """
+    policy = CommandPolicy()
+
+    policy.take_fingerprints(
+        [
+            Approved(scope=TEXT, subject=("one",), severity=Severity.DANGER),
+            Approved(scope=TEXT, subject=("two",), severity=Severity.DANGER),
+            Approved(scope=TEXT, subject=("",), severity=Severity.DANGER),
+            Approved(scope="path", subject=("notes.txt",), severity=Severity.ROUTINE),
+        ]
+    )
+
+    assert policy.trusted("one") and policy.trusted("two")
+    assert policy.trust_fingerprints() == ("one", "two"), "an empty one is not a fingerprint of anything"
+    assert not policy.trusted("notes.txt"), "an answer about a path says nothing about a hook"
+    assert not policy.trusted("three"), "and what was not stored is not agreed to"
 
 
 def test_a_new_denylist_keeps_only_the_approvals_it_still_covers() -> None:

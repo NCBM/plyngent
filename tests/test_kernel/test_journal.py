@@ -17,7 +17,8 @@ import sqlite3
 from contextlib import closing
 from typing import TYPE_CHECKING
 
-from plyngent.kernel.approvals import Approvals, Approved
+from plyngent.kernel.approvals import TEXT, Approvals, Approved
+from plyngent.kernel.command import CommandPolicy
 from plyngent.kernel.journal import (
     CHECKPOINTS,
     KEEP_CHECKPOINTS,
@@ -881,6 +882,29 @@ async def test_a_level_this_build_does_not_know_is_skipped_rather_than_guessed(t
         assert approvals.needs(Posture.ONCE, remember=Remember.PATH, key=("a.txt",), severity=Severity.ROUTINE), (
             "a word this build cannot place is not an approval"
         )
+    finally:
+        await trail.close()
+
+
+async def test_a_hook_read_in_one_process_is_not_read_again_in_the_next(tmp_path) -> None:
+    """The two halves in one hand: a row written to the file, and a policy that takes it back.
+
+    What this does not touch is the assembly that calls :meth:`CommandPolicy.take_fingerprints` at
+    ``Host.load``: a host built by hand has no journal attached, so that one line is asserted by the
+    story shape instead — the same rule, one call further out.
+    """
+    trail = SqliteTrail(tmp_path / "journal.db")
+    await trail.open()
+    try:
+        await trail.approve(Approved(scope=TEXT, subject=("abc123",), severity=Severity.DANGER))
+        await trail.approve(Approved(scope=Remember.PATH.value, subject=("notes.txt",), severity=Severity.ROUTINE))
+
+        policy = CommandPolicy()
+        policy.take_fingerprints(await trail.approved())
+
+        assert policy.trusted("abc123"), "read in one process, agreed to in the next"
+        assert not policy.trusted("notes.txt"), "an answer about a path says nothing about a hook"
+        assert not policy.trusted("def456"), "and nothing else is"
     finally:
         await trail.close()
 

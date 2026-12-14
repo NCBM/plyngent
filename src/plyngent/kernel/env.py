@@ -26,6 +26,7 @@ if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable, Mapping
     from pathlib import Path
 
+    from plyngent.kernel.approvals import Approved
     from plyngent.kernel.cancel import Scope, Segments
     from plyngent.kernel.catalog import ToolView
     from plyngent.kernel.client import Client
@@ -279,6 +280,17 @@ class Env:
         """
         self._granted(Res.NET, "engines")
         return self._ctx.host.engines
+
+    async def remember(self, row: Approved) -> None:
+        """Write one answer into this workspace's own file. Granted by :attr:`Res.EXEC`.
+
+        Narrow on purpose: what a tool keeps here is a row about something a person agreed to while a
+        program was being started — a hook script somebody read — and the row is what keeps the next
+        process from putting the same question. A call that is not starting anything has nothing to
+        remember, which is why this is not part of the broader history the session keeps.
+        """
+        self._granted(Res.EXEC, "remember")
+        await self._ctx.host.trail.approve(row)
 
     @property
     def session_state(self) -> Session:

@@ -26,6 +26,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from plyngent.kernel.access import AccessMode
+from plyngent.kernel.approvals import TEXT, Approved
 from plyngent.kernel.argpaths import furniture, named_paths
 from plyngent.kernel.command import Allowed, NeedsHuman, NeedsReview, Nudge, Verdict
 from plyngent.kernel.command_scan import REVIEW_SAYS, Code, Reason, Review, code_of, is_interpreter, unwrap_command
@@ -304,6 +305,9 @@ async def agreed(
             return _refusal(answer, about=f"running {shlex.join(argv)}", plan=plan.on)
         if unread is not None and not plan.on and not isinstance(verdict, NeedsHuman):
             env.workspace.commands.trust(unread.key)
+            # Written down where the rest of what this tree agreed to lives: a hook read once is not read
+            # again by the next process, and a hook edited since hashes differently and is read again here.
+            await env.remember(Approved(scope=TEXT, subject=(unread.key,), severity=Severity.DANGER))
         return ()
     remembered: list[str] = []
     for key in verdict.keys:

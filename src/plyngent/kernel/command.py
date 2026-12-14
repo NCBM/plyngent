@@ -16,6 +16,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import TYPE_CHECKING
 
+from plyngent.kernel.approvals import TEXT, Approved
 from plyngent.kernel.command_scan import Reason, basename, reasons_for, unwrap_command
 
 if TYPE_CHECKING:
@@ -327,6 +328,20 @@ class CommandPolicy:
     def trusted(self, key: str) -> bool:
         """Whether the text *key* fingerprints has been read and agreed to already."""
         return key in self._trusted
+
+    def trust_fingerprints(self) -> tuple[str, ...]:
+        """The fingerprints this tree has read and agreed to, for a caller that keeps them somewhere."""
+        return tuple(sorted(self._trusted))
+
+    def take_fingerprints(self, rows: Iterable[Approved]) -> None:
+        """Take back what an earlier process read and agreed to, so the same hook is not read twice.
+
+        The rows are the workspace's own answers, so this asks each one what it is about: a row about a
+        path is not a hook anybody read. A stored fingerprint names the exact text a person was shown, so
+        one from a hook edited since never matches what the gate computes now — it is kept and never
+        read, which is the honest outcome and costs one unused string.
+        """
+        self._trusted = {row.subject[0] for row in rows if row.scope == TEXT and row.subject and row.subject[0]}
 
     def approvals(self) -> tuple[str, ...]:
         """The entries allowed past the denylist, sorted, each a program or a program and its word."""

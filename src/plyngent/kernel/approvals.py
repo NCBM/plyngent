@@ -49,6 +49,15 @@ The subjects are a tuple because one call may touch several — ``copy_path`` ch
 destination, and an approval covering only one of them would let the other through unasked.
 """
 
+TEXT = "text"
+"""The scope a row about a *text* is kept under: a hook script somebody read and agreed to.
+
+It is a scope and not a second table because the question is the same one — "has this been agreed to
+already" — and the answer is kept in the same place for the same reason. What differs is what the subject
+means: a path or a program name for the scopes of :class:`~plyngent.kernel.toolspec.Remember`, and one
+fingerprint of the exact text a person was shown for this one.
+"""
+
 
 @dataclass(frozen=True)
 class Approved:
