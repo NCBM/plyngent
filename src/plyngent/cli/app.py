@@ -125,6 +125,14 @@ how long the answer itself may take: a round trip on a connection that is alive,
 one. A kernel that says nothing at all is one that does not hold anything, so the client stops asking.
 """
 
+PAUSED = "the clock is not counting while you are here"
+"""What the row says when the kernel stops a question's clock, once per question.
+
+Said here and not in every question's prose: the fact is true only while it is, and this is the end that
+knows when that is. A sentence in the prompt would have to be written into every question that can carry
+a clock, and would still be wrong for one nobody is sitting in front of.
+"""
+
 FAILED = 1
 """The one code for "this run did not work". Two ways of earning it — a connection that was already gone
 while a command was still being sent, and a turn that ended in a failure — because a script reading the
@@ -236,6 +244,9 @@ class App:
         self._held_up: asyncio.Event = asyncio.Event()
         self._held_id: int = 0
         self._held_seconds: float = 0.0
+        # Which question this client has already said the clock was paused for, so the row carries that
+        # sentence once and not once per word about it.
+        self._held_said: int = 0
         self.catalog = catalog
         self.workspace = workspace
         self.tools = tools
@@ -667,6 +678,9 @@ class App:
         async for word in self.client.held():
             self._held_id, self._held_seconds = word.id, word.for_seconds if word.held else 0.0
             self._held_up.set()
+            if word.held and self._held_said != word.id:
+                self._held_said = word.id
+                await self._terminal.tell(notice(PAUSED))
 
     async def _attending(self, question: AnyAsk) -> asyncio.Task[None]:
         """Say a person is here, again and again, for as long as this question is up.
