@@ -452,6 +452,7 @@ def test_an_option_that_carries_nothing_is_stepped_over_and_the_code_is_still_fo
         ["sed", "-nE", "s/a/b/", "notes.txt"],
         ["sed", "--quiet", "1,3p", "notes.txt"],
         ["sed", "-i", "s/a/b/", "notes.txt"],
+        ["sed", "-i.bak", "s/a/b/", "notes.txt"],
     ):
         code = code_of(argv)
         assert code.says == "", f"{argv} names an option this build knows, so nothing is a guess"
@@ -460,6 +461,9 @@ def test_an_option_that_carries_nothing_is_stepped_over_and_the_code_is_still_fo
     assert code_of(["sed", "-nE", "s/a/b/", "notes.txt"]).text == "s/a/b/"
     assert code_of(["sed", "--quiet", "1,3p", "notes.txt"]).text == "1,3p"
     assert code_of(["sed", "-i", "s/a/b/", "notes.txt"]).text == "s/a/b/"
+    assert code_of(["sed", "-i.bak", "s/a/b/", "notes.txt"]).text == "s/a/b/", (
+        "a backup suffix is that option's own value, so the script is still the next word"
+    )
 
 
 def test_an_option_this_build_does_not_know_still_says_where_the_code_is_is_a_guess() -> None:

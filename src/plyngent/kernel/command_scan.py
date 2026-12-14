@@ -234,6 +234,13 @@ class _Syntax:
     has to stop and say where the code is, is a guess. An option with an attached suffix (``-i.bak``) is
     not one of these, because what follows the letters is that option's own value.
     """
+    attached: frozenset[str] = frozenset()
+    """Flags whose *optional* value may be written on after the letters, with no separator: ``sed -i.bak``.
+
+    Only the optional ones: an option whose value is required and jammed on (``-e's/x/y/'``) is read by
+    the code table already, and one that eats the next argument by :attr:`values`. This is the third
+    spelling, and it is a flag of its own because nothing after the letters is a word of its own.
+    """
     bare: bool = False
     """Its first bare argument is the program text (``awk 'BEGIN{…}'``), and not a file it reads."""
     language: str = ""
@@ -318,6 +325,7 @@ _SYNTAX: dict[str, _Syntax] = {
             }
         ),
         bare=True,
+        attached=frozenset({"-i"}),
     ),
     "sh": _SHELL,
     # ``tclsh ?file?``: the script is a bare argument and there is no option that carries code, so the row
@@ -1003,6 +1011,9 @@ def _flag_at(token: str, index: int, syntax: _Syntax) -> int | None:
     letters = token[1:]
     if not letters or "=" in letters:
         return None
+    if token[:2] in syntax.attached:
+        # ``-i.bak`` is one option and its own value: the suffix is not a word of the command line.
+        return index + 1
     if not all(f"-{letter}" in syntax.flags for letter in letters):
         return None
     return index + 1
