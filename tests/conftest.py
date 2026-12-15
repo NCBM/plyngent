@@ -19,11 +19,12 @@ from typing import TYPE_CHECKING, cast
 
 import pytest
 
-from plyngent import admin, config
-from plyngent.cli import line, profile
+from plyngent import admin, places
+from plyngent.cli import line
 from plyngent.cli.offers import TERMINAL
 from plyngent.cli.render import Thoughts
 from plyngent.kernel import journal, space
+from plyngent.kernel.skills import store
 from plyngent_creative.model import ScriptedModel
 from tests.loopback import Site, handler
 from tests.stories.driver import TRANSPORTS, Story
@@ -67,26 +68,28 @@ def the_kernel_does_not_fork(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.fixture(autouse=True)
 def nothing_is_kept_in_the_persons_data_directory(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
-    """Point this program's own data directory at ``tmp_path``, for every test in the suite.
+    """Point this program's own two directories at ``tmp_path``, for every test in the suite.
 
     A kernel with no journal named keeps the conversation under ``platformdirs.user_data_path("plyngent")``,
     which is the directory the program is *run* from — so one test that brings a kernel up without saying
     where its history goes writes a ledger into the environment of whoever ran the suite, and a suite run
-    often enough fills that directory with throwaway trees nobody asked for. The configuration file is the
-    same directory, and the same hazard: a suite run would otherwise pick up that person's routes and
-    secrets.
+    often enough fills that directory with throwaway trees nobody asked for. The configuration directory is
+    the other hazard: a suite run would otherwise pick up that person's routes, secrets and skills.
 
-    Every module that spells the directory is redirected here, because they are independent readers of one
-    fact: the journal, the space pointers, the configuration, the client's own history and the marks it
-    remembers. A module left out is a leak, and ``test_structure`` holds the list: every module that reads
-    the directory is one of these.
+    Every module that spells one of the two is redirected here, because they are independent readers of one
+    fact: the journal, the space pointers, the client's own history and the marks it remembers under the
+    data directory, the configuration and the client's own file under the configuration one, and the skills
+    a kernel is started with. A module left out is a leak, and ``test_structure`` holds the list.
 
-    The answer is also what ``tmp_path`` is for, and it is returned so a test may assert about it.
+    The answer is the data directory, because that is what a test asserting about a leak has looked for.
     """
     home = tmp_path / "data"
-    for module in (journal, space, config, profile, line):
+    settings = tmp_path / "config"
+    for module in (journal, space, line):
         monkeypatch.setattr(module, "user_data_path", lambda name, home=home: home / name)
-        monkeypatch.setattr(module, "user_data_path", lambda name, home=home: home / name)
+    monkeypatch.setattr(places, "user_data_path", lambda name, home=home: home / name)
+    monkeypatch.setattr(places, "user_config_path", lambda name, home=settings: home / name)
+    monkeypatch.setattr(store, "user_config_path", lambda name, home=settings: home / name)
     monkeypatch.setattr(admin, "DEFAULT_DATA", home / "plyngent")
     return home / "plyngent"
 

@@ -13,8 +13,8 @@ answer what a client does with a screen, so they live here, and the kernel's fil
 unknown keys they would be there. Nothing here can describe a route or an endpoint: the pair is a choice
 somebody made, and the two tables are words about a screen.
 
-It sits beside the marks and the history, in this program's own data directory: it is the same kind of
-fact as those two — this frontend's own.
+It sits in this program's configuration directory, beside the file the kernel reads (:mod:`plyngent.places`):
+the two are what a person edits, and the two that a backup of a home directory keeps.
 
 Two readers, and they answer different questions. :func:`read` is what a client remembers, and it forgives
 everything for the reason a convenience does. :func:`load` is what a run starts with: a table this build
@@ -30,7 +30,6 @@ from importlib.util import find_spec
 from typing import TYPE_CHECKING, cast, get_args
 
 import tomlkit
-from platformdirs import user_data_path
 from tomlkit.exceptions import ParseError
 
 from plyngent.cli.render import DEFAULT_THOUGHTS, Thoughts
@@ -104,11 +103,6 @@ class Profile:
     model: str = ""
     thoughts: Thoughts = DEFAULT_THOUGHTS
     notify: Notify = field(default_factory=Notify)
-
-
-def default_path() -> Path:
-    """Where this program's own memory lives: the directory its marks and history are in."""
-    return user_data_path("plyngent") / NAME
 
 
 def read(path: Path) -> Profile:

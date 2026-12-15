@@ -35,14 +35,14 @@ from typing import TYPE_CHECKING
 import click
 from prompt_toolkit.input import create_input
 
-from plyngent import boot, config, plugins
+from plyngent import boot, config, places, plugins
 from plyngent.cli.announce import Announcements, Desktop, available
 from plyngent.cli.app import App
 from plyngent.cli.grammar import build
 from plyngent.cli.line import PlainEditor, PromptEditor, history_path, mark_path
 from plyngent.cli.policy import Policy
+from plyngent.cli.profile import NAME as PROFILE_FILE
 from plyngent.cli.profile import Notify, Profile, ProfileError
-from plyngent.cli.profile import default_path as profile_path
 from plyngent.cli.profile import load as load_profile
 from plyngent.cli.render import Thoughts, workspace_label
 from plyngent.cli.terminal import Terminal
@@ -94,7 +94,7 @@ connection is made to something it has no tree to say about.
     "config_path",
     type=click.Path(dir_okay=False, path_type=Path),
     default=None,
-    help=f"the file to read settings from; {config.CONFIG_FILE} in the user's data directory by default",
+    help=f"the file to read settings from; {config.CONFIG_FILE} in the user's configuration directory by default",
 )
 @click.option("--no-color", "no_color", is_flag=True, help="write plain text, with no color")
 @click.option("--no-diff", "no_diff", is_flag=True, help="say what a call changed, without the difference itself")
@@ -301,12 +301,15 @@ async def run(
     ``components`` is the one argument the command line has no flag for, because it is code
     setting. ``()`` is the program this tree ships with.
     """
+    # A configuration this program wrote in its data directory before the two directories were told apart
+    # is moved first: what a person wrote is read by this run, at the path this run would have written to.
+    _adopted()
     # Read before anything is started, and before a terminal is taken: a file this program will not run
     # with is a sentence and an exit code.
     settings = config.load(config_path)
     # The client's own file, read in the same breath and for the same reason: its two tables decide how
     # this screen behaves for the whole session, and a word it does not know is a sentence at the start.
-    frontend = load_profile(profile_path())
+    frontend = load_profile(places.config() / PROFILE_FILE)
     # What this client answers by itself is a flag: a policy is about *this* run,
     # while the file says how the program starts.
     policy = Policy(yolo=yolo, afk=afk or afk_danger, afk_danger=afk_danger)
@@ -589,7 +592,7 @@ async def _talk(
         thoughts=thoughts,
         diff=not no_diff,
         mark=mark_path(session, address=address, workspace=str(workspace)),
-        profile=profile_path(),
+        profile=(places.config() / PROFILE_FILE),
         choosing=True,
         interactive=interactive,
         once=once,
@@ -624,6 +627,24 @@ def _address(asked: Path | str) -> Path:
     kernel is one address however many trees it serves.
     """
     return boot.endpoint_for() if not asked else Path(asked)
+
+
+def _adopted() -> None:
+    """Move a configuration this program wrote in its data directory into the configuration one, and say so.
+
+    Two files and one rule: :func:`plyngent.places.adopted` answers whether there is anything to move, and
+    the sentence says where the file went. It goes to the error stream whatever ``--debug`` says, because a
+    person who upgrades is the one who has to know that the file they used to edit lives somewhere else now.
+    """
+    for name in (config.CONFIG_FILE, PROFILE_FILE):
+        try:
+            then = places.adopted(name)
+        except OSError as exc:
+            msg = f"{places.data() / name}: {exc}"
+            raise click.ClickException(msg) from exc
+        if then is not None:
+            _ = sys.stderr.write(f"Moved {then} to {places.config() / name}\n")
+    _ = sys.stderr.flush()
 
 
 def _say_engines(web: web.Web, *, debug: bool) -> None:

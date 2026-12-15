@@ -16,8 +16,10 @@ import click
 import pytest
 from click.testing import CliRunner
 
+from plyngent import config, places
 from plyngent.__main__ import (
     _address,
+    _adopted,
     _announcements,
     _brought,
     _editor,
@@ -30,6 +32,7 @@ from plyngent.boot import endpoint_for
 from plyngent.cli.announce import Desktop
 from plyngent.cli.grammar import Catalog
 from plyngent.cli.line import PlainEditor, PromptEditor
+from plyngent.cli.profile import NAME as PROFILE_FILE
 from plyngent.cli.profile import Notify
 from plyngent.kernel import space
 from plyngent.kernel.net import web
@@ -236,22 +239,44 @@ def test_a_question_is_put_elsewhere_only_where_this_run_has_somewhere_else(
     assert _announcements(said) is None, "and a build with no extra has nowhere to put a question either"
 
 
-def test_a_profile_this_build_cannot_read_is_a_sentence_and_an_exit_code(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_a_profile_this_build_cannot_read_is_a_sentence_and_an_exit_code() -> None:
     """The client's own file is read before anything starts, and a table it cannot use is said at the start.
 
     A screen that went on working while drawing nothing a person asked for is the typo nothing shows, so a
     run refuses the word it does not know and says which file it is in.
     """
-    written = tmp_path / "profile.toml"
+    written = places.config() / PROFILE_FILE
+    written.parent.mkdir(parents=True, exist_ok=True)
     _ = written.write_text('[display]\nthoughts = "las5"\n', encoding="utf-8")
-    monkeypatch.setattr("plyngent.__main__.profile_path", lambda: written)
 
     result = CliRunner().invoke(main, ["-p", "hi"])
 
     assert result.exit_code == 1
     assert "las5" in result.output, "the word is what the person has to go and look at"
+
+
+def test_a_configuration_left_in_the_data_directory_is_moved_and_the_run_says_so(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Both files were data-directory files, and an upgrade keeps what a person wrote.
+
+    The move happens before either file is read, so this run reads what that person wrote; the sentence
+    goes to the error stream whatever ``--debug`` says, because a file that changes where it lives is one
+    somebody goes looking for.
+    """
+    then = [places.data() / config.CONFIG_FILE, places.data() / PROFILE_FILE]
+    for one in then:
+        one.parent.mkdir(parents=True, exist_ok=True)
+        _ = one.write_text("", encoding="utf-8")
+
+    _adopted()
+
+    said = capsys.readouterr().err
+    for one in then:
+        now = places.config() / one.name
+        assert now.exists() and not one.exists(), "each file is where a backup of a home would keep it"
+        assert f"Moved {one} to {now}" in said, "and the run says where it went"
+    assert len(said.strip().splitlines()) == 2, "one line per file, and nothing else"
 
 
 def test_an_address_a_run_named_is_the_one_it_serves_on() -> None:

@@ -35,11 +35,10 @@ import msgspec
 import tomlkit
 from composat import Declaration
 from msgspec import Struct
-from platformdirs import user_data_path
 from tomlkit.exceptions import ParseError
 from tomlkit.items import Table
 
-from plyngent import plugins
+from plyngent import places, plugins
 from plyngent.boot import Configured, engines_for
 from plyngent.boot import install as install_kernel
 from plyngent.boot import serve as serve_kernel
@@ -93,7 +92,8 @@ if TYPE_CHECKING:
     from plyngent.kernel.model import Model
 
 CONFIG_FILE = "config.toml"
-"""What the file is called under the user's data directory — the same root the journals live in.
+"""What the file is called in the user's configuration directory — the root a person edits and a backup keeps
+(:mod:`plyngent.places`), and the one the client's own file sits in as well.
 
 Every table in it is read by the kernel: a client's own answers about its screen live in its own file
 (:mod:`plyngent.cli.profile`), because a line the program ignores is a typo nobody can see.
@@ -728,8 +728,8 @@ class Settings:
 
 
 def default_path() -> Path:
-    """The file a program reads when it is not given one, in the directory its journals live in."""
-    return user_data_path("plyngent") / CONFIG_FILE
+    """The file a program reads when it is not given one: ``config.toml`` in its configuration directory."""
+    return places.config() / CONFIG_FILE
 
 
 def load(path: Path | str | None = None, *, env: Mapping[str, str] | None = None) -> Settings:

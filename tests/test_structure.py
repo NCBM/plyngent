@@ -406,13 +406,14 @@ def test_only_the_loader_reads_the_environment() -> None:
 
 
 def test_this_programs_own_directory_is_spelled_in_a_few_places_and_the_suite_knows_all_of_them() -> None:
-    """one data directory, and the modules that spell it are listed so a leak cannot be silent.
+    """two directories of this program's own, and the modules that spell them are listed so a leak is loud.
 
     A kernel brought up with no journal named keeps its history under the program's own data directory, which
-    is the directory the program is *run* from. That makes every reader of it a place a test can write into
-    somebody's home, so ``tests/conftest.py`` redirects each one before a test runs, and this is the list it
-    has to stay in step with: a module that reads the directory and is not here writes to the real one during
-    a suite run, which nobody notices because it succeeds.
+    is the directory the program is *run* from, and a run with no file named reads its configuration from the
+    configuration directory. That makes every reader of either a place a test can write into somebody's home,
+    so ``tests/conftest.py`` redirects each one before a test runs, and this is the list it has to stay in
+    step with: a module that reads a directory and is not here writes to the real one during a suite run,
+    which nobody notices because it succeeds.
     """
     readers = {
         f"{path.relative_to(pathlib.Path(plyngent.__file__).parent).as_posix()}:{node.name}"
@@ -424,8 +425,9 @@ def test_this_programs_own_directory_is_spelled_in_a_few_places_and_the_suite_kn
     assert readers == {
         "kernel/journal.py:workspace_dir",
         "kernel/space.py:pointer_path",
-        "config.py:default_path",
-        "cli/profile.py:default_path",
+        "kernel/skills/store.py:standard",
+        "places.py:config",
+        "places.py:data",
         "cli/line.py:history_path",
         "cli/line.py:mark_path",
     }, "the readers conftest.py redirects, one per kind of file this program keeps there"
@@ -441,13 +443,13 @@ def test_this_programs_own_directory_is_spelled_in_a_few_places_and_the_suite_kn
 
 
 def _names_the_directory(node: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
-    """Whether this function spells the program's own data directory itself."""
+    """Whether this function spells one of the program's own two directories itself."""
     return any(
         isinstance(inner, ast.Call)
         and isinstance(inner.func, ast.Name)
-        and inner.func.id == "user_data_path"
+        and inner.func.id in {"user_data_path", "user_config_path"}
         and inner.args
-        and isinstance(inner.args[0], ast.Constant)
+        and isinstance(inner.args[0], ast.Constant | ast.Name)
         for inner in ast.walk(node)
     )
 

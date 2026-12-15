@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING
 import pytest
 from click.testing import CliRunner
 
-from plyngent import config
+from plyngent import config, places
 from plyngent.__main__ import main
 from plyngent.kernel.command import DEFAULT_COMMAND_DENYLIST, Nudge
 from plyngent.kernel.journal import DEFAULT_CHECKPOINT_ROWS
@@ -94,9 +94,10 @@ def test_a_program_nobody_configured_is_the_one_this_tree_ships(tmp_path: Path, 
     assert settings.pty == Limits(), "the budgets this tree shipped with"
 
 
-def test_the_default_place_is_the_one_the_journals_live_in() -> None:
-    """One machine's user data is one directory: the file and the histories beside it say the same thing."""
-    assert config.default_path().parent.name == "plyngent", "the file sits in this program's own directory"
+def test_the_default_place_is_the_configuration_directory_of_this_program() -> None:
+    """One machine's configuration is one directory, and it is the one a person edits and a backup keeps."""
+    assert config.default_path() == places.config() / config.CONFIG_FILE, "the file is filed under the app's name"
+    assert config.default_path().parent.name == "plyngent", "which is the directory this program is installed as"
 
 
 def test_a_file_the_flag_named_has_to_be_there(tmp_path: Path) -> None:
