@@ -209,7 +209,8 @@ async def test_an_address_nobody_is_serving_says_so(tmp_path: Path) -> None:
         _ = await connect(temporary_endpoint())
 
 
-async def test_a_client_that_speaks_another_version_is_not_served(daemon) -> None:
+@pytest.mark.parametrize("version", [1, PROTOCOL_VERSION + 1], ids=["a3", "future"])
+async def test_a_client_that_speaks_another_version_is_not_served(daemon, version: int) -> None:
     """A contract this kernel does not speak is a connection it cannot read, so it serves none of it.
 
     The refusal is not a value on a lane: a refusal would have to be written *in* the contract, and this
@@ -221,7 +222,7 @@ async def test_a_client_that_speaks_another_version_is_not_served(daemon) -> Non
     channel = await local.connect(Path(endpoint))
     try:
         _ = await anext(channel.read(Wire.HELLO))
-        _ = channel.send(Wire.BIND, Bind(protocol_version=PROTOCOL_VERSION + 1))
+        _ = channel.send(Wire.BIND, Bind(protocol_version=version))
         _ = channel.send(Wire.COMMAND, Open(session="main"))
 
         assert [event async for event in channel.read(Wire.EVENT)] == [], "nothing of it was served"
@@ -230,7 +231,8 @@ async def test_a_client_that_speaks_another_version_is_not_served(daemon) -> Non
         await channel.flushed()
 
 
-async def test_a_kernel_that_speaks_another_version_is_a_sentence(tmp_path: Path) -> None:
+@pytest.mark.parametrize("version", [1, PROTOCOL_VERSION + 1], ids=["a3", "future"])
+async def test_a_kernel_that_speaks_another_version_is_a_sentence(version: int) -> None:
     """The number in the greeting is compared before a command is sent, so a stranger is a sentence.
 
     A command is exactly the value that would be misread, so there is nothing to try: the version is
@@ -238,21 +240,21 @@ async def test_a_kernel_that_speaks_another_version_is_a_sentence(tmp_path: Path
     """
     named = temporary_endpoint()
     listening = await local.Listening.at(named)
-    greeting = asyncio.create_task(_greeted_as_stranger(listening))
+    greeting = asyncio.create_task(_greeted_as_stranger(listening, version))
     try:
-        with pytest.raises(NoKernelError, match=f"speaks version {PROTOCOL_VERSION + 1} of the contract"):
+        with pytest.raises(NoKernelError, match=f"speaks version {version} of the contract"):
             _ = await connect(named)
     finally:
         await greeting
         await listening.stop()
 
 
-async def _greeted_as_stranger(listening: local.Listening) -> None:
-    """Answer one connection the way a kernel of a later contract would: a greeting."""
+async def _greeted_as_stranger(listening: local.Listening, version: int) -> None:
+    """Answer one connection the way a kernel of another contract would: a greeting."""
     near = await listening.accept()
     _ = near.send(
         Wire.HELLO,
-        KernelManifest(protocol_version=PROTOCOL_VERSION + 1, workspaces=(WorkspaceRow(path="/w"),)),
+        KernelManifest(protocol_version=version, workspaces=(WorkspaceRow(path="/w"),)),
     )
     near.close()
     await near.flushed()
