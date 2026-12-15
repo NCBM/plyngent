@@ -264,7 +264,12 @@ HISTORY = "history"
 """The directory one session's history lives in, under the same root as the journal."""
 
 MARKS = "marks"
-"""The directory of reading marks: how far a client had read, beside the lines a person typed."""
+"""The directory of reading marks, inside one tree's own directory: how far a client had read.
+
+A ``marks`` directory under the *data* directory belongs to a version that kept them all in one folder.
+Nothing reads it: a reading mark is worth so little that a lost one costs a re-read, and a version that
+went looking for the old place would be moving files a person may have deleted on purpose.
+"""
 
 _NOT_A_SLUG = re.compile(r"[^a-z0-9]+")
 """What a directory or a file name may keep of a session's own: lowercase words, one dash between them."""
@@ -284,29 +289,31 @@ def history_path(session: str) -> Path:
     return user_data_path("plyngent") / HISTORY / f"{_slug(session)}-{_digest(session)}.txt"
 
 
-def mark_path(session: str, *, address: str, workspace: str) -> Path:
+def mark_path(session: str, *, address: str, tree: Path) -> Path:
     """Where one session's reading mark is kept between runs: how far this client had read.
 
-    The same directory rules as :func:`history_path`, and for the same reason: it is a frontend's own
-    memory of a conversation, and it does not belong in the tree it was talking about. What it holds is a
-    number the *kernel* gave out, so it is only meaningful beside the run that gave it — the greeting
-    says which run that was, and a mark from another one is dropped, with nothing guessed about it.
+    *tree* is that tree's own directory (:func:`plyngent.places.workspace`), which says which tree the mark
+    is about, so the file's own name carries the other two: two kernels may each serve a conversation
+    called ``main``, and one kernel may serve several trees that do.
 
-    A mark is about an ``(address, tree, session)``: two kernels may each serve a
-    conversation called ``main``, and one kernel may serve several trees that do. Only the digest
-    carries all three — the slug is the session's own, so whoever looks in the directory can still tell
-    which conversation a file belongs to.
+    Not in the workspace itself: it is a frontend's memory of a conversation about one tree, and it goes
+    where that tree's own files are, so a ledger a person deletes or moves takes its marks with it. What it
+    holds is a number the *kernel* gave out, so it is only meaningful beside the run that gave it — the
+    greeting says which run that was, and a mark from another one is dropped, with nothing guessed about
+    it.
+
+    A pure answer: it creates nothing, and the directory appears when a run first has a mark to keep.
     """
-    return user_data_path("plyngent") / MARKS / f"{_slug(session)}-{_digest(_about(address, workspace, session))}.json"
+    return tree / MARKS / f"{_slug(session)}-{_digest(_about(address, session))}.json"
 
 
-def _about(address: str, workspace: str, session: str) -> str:
-    """One name for what a mark is about: where the kernel is, which tree, which conversation.
+def _about(address: str, session: str) -> str:
+    """One name for what a mark is about: where the kernel is, and which conversation.
 
-    Joined with a byte no path and no address can hold, so that no two of these three can be rearranged
+    Joined with a byte no address and no session name can hold, so that no two of them can be rearranged
     into the same string — they are different kinds of name and only their order tells them apart.
     """
-    return f"{address}\x00{workspace}\x00{session}"
+    return f"{address}\x00{session}"
 
 
 def _slug(name: str) -> str:

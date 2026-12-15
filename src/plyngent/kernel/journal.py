@@ -29,9 +29,6 @@ component's field can only be annotated with one contract. This is that contract
 from __future__ import annotations
 
 import asyncio
-import hashlib
-import os
-import re
 from collections.abc import Mapping
 from datetime import UTC, datetime
 from pathlib import Path
@@ -40,8 +37,8 @@ from typing import TYPE_CHECKING, Any, override
 import aiosqlite
 import msgspec
 from composat import Component
-from platformdirs import user_data_path
 
+from plyngent import places
 from plyngent.kernel.approvals import Approved
 from plyngent.kernel.budget import CHARS_PER_TOKEN
 from plyngent.kernel.model import MODEL_TAGS, AnyMessage
@@ -102,28 +99,13 @@ type _Params = Sequence[object] | Mapping[str, object]
 
 
 def journal_path(root: Path | str) -> Path:
-    """Where one workspace's journal lives: a directory of its own in the user's data directory.
+    """Where one workspace's journal lives: in that tree's own directory, in the user's data directory.
 
-    The directory is named for the workspace twice over: a slug from the tree's own name, so a person
-    looking at the data directory can tell which is which, and a digest of the resolved path, so two
-    workspaces that share a name do not share a history. It is a *pure* answer and creates nothing — the
-    directory appears when the journal opens, which is why starting the program with ``--help`` leaves
-    the file system exactly as it found it.
+    The directory is named by :func:`plyngent.places.workspace`, the one rule for "which tree is this" in
+    this program: the client keeps its reading marks in the same directory, and the offline program moves
+    a whole ledger by it.
     """
-    return workspace_dir(root) / "journal.db"
-
-
-def workspace_dir(root: Path | str, *, data: Path | str | None = None) -> Path:
-    """The directory one workspace's three stores live in, and the one rule that names it.
-
-    One rule: ``journal_path`` derives a journal from it, and the offline program moves a whole
-    ledger by it — a second spelling of "which directory is this workspace's" would let the two disagree
-    about what a move did. ``data`` is the directory to look in, and ``None`` is this person's own.
-    """
-    resolved = Path(root).expanduser().resolve()
-    digest = hashlib.sha256(os.fsencode(resolved)).hexdigest()[:12]
-    inside = user_data_path("plyngent") if data is None else Path(data)
-    return Path(inside) / "workspaces" / f"{_slug(resolved.name)}-{digest}"
+    return places.workspace(root) / "journal.db"
 
 
 LABEL = "workspace.txt"
@@ -155,27 +137,6 @@ def label(directory: Path | str, root: Path | str) -> None:
         _ = (named / LABEL).write_text(f"{Path(root).expanduser().resolve()}\n", encoding="utf-8")
     except OSError:
         return
-
-
-_NOT_A_SLUG = re.compile(r"[^a-z0-9]+")
-"""What a directory name may keep of the workspace's own: lowercase words, one dash between them."""
-
-
-def _slug(name: str) -> str:
-    """A name a directory may carry, from a directory's own — and a fallback for a name with nothing in it."""
-    slug = _NOT_A_SLUG.sub("-", name.lower()).strip("-")[:40].rstrip("-")
-    return slug or "workspace"
-
-
-def slug(name: str) -> str:
-    """The word a directory of this program carries for a tree called ``name``.
-
-    Public because two directories are named by it and the rule has to be one: a ledger's directory and a
-    space pointer's directory sit beside each other under the same data directory, and a person reads the
-    two the same way. One spelling of "this tree's name, as a directory" is also what keeps a listing of
-    either directory readable — two rules could disagree about which name a tree has.
-    """
-    return _slug(name)
 
 
 _SCHEMA_1 = """

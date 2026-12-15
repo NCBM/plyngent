@@ -2,7 +2,8 @@
 
 One rule and two roots: what a person edits lives in the configuration directory, what the program made
 lives in the data one, and a file this program wrote in the data directory before the two were told apart
-is moved the first time a run finds it absent from the configuration directory.
+is moved the first time a run finds it absent from the configuration directory. Inside the data directory
+one tree is one directory, and that name is the same one a space pointer carries.
 """
 
 from __future__ import annotations
@@ -36,7 +37,31 @@ def test_nothing_to_move_is_no_move_at_all(tmp_path: Path) -> None:
     assert then.exists(), "and the one it found where it belongs is the one to keep, untouched"
 
 
+def test_one_tree_is_one_directory_however_the_run_spelled_it(tmp_path: Path) -> None:
+    """A mark is about a tree, so the name of that tree's directory has to be the tree's own.
+
+    The digest is of the resolved path, which is what makes ``sub``, ``./sub`` and ``../here/sub`` one
+    directory: a key that moved with the spelling would leave a reading mark behind whenever a person
+    started a run from somewhere else.
+    """
+    tree = tmp_path / "tree"
+    tree.mkdir()
+
+    assert places.workspace(tree) == places.workspace(f"{tree}/./")
+    assert places.workspace(tree) == places.workspace(tree / ".." / "tree"), "one tree, one directory"
+
+    name = places.workspace(tree).name
+    assert name.startswith("tree-"), "a person reading the listing can tell which tree is which"
+    assert len(name) == len("tree-") + 12, "and the digest is what tells two trees of one name apart"
+
+    other = tmp_path / "elsewhere" / "tree"
+    other.mkdir(parents=True)
+    assert places.workspace(other) != places.workspace(tree), "two trees called tree are two directories"
+    assert places.workspace(other).name.startswith("tree-"), "with the same readable half"
+
+
 def test_a_file_in_the_data_directory_is_moved_into_the_configuration_one() -> None:
+    """The move is one rule, and the file that was there is the one that arrives."""
     then = places.data() / "profile.toml"
     then.parent.mkdir(parents=True, exist_ok=True)
     _ = then.write_text('[last]\nroute = "local"\n', encoding="utf-8")

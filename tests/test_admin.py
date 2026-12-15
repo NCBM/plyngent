@@ -16,10 +16,10 @@ from pathlib import Path
 import pytest
 from click.testing import CliRunner
 
-from plyngent import admin, boot
+from plyngent import admin, boot, places
 from plyngent.admin import FAILED, main
 from plyngent.kernel.documents import Documents
-from plyngent.kernel.journal import MIGRATIONS, SqliteTrail, label, label_of, workspace_dir
+from plyngent.kernel.journal import MIGRATIONS, SqliteTrail, label, label_of
 from plyngent.kernel.model import User
 from plyngent.kernel.trail import BY_BUDGET, Deleted, Withheld
 
@@ -31,7 +31,7 @@ async def _ledger(data: Path, root: Path, *, weigh: bool = True, room: int = 800
     chain.
     """
     root.mkdir(parents=True, exist_ok=True)
-    journal = workspace_dir(root, data=data) / "journal.db"
+    journal = places.workspace(root, data=data) / "journal.db"
     trail = SqliteTrail(journal)
     await trail.open()
     try:
@@ -203,7 +203,7 @@ async def test_a_ledger_older_than_this_build_is_described_as_what_it_is(tmp_pat
     data = tmp_path / "data"
     tree = tmp_path / "old"
     tree.mkdir()
-    journal = workspace_dir(tree, data=data) / "journal.db"
+    journal = places.workspace(tree, data=data) / "journal.db"
     journal.parent.mkdir(parents=True)
     with closing(sqlite3.connect(journal)) as db:
         _ = db.executescript(MIGRATIONS[0])
@@ -313,7 +313,7 @@ async def test_compact_gives_back_what_the_rows_no_longer_need(tmp_path: Path) -
     data = tmp_path / "data"
     tree = tmp_path / "tree"
     tree.mkdir()
-    journal = workspace_dir(tree, data=data) / "journal.db"
+    journal = places.workspace(tree, data=data) / "journal.db"
     trail = SqliteTrail(journal)
     await trail.open()
     try:
@@ -349,7 +349,7 @@ async def test_the_room_a_conversation_took_is_given_back(tmp_path: Path) -> Non
     data = tmp_path / "data"
     tree = tmp_path / "tree"
     tree.mkdir()
-    journal = workspace_dir(tree, data=data) / "journal.db"
+    journal = places.workspace(tree, data=data) / "journal.db"
     trail = SqliteTrail(journal)
     await trail.open()
     try:
@@ -488,7 +488,7 @@ async def test_adopting_a_ledger_is_saying_which_tree_it_is_now(tmp_path: Path) 
     code, said = _ran("--data-dir", str(data), "adopt", "--from", str(tree), "--to", str(tmp_path / "moved"))
 
     assert code == 0, said
-    adopted = workspace_dir(tmp_path / "moved", data=data)
+    adopted = places.workspace(tmp_path / "moved", data=data)
     assert adopted.is_dir() and not journal.parent.exists(), "the one directory moved"
     assert label_of(adopted) == str((tmp_path / "moved").resolve())
     assert _rows(adopted / "journal.db", "s1") == 2, "and what it held came with it"

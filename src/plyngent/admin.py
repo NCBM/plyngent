@@ -33,8 +33,8 @@ from typing import TYPE_CHECKING
 import click
 from platformdirs import user_data_path
 
-from plyngent import boot
-from plyngent.kernel.journal import label, label_of, workspace_dir
+from plyngent import boot, places
+from plyngent.kernel.journal import label, label_of
 from plyngent.kernel.trail import DELETED_TAG
 
 if TYPE_CHECKING:
@@ -97,7 +97,7 @@ class _Desk:
 
     def journal(self, root: Path | str) -> Path:
         """Where the ledger of *root* keeps its journal under this data directory."""
-        return workspace_dir(root, data=self.data) / "journal.db"
+        return places.workspace(root, data=self.data) / "journal.db"
 
     def may_write(self) -> None:
         """Refuse to write while a kernel is answering, because two writers of one ledger is not a thing

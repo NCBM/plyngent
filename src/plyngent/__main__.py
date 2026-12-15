@@ -591,7 +591,7 @@ async def _talk(
         markdown=markdown,
         thoughts=thoughts,
         diff=not no_diff,
-        mark=mark_path(session, address=address, workspace=str(workspace)),
+        mark=mark_path(session, address=address, tree=places.workspace(workspace)),
         profile=(places.config() / PROFILE_FILE),
         choosing=True,
         interactive=interactive,

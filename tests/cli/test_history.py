@@ -151,23 +151,21 @@ def test_no_session_name_can_name_a_path_outside_that_directory(
         assert escaped.name.endswith(".txt") and "/" not in escaped.name
 
 
-def test_one_session_name_is_two_marks_in_two_trees_and_on_two_kernels(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_one_session_name_is_two_marks_in_two_trees_and_on_two_kernels() -> None:
     """a mark says how far a client read *there*, so the tree and the address are part of its name.
 
     Two trees of one kernel may both hold a conversation called ``main``, and two kernels may both serve
     a tree of the same name: one file would then claim a number from a count it does not belong to, and
-    the kernel would answer with somebody else's stretch of the conversation.
+    the kernel would answer with somebody else's stretch of the conversation. The tree is the directory
+    the mark is filed in, and the address is what the file's own name carries.
     """
-    monkeypatch.setattr(line, "user_data_path", lambda _name: tmp_path / "data" / "plyngent")
-
-    here = mark_path("main", address="one.sock", workspace="/a/tree")
-    there = mark_path("main", address="one.sock", workspace="/other/tree")
-    another = mark_path("main", address="two.sock", workspace="/a/tree")
+    tree = Path("/data/workspaces/tree-0123456789ab")
+    here = mark_path("main", address="one.sock", tree=tree)
+    there = mark_path("main", address="one.sock", tree=Path("/data/workspaces/other-0123456789ab"))
+    another = mark_path("main", address="two.sock", tree=tree)
 
     assert here != there, "one session in two trees is two conversations"
     assert here != another, "and one tree reached at two addresses is two counts"
-    assert here == mark_path("main", address="one.sock", workspace="/a/tree"), "the same three are one file"
+    assert here == mark_path("main", address="one.sock", tree=tree), "the same two are one file"
     assert here.name.startswith("main-"), "and the conversation is still readable in the name"
-    assert here.parent == tmp_path / "data" / "plyngent" / "marks"
+    assert here.parent == tree / "marks", "a mark lives where that tree's own files are"

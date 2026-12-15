@@ -7,7 +7,7 @@ what it says, and what happens when it says something no longer true.
 
 from __future__ import annotations
 
-from plyngent.kernel.journal import workspace_dir
+from plyngent import places
 from plyngent.kernel.space import SPACES, point, pointer_path, root_of, unpoint
 
 
@@ -19,7 +19,7 @@ def test_a_pointer_lives_beside_the_ledgers_and_is_named_the_same_way(tmp_path) 
 
     assert pointer.parent.name == SPACES
     assert pointer.parent.parent == tmp_path / "data", "under the data directory this program is told to use"
-    assert pointer.name == workspace_dir(member, data=tmp_path / "data").name, "one naming rule for both"
+    assert pointer.name == places.workspace(member, data=tmp_path / "data").name, "one naming rule for both"
     assert not pointer.exists(), "naming a pointer does not make one"
 
 

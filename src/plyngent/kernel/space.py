@@ -19,13 +19,11 @@ a person who is standing in a member gets the space rather than a tree of its ow
 
 from __future__ import annotations
 
-import hashlib
-import os
 from pathlib import Path
 
 from platformdirs import user_data_path
 
-from plyngent.kernel.journal import slug
+from plyngent import places
 
 SPACES = "spaces"
 """Where this program's pointers live, under the person's data directory: a directory of its own, beside
@@ -36,15 +34,12 @@ SPACES = "spaces"
 def pointer_path(member: Path | str, *, data: Path | str | None = None) -> Path:
     """Where the pointer for *member* lives: named the way a ledger's directory is named.
 
-    A slug and a digest of the resolved path, the same pair and the same rule as
-    :func:`~plyngent.kernel.journal.workspace_dir` — one spelling for "which tree is this" in this program,
-    so a person looking at the data directory reads the two directories the same way. Pure: it answers a
+    :func:`plyngent.places.named` is that rule — one spelling for "which tree is this" in this program, so
+    a person looking at the data directory reads the two directories the same way. Pure: it answers a
     path and creates nothing.
     """
-    resolved = Path(member).expanduser().resolve()
-    digest = hashlib.sha256(os.fsencode(resolved)).hexdigest()[:12]
     inside = user_data_path("plyngent") if data is None else Path(data)
-    return Path(inside) / SPACES / f"{slug(resolved.name)}-{digest}"
+    return Path(inside) / SPACES / places.named(member)
 
 
 def root_of(member: Path | str, *, data: Path | str | None = None) -> Path | None:
