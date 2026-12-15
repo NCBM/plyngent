@@ -58,6 +58,7 @@ from prompt_toolkit.application import Application
 from prompt_toolkit.application.run_in_terminal import in_terminal, run_in_terminal
 from prompt_toolkit.buffer import Buffer
 from prompt_toolkit.completion import DummyCompleter
+from prompt_toolkit.data_structures import Point
 from prompt_toolkit.document import Document
 from prompt_toolkit.filters import Condition, has_focus
 from prompt_toolkit.formatted_text import FormattedText
@@ -73,7 +74,7 @@ from prompt_toolkit.output import ColorDepth, create_output
 from prompt_toolkit.patch_stdout import patch_stdout
 from prompt_toolkit.utils import get_cwidth
 
-from plyngent.cli.menu import Menu
+from plyngent.cli.menu import Choice, Menu
 from plyngent.cli.render import DEFAULT_WIDTH, STYLING, Painted, Shown, code_spans, styled
 
 if TYPE_CHECKING:
@@ -366,7 +367,14 @@ class Terminal:
                                 filter=Condition(lambda: self._asking),
                             ),
                             ConditionalContainer(
-                                Window(FormattedTextControl(self._choices), dont_extend_height=True),
+                                Window(
+                                    FormattedTextControl(
+                                        self._choices,
+                                        show_cursor=True,
+                                        get_cursor_position=self._at_choice,
+                                    ),
+                                    dont_extend_height=True,
+                                ),
                                 filter=Condition(lambda: self._menu is not None),
                             ),
                             # The room a completion menu opens in. A float is drawn *inside* the layout, so
@@ -756,7 +764,7 @@ class Terminal:
         options: tuple[str, ...],
         multiple: bool,
         default: str | None = None,
-    ) -> tuple[Took, str | tuple[str, ...] | None]:
+    ) -> tuple[Took, Choice]:
         """Put one list of choices up and come back with the choice, or with none and a reason.
 
         The list is left standing once it is answered, the way it always has been: the question a person
@@ -768,13 +776,13 @@ class Terminal:
         menu = Menu(question=question, options=options, multiple=multiple, default=default)
         self._menu = menu
         self._open()
-        taken: tuple[Took, object] = (Took.ENDED, "")
+        taken: tuple[Took, object] = (Took.ENDED, Choice())
         try:
             taken = await self._taken()
         finally:
             self._menu = None
             await self._close(accepted=self._listed(menu) if taken[0] == Took.SAID else ())
-        return cast("Took", taken[0]), cast("str | tuple[str, ...] | None", taken[1])
+        return cast("Took", taken[0]), cast("Choice", taken[1])
 
     def take_back(self) -> str:
         """Take the line down, and give back what had been typed into it.
@@ -827,11 +835,27 @@ class Terminal:
         depends on what is standing and on nothing else, so each table says which rows it belongs to.
         """
         keys = KeyBindings()
+        self._menu_keys(keys, choosing=Condition(lambda: self._menu is not None))
         self._stop_keys(keys)
         self._line_keys(keys, asking=Condition(lambda: self._asking))
         self._choice_keys(keys, choosing=Condition(lambda: self._menu is not None))
         self._idle_keys(keys, idle=Condition(lambda: not self._asking and self._menu is None))
         return keys
+
+    def _menu_keys(self, keys: KeyBindings, *, choosing: Condition) -> None:
+        """The one key a menu answers to that is not a key of its own: anything a person types.
+
+        It stands in front of every other table, because a binding that comes later is the one that wins:
+        a menu that took ``enter`` here would be a menu nothing could answer. What this one takes is what
+        none of the others names — the letters a row is written with.
+        """
+
+        @keys.add(Keys.Any, filter=choosing)
+        def _typed(event: KeyPressEvent) -> None:
+            press = event.key_sequence[0]
+            if not self._ask_stopped(press.key):
+                assert self._menu is not None
+                self._menu.typed(press.data)
 
     def _stop_keys(self, keys: KeyBindings) -> None:
         """The two keys that ask for the work to stop, which mean the same thing whatever is standing."""
@@ -878,7 +902,11 @@ class Terminal:
             self._line.insert_text("\n")
 
     def _choice_keys(self, keys: KeyBindings, *, choosing: Condition) -> None:
-        """The keys of a menu: the arrows move the pointer, the space checks it, and enter takes it."""
+        """The keys of a menu: the arrows move the pointer, Tab checks it, and enter takes it.
+
+        The letters a row is written with arrive through a catch-all that stands in front of this table
+        (:meth:`_menu_keys`): the keys that do something here are named, and each is later than it.
+        """
 
         @keys.add("enter", filter=choosing)
         def _choose(event: KeyPressEvent) -> None:
@@ -900,11 +928,33 @@ class Terminal:
             assert self._menu is not None
             self._menu.down()
 
-        @keys.add("space", filter=choosing)
+        @keys.add("tab", filter=choosing)
         def _check(event: KeyPressEvent) -> None:
             del event
             assert self._menu is not None
             self._menu.check()
+
+        @keys.add("backspace", filter=choosing)
+        @keys.add("c-h", filter=choosing)
+        def _erase(event: KeyPressEvent) -> None:
+            del event
+            assert self._menu is not None
+            self._menu.erase()
+
+    def _ask_stopped(self, key: Keys | str) -> bool:
+        """Whether this key asks for the work to stop, and what that means while a menu is up.
+
+        A menu's catch-all is the last table in the application and takes every key, so the two keys that
+        mean the same thing whatever is standing have to say what they mean here as well.
+        """
+        if key not in (Keys.ControlC, Keys.ControlG):
+            return False
+        self._stopped = True
+        if self._asking:
+            self._finish((Took.CANCELLED, Choice()))
+        if self.on_stop is not None:
+            self.on_stop()
+        return True
 
     def _idle_keys(self, keys: KeyBindings, *, idle: Condition) -> None:
         """What a key means when nothing is standing: it is kept for the next prompt, and that is all.
@@ -1064,3 +1114,15 @@ class Terminal:
         """The menu, when one is up, and nothing at all otherwise."""
         menu = self._menu
         return [] if menu is None else menu.draw()
+
+    def _at_choice(self) -> Point | None:
+        """Where the cursor stands in the menu: the end of what was written on the highlighted row.
+
+        A menu whose rows cannot be written on would still put the cursor on one of them, so the question
+        itself is the row it falls back to — a cursor the reader cannot place is worse than one at the top.
+        """
+        menu = self._menu
+        if menu is None:
+            return None
+        column, row = menu.at()
+        return Point(x=column, y=row)

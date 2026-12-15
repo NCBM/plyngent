@@ -171,3 +171,35 @@ async def test_a_menu_is_answered_by_moving_the_pointer_not_by_typing_it() -> No
         answer = await asyncio.wait_for(asking, timeout=PATIENCE)
 
     assert answer == Picked(value="claude", by=By.HUMAN), "the second choice, taken by the arrow and the enter"
+
+
+async def test_a_row_of_a_menu_can_be_written_on_and_comes_back_with_the_pick() -> None:
+    """The highlighted row carries the cursor, so an answer to a menu is the row and what was typed on it."""
+    screen = io.StringIO()
+    with create_pipe_input() as keys:
+        editor = _editor(keys, screen)
+        asking = asyncio.create_task(editor.ask(Selection(prompt="which model?", options=("gpt-4", "claude"))))
+        await _until(lambda: "claude" in screen.getvalue())
+
+        keys.send_text("\x1b[B and cheap\r")
+        answer = await asyncio.wait_for(asking, timeout=PATIENCE)
+
+    assert answer == Picked(value="claude", wrote=" and cheap", by=By.HUMAN), (
+        "the option is the word somebody offered, and the tail is what the person typed after it"
+    )
+
+
+async def test_the_row_with_no_label_answers_what_nobody_offered() -> None:
+    """A menu ends with a row of no label: writing there answers the question with no option at all."""
+    screen = io.StringIO()
+    with create_pipe_input() as keys:
+        editor = _editor(keys, screen)
+        asking = asyncio.create_task(editor.ask(Selection(prompt="which model?", options=("gpt-4", "claude"))))
+        await _until(lambda: "claude" in screen.getvalue())
+
+        keys.send_text("\x1b[B\x1b[Blocal-one\r")
+        answer = await asyncio.wait_for(asking, timeout=PATIENCE)
+
+    assert answer == Picked(wrote="local-one", by=By.HUMAN), (
+        "two rows were offered, so the third is the slot, and what is written there is the whole answer"
+    )

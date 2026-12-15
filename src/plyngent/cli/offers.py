@@ -158,7 +158,9 @@ def _answer(answer: AnyAnswer) -> str | None:
 
     A yes-or-no is written as the word a person reads, because the model reading a block back wants the
     answers side by side and ``true`` next to ``plain`` reads like two kinds of value. Several picks are
-    one line with commas, which is how a line holds a list; a single pick is itself.
+    one line with commas, which is how a line holds a list; a single pick is itself. What a person wrote
+    on a row of a menu is part of the answer and comes after a semicolon — the option they took, and then
+    the words nobody offered — because a comma already means one more option in that list.
 
     "Nobody answered" is read from the answer's author: a confirmation has a bool
     either way, so a declined one and a real "no" would otherwise be the same answer to a block that is
@@ -169,12 +171,23 @@ def _answer(answer: AnyAnswer) -> str | None:
     match answer:
         case Agreed(accepted=accepted):
             return "yes" if accepted else "no"
-        case Picked(values=values) if values:
-            return ", ".join(values)
-        case Picked(value=value):
-            return value
+        case Picked(value=value, values=values, wrote=wrote):
+            return _taken(", ".join(values) or value, wrote)
         case Written(text=text):
             return text
+
+
+def _taken(option: str | None, wrote: str) -> str | None:
+    """What a picked answer says: the option taken, then whatever was written on that row.
+
+    A semicolon separates them, because a comma already means one more option in that list. ``None`` is an
+    answer with nothing in it — no option taken and nothing written — which the caller reads as a question
+    nobody answered.
+    """
+    if not option:
+        return wrote.strip() or None
+    written = wrote.strip()
+    return f"{option}; {written}" if written else option
 
 
 def _fields(arguments: str) -> Mapping[str, Any]:

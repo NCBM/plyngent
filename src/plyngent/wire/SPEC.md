@@ -256,7 +256,7 @@ Four questions, three answers, and a question's kind says which answer it admits
 | question | answer | unanswered |
 |---|---|---|
 | `confirmation` | `agreed` (`accepted: bool`) | `timeout_default` |
-| `selection` | `picked` (`value` or `values`) | its `default`, or nothing picked |
+| `selection` | `picked` (`value` or `values`, and `wrote`) | its `default`, or nothing picked |
 | `free-text` | `written` (`text`) | its `default`, or nothing written |
 | `secret` | `written` | nothing written, always |
 
@@ -280,6 +280,9 @@ Four questions, three answers, and a question's kind says which answer it admits
   A client with one cursor therefore sends `ready` with the prompt and not with the answer, which is
   what makes four questions asked at once four questions, rather than the first one and three
   unanswered ones.
+- **`wrote`** is on a `picked` only: what a person typed that nobody offered — the text written after the
+  row they took, and, with `value`/`values` empty, the whole of an answer they wrote themselves. A client
+  that has no way to write on a menu leaves it empty, and the answer is the option alone.
 - **`default`** is the answer already in front of the person: the word an empty line gives. Empty means a
   blank line is not an answer, and a client may send that option *by itself* only when the question is a
   `selection` whose `default` is one of its `options` — that is not a policy deciding on somebody's

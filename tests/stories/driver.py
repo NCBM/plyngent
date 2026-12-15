@@ -44,6 +44,7 @@ from plyngent.kernel.lm.route import Routes
 from plyngent.kernel.pty.registry import Limits
 from plyngent.kernel.session import Session
 from plyngent.kernel.turn import Turn
+from plyngent.wire.ask import By, Picked
 from plyngent.wire.command import Offer, SetModel
 from plyngent.wire.query import Unanswered
 from plyngent_creative.model import ScriptedModel
@@ -107,7 +108,7 @@ class ScriptedHuman:
     """
 
     lines: asyncio.Queue[Line]
-    answers: asyncio.Queue[Line]
+    answers: asyncio.Queue[Line | Picked]
     drafts: asyncio.Queue[Line]
     asked: list[AnyAsk]
     waiting: int
@@ -530,6 +531,17 @@ class Story:
         """
         await self._until_asked()
         self.editor.answers.put_nowait(Typed(text))
+        await asyncio.sleep(0)
+
+    async def pick(self, *, value: str | None = None, wrote: str = "") -> None:
+        """Answer the menu with a row, and with what was written on it.
+
+        A terminal's menu answers in the answer's own shape (:class:`~plyngent.wire.ask.Picked`) rather
+        than in a line this stand-in would have to parse back, so a story that means "this row, and these
+        words nobody offered" says both here.
+        """
+        await self._until_asked()
+        self.editor.answers.put_nowait(Picked(value=value, wrote=wrote, by=By.HUMAN))
         await asyncio.sleep(0)
 
     async def decline(self) -> None:

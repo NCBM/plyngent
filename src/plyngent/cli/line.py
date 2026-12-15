@@ -167,15 +167,20 @@ class LineEditor(Protocol):
         ...
 
 
-def answer_to(question: AnyAsk, line: Line) -> AnyAnswer | None:
+def answer_to(question: AnyAsk, line: Line | Picked) -> AnyAnswer | None:
     """What this line answers, or ``None`` when it did not answer the question at all.
 
     A question the human ended is answered as *unanswered by nobody*: the input closed, so there is
     no one left to ask. One they interrupted is answered as a person's no — a ``Ctrl+C`` during a
     question is a decision. A preempted line answers nothing here: a question never
     reads the line it took the cursor from.
+
+    A menu's answer is already the answer (:class:`~plyngent.wire.ask.Picked`): what a person wrote on a
+    row says what they meant in a way no typed line could be parsed back into, so it comes back whole.
     """
     match line:
+        case Picked():
+            return line
         case Typed(text=text):
             return _from_text(question, text)
         case EndOfInput():
@@ -503,7 +508,7 @@ class PromptEditor:
         while self._wanted:
             _ = await self._free.wait()
 
-    async def _read_answer(self, question: AnyAsk, taken: str) -> Line:
+    async def _read_answer(self, question: AnyAsk, taken: str) -> Line | Picked:
         """One line read *for* a question: a menu by arrow keys, no echo for a secret, a suggestion for the rest.
 
         Nothing read here is remembered: an answer is not something this person said, and the one kind
@@ -549,25 +554,26 @@ class PromptEditor:
                 default=YES if question.default else NO,
             )
             match took:
-                case Took.SAID if picked == VIEW:
+                case Took.SAID if picked.value == VIEW:
                     reading = await self._screen.view(text="\n".join(code_lines(question)), language=question.language)
                     if reading is not Took.SAID:
                         return EndOfInput()
                 case Took.SAID:
-                    return Typed("y" if picked == YES else "n")
+                    return Typed("y" if picked.value == YES else "n")
                 case Took.TAKEN | Took.ENDED:
                     return EndOfInput()
                 case Took.CANCELLED:
                     return Cancelled()
 
-    async def _menu(self, question: Selection) -> Line:
-        """One choice from a menu, by moving a pointer — several of them, by checking them.
+    async def _menu(self, question: Selection) -> Line | Picked:
+        """One choice from a menu, by moving a pointer — several of them, by checking them — and what was
+        written on a row.
 
-        The answer is written back as the line it would have been typed as: the option's own text for one,
-        the same texts joined by commas for several, so nothing past this point has to know a menu drew
-        it. A menu left without a pick is a cancelled question, which is what closing any other prompt is.
+        The answer comes back as the answer it is rather than as a line to be parsed back: what a person
+        typed on after an option has no line-shaped spelling, and a list of picked rows has none either.
+        A menu left without a pick is a cancelled question, which is what closing any other prompt is.
         """
-        took, picked = await self._screen.choose(
+        took, choice = await self._screen.choose(
             question=question_line(question, focus=self._focus),
             options=question.options,
             multiple=question.multiple,
@@ -575,7 +581,13 @@ class PromptEditor:
         )
         match took:
             case Took.SAID:
-                return Typed(",".join(picked) if isinstance(picked, tuple) else str(picked))
+                return Picked(
+                    id=question.id,
+                    value=choice.value,
+                    values=choice.values,
+                    wrote=choice.wrote,
+                    by=By.HUMAN,
+                )
             case Took.TAKEN | Took.ENDED:
                 return EndOfInput()
             case Took.CANCELLED:

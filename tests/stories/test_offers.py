@@ -302,6 +302,38 @@ async def test_a_block_left_half_answered_is_answered_by_nobody(story_with: Scri
     )
 
 
+async def test_what_a_person_wrote_after_a_row_comes_back_with_the_row(story_with: Scripted) -> None:
+    """A menu's row is where a person writes, so the model reads the row and the words in one line."""
+    story = await story_with(calling("ask_user", PROFILE), text("thanks"))
+
+    await story.type("ask me two things")
+    await story.answer("Ada")
+    await story.pick(value="fancy", wrote=" not too plain")
+    await story.finished()
+
+    assert told(story.requests()[-1]).splitlines() == [
+        "the client ran ask_user",
+        "owner: Ada",
+        "tone: fancy; not too plain",
+    ], "a comma would read as one more option, so a semicolon is what joins the words to the row they were written on"
+
+
+async def test_a_row_written_where_nobody_offered_one_is_the_whole_answer(story_with: Scripted) -> None:
+    """The last row has no label, so what is written in it is an answer nobody offered."""
+    story = await story_with(calling("ask_user", PROFILE), text("thanks"))
+
+    await story.type("ask me two things")
+    await story.answer("Ada")
+    await story.pick(wrote="something quieter")
+    await story.finished()
+
+    assert told(story.requests()[-1]).splitlines() == [
+        "the client ran ask_user",
+        "owner: Ada",
+        "tone: something quieter",
+    ], "no option was taken, and the words alone are what the model reads back"
+
+
 async def test_a_client_tool_is_called_and_its_answer_is_only_prose(story_with: Scripted) -> None:
     """the call leaves this process, and what comes back is text."""
     story = await story_with(calling("lookup", {"query": "biscuit"}), text("thanks"), tools=_with_lookup(_prose))

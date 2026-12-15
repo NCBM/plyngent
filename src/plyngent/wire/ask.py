@@ -351,10 +351,15 @@ class Picked(Answer, tag="picked", frozen=True, kw_only=True):
     (``Selection.multiple``), and a client that was asked for several and answered with one is answering
     a question nobody asked. Both empty is nobody picking anything, which is not the same as picking the
     empty string: an option is a word somebody offered, and none of them is empty.
+
+    ``wrote`` is the part of this answer nobody offered: what a person typed on after the option they
+    picked, and — with ``value``/``values`` empty — the whole of an answer they wrote themselves. One field
+    for both, because they are the same thing: an option is a word somebody offered, and this is the rest.
     """
 
     value: str | None = None
     values: tuple[str, ...] = ()
+    wrote: str = ""
 
 
 class Written(Answer, tag="written", frozen=True, kw_only=True):
