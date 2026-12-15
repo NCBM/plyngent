@@ -148,6 +148,10 @@ class Took(StrEnum):
     TAKEN = "taken"
     CANCELLED = "cancelled"
     ENDED = "ended"
+    STEERED = "steered"
+    """Enter was pressed with the key that says a line to the turn in flight — the line is a message, and
+    it was handed over to go now instead of waiting for that turn to end.
+    """
 
 
 def _believe_the_device(output: Output) -> None:
@@ -881,7 +885,11 @@ class Terminal:
                 self.on_stop()
 
     def _line_keys(self, keys: KeyBindings, *, asking: Condition) -> None:
-        """The keys of a line being typed: enter sends it, and alt-enter starts another row."""
+        """The keys of a line being typed: enter sends it, and alt-enter starts another row.
+
+        Ctrl+T sends it as well, and says something else with it: the line belongs to the turn that is
+        running, which is what a message said now cannot be — a second turn is refused while one runs.
+        """
 
         @keys.add("c-d", filter=asking)
         def _given_up(event: KeyPressEvent) -> None:
@@ -895,6 +903,11 @@ class Terminal:
         def _send(event: KeyPressEvent) -> None:
             del event
             self._finish((Took.SAID, self._line.text))
+
+        @keys.add("c-t", filter=asking)
+        def _steer(event: KeyPressEvent) -> None:
+            del event
+            self._finish((Took.STEERED, self._line.text))
 
         @keys.add("escape", "enter", filter=asking)
         def _more(event: KeyPressEvent) -> None:

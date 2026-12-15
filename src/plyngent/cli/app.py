@@ -51,7 +51,7 @@ from msgspec.structs import replace
 
 from plyngent.cli.grammar import Answers, Catalog, Composes, Help, Reads, Runs, Travels, Wrong, Yolos, decode
 from plyngent.cli.known import Known
-from plyngent.cli.line import Cancelled, EndOfInput, Preempted, Typed
+from plyngent.cli.line import Cancelled, EndOfInput, Preempted, Steered, Typed
 from plyngent.cli.offers import TERMINAL, ClientTools, dispatch
 from plyngent.cli.policy import AfkMode, Policy, YoloMode
 from plyngent.cli.profile import Profile
@@ -71,6 +71,7 @@ from plyngent.wire.command import (
     Retry,
     SetModel,
     SetRoute,
+    Steer,
     Submit,
 )
 from plyngent.wire.event import (
@@ -202,6 +203,13 @@ class App:
     _cursor: str | None
     _owed: dict[int, _Asked | None]
     _running_turns: set[int]
+    _queued: list[str]
+    """The messages said while this session's turn was running, in the order they were said.
+
+    A second turn is refused while one runs, so a line typed then would be lost with a refusal on screen.
+    It stays here and goes when the turn ends — one per turn, because the message that goes starts the
+    next one. :class:`~plyngent.cli.line.Steered` is the other thing a person can do with such a line.
+    """
     _saying: set[asyncio.Task[None]]
     _goodbye: asyncio.Event
     _stirred: asyncio.Event
@@ -323,6 +331,7 @@ class App:
         # kernel cannot answer "was there anything to stop" after a stop has gone out, and that answer is
         # what a stop key that landed on nothing has to say (:meth:`_stopped_by_person`).
         self._running_turns = set()
+        self._queued = []
         self._saying = set()
         self._goodbye = asyncio.Event()
         # Set by whatever the kernel says, and read as "something arrived", with no count in it: a
@@ -567,6 +576,7 @@ class App:
             self._running_turns.add(event.turn)
         elif isinstance(event, TurnFinished) and event.session == self.session:
             self._running_turns.discard(event.turn)
+            self._released()
         # A route is the one answer that is not the last word: the model line that follows it is said
         # against the endpoint it just moved to, and reading the pair as one answer is why a change is
         # waited for until that second line is in hand.
@@ -997,6 +1007,17 @@ class App:
         if not self._running_turns:
             self._say_later(notice("Nothing was running, so there was nothing to stop"))
 
+    def _steered(self, text: str) -> int | None:
+        """Say one line to the turn in flight, for its next round.
+
+        Whether there is a turn to say it to is the kernel's answer, not this client's guess: a steer that
+        lands on nothing is refused with the sentence that says so, which is what a person needs to read.
+        A blank line is nothing to add to a turn, and is not sent at all.
+        """
+        if not text.strip():
+            return 0
+        return self._send(Steer(session=self.session, text=text))
+
     def _say_later(self, line: Shown) -> None:
         """Write one notice from a caller that cannot wait: a signal handler, or the key's own path.
 
@@ -1013,20 +1034,32 @@ class App:
             line = await self._next_line()
             if line is None:
                 return LEFT
-            match line:
-                case Typed(text=text):
-                    if text.strip():
-                        code = await self._said(text)
-                        if code is not None:
-                            return code
-                case EndOfInput():
-                    await self._drained()
-                    return LEFT
-                case Cancelled():
-                    self._stopped_by_person()
-                case Preempted():
-                    # A question took the cursor; it has already asked, and the editor holds the buffer.
-                    continue
+            code = await self._one_line(line)
+            if code is not None:
+                return code
+
+    async def _one_line(self, line: Line) -> int | None:
+        """What one line read does, and the code to leave with when it is the last thing said.
+
+        Five cells, and every one of them is a thing the person did with the cursor: said a line, said a
+        line to the turn in flight, ended the input, asked for the work to stop, or lost the cursor to a
+        question. :meth:`_next_line` answers ``None`` for the one thing that is not a cell — the kernel
+        leaving — so there is nothing to say about it here.
+        """
+        match line:
+            case Typed(text=text):
+                return await self._said_or_held(text) if text.strip() else None
+            case Steered(text=text):
+                return None if self._steered(text) is not None else GONE
+            case EndOfInput():
+                await self._drained()
+                return LEFT
+            case Cancelled():
+                self._stopped_by_person()
+                return None
+            case Preempted():
+                # A question took the cursor; it has already asked, and the editor holds the buffer.
+                return None
 
     async def _once(self, said: str) -> int:
         """Send one message, wait for its turn, and be done — what ``-p`` is.
@@ -1145,6 +1178,58 @@ class App:
             self._stirred.clear()
         return not self._leaving.is_set()
 
+    async def _said_or_held(self, text: str) -> int | None:
+        """One typed line: said at once, or held while this session's turn is running.
+
+        A message said during a turn is about that turn, and the kernel refuses a second turn as busy. So
+        the line waits here, with a line on the screen saying it is waiting, and goes when the turn ends
+        (:meth:`_released`). Everything that is not a message — a word, a read, a policy — is dealt with
+        the same way whether a turn is running or not, because none of them becomes a turn of its own.
+        """
+        if self._holds(text):
+            return None
+        return await self._said(text)
+
+    def _holds(self, text: str) -> bool:
+        """Whether one typed line waits here, because saying it now would ask for a second turn.
+
+        A message is what starts a turn, and the message is known by what the line came to: a line that is
+        not a word is one, and so is a longer message written in an editor. Everything else — a read, a
+        policy, a word about sessions — is answered whether a turn is running or not, so it goes at once.
+        """
+        if not self._running_turns and not self._queued:
+            return False
+        decoded = decode(text, self.catalog, session=self.session)
+        command = decoded.command if isinstance(decoded, Runs) else None
+        if not isinstance(command, Submit) and not isinstance(decoded, Composes):
+            return False
+        return self._kept(text)
+
+    def _kept(self, text: str) -> bool:
+        """Hold one message that has nowhere to go yet, and answer whether it is waiting.
+
+        Whether anything is in the way is this client's own knowledge: it watched every ``TurnStarted``
+        and every ``TurnFinished`` of this conversation, so nothing has to be asked.
+        """
+        if not self._running_turns and not self._queued:
+            return False
+        self._queued.append(text)
+        waiting = len(self._queued)
+        self._say_later(notice(f"{waiting} message{'s' if waiting > 1 else ''} waiting for the turn to end"))
+        self._released()
+        return True
+
+    def _released(self) -> None:
+        """Send the oldest message that was waiting, when this session has nothing running.
+
+        One at a time: the message that goes starts a turn of its own, and the rest wait for that one to
+        end. That is what keeps the order they were said in without a second turn being asked of a kernel
+        that refuses one.
+        """
+        if self._running_turns or not self._queued:
+            return
+        _ = self._send(self._message(self.session, self._queued.pop(0)))
+
     async def _said(self, line: str) -> int | None:
         """One line's meaning, and the exit code it earns if the connection was gone.
 
@@ -1162,6 +1247,9 @@ class App:
             case Composes(session=session):
                 composed = await self.editor.compose()
                 if isinstance(composed, Typed):
+                    if self._kept(composed.text):
+                        # A longer message is a message: a turn in front of it is the same reason to wait.
+                        return None
                     return None if await self._command(self._message(session, composed.text)) is not None else GONE
                 return None
             case _ as other:

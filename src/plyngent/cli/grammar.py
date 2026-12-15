@@ -362,6 +362,10 @@ def help_text(catalog: Catalog) -> str:
         refused = "; ".join(f"{tag} ({why})" for tag, why in catalog.withheld.items())
         lines.append(f"No word here for {refused}")
     lines.append("Anything else you type is a message")
+    lines.append(
+        "A message said while a turn is running waits for that turn to end; Ctrl+T says the line to the "
+        "turn that is running instead, and Ctrl+C stops it"
+    )
     return "\n".join(lines)
 
 

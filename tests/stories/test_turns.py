@@ -147,12 +147,17 @@ async def test_a_call_runs_and_the_model_reads_what_it_said(story_with: Scripted
 
 
 async def test_a_second_message_is_refused_while_a_turn_is_running(story_with: Scripted) -> None:
+    """The kernel refuses a second turn however the message arrives, which is what the client holds lines for.
+
+    A client typing finds this out before the message goes (:meth:`_hold`), so this one is sent straight
+    down the connection: the rule is the kernel's, and a client that queues is one client.
+    """
     held = Held(text("about time"))
     story = await story_with(held)
 
     await story.type("a first thought")
     await story.until("Turn 1 started")
-    await story.type("and another")
+    assert story.client.submit(Submit(session=story.session, text="and another"))
     await story.until("Turn refused: a turn is already running")
 
     assert story.screen() == (
@@ -164,6 +169,60 @@ async def test_a_second_message_is_refused_while_a_turn_is_running(story_with: S
     await story.finished(1)
 
     assert story.screen()[-2:] == ("about time", "Turn 1 finished")
+
+
+async def test_a_message_typed_while_a_turn_runs_waits_and_then_goes(story_with: Scripted) -> None:
+    """Enter sends a message, and during a turn that message waits here instead of being refused.
+
+    It goes when the turn in front of it ends, one per turn: the message that goes starts the next turn,
+    and a refusal would have thrown the line away for a rule this client knows before sending.
+    """
+    held = Held(text("about time"))
+    story = await story_with(held, text("the second answer"))
+
+    await story.type("a first thought")
+    await story.until("Turn 1 started")
+    await story.type("and another")
+    await story.wrote("1 message waiting for the turn to end")
+
+    assert story.notices()[-1] == "1 message waiting for the turn to end", "the line is waiting, and it says so"
+    assert not [row for row in story.screen() if row.startswith("Turn 2")], "no second turn was asked for"
+
+    held.ready.set()
+    await story.finished(1)
+    await story.finished(2)
+
+    assert [row for row in story.screen() if row.startswith("Turn ")] == [
+        "Turn 1 started (chat)",
+        "Turn 1 finished",
+        "Turn 2 started (chat)",
+        "Turn 2 finished",
+    ], "and it went the moment the turn in front of it was over"
+    assert User(text="and another") in story.requests()[1].messages, (
+        "the second turn asks the model the line that was waiting, once"
+    )
+
+
+async def test_the_steer_key_says_the_line_to_the_turn_that_is_running(story_with: Scripted) -> None:
+    """The same line with the steer key on it joins turn 1, and nothing waits and no second turn starts."""
+    held = Held(text("the second answer"))
+    story = await story_with(calling("read", {"path": "notes.txt"}), held, text("the third answer"))
+    _ = (story.workspace / "notes.txt").write_text("one\ntwo\n", encoding="utf-8")
+
+    await story.type("read the note")
+    await story.until("Calling read")
+    await story.steer("and then say goodnight")
+    await story.until("read ok")
+
+    held.ready.set()
+    await story.finished()
+
+    assert not [row for row in story.screen() if "waiting" in row], "nothing was held: the line was a steer"
+    said = [message for message in story.requests()[2].messages if message == User(text="and then say goodnight")]
+    assert len(said) == 1, "the turn that was running read the line, at the seam between two of its rounds"
+    assert [row for row in story.screen() if "Turn 1 started" in row] == ["Turn 1 started (chat)"], (
+        "and no second turn was asked of a kernel that refuses one"
+    )
 
 
 async def test_a_line_said_to_a_running_turn_is_read_by_its_next_round(story_with: Scripted) -> None:

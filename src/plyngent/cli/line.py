@@ -107,8 +107,20 @@ class Preempted:
     buffer: str
 
 
-type Line = Typed | EndOfInput | Cancelled | Preempted
-"""What one read of the cursor came back with. Four cells, four different things to do."""
+@dataclass(frozen=True, slots=True)
+class Steered:
+    """The key that says a line to the turn in flight: the same line, meant to go now.
+
+    A message typed while a turn is running waits for it to end, because a second turn is refused as busy.
+    This one says the words belong to the turn that is running, and the kernel writes them into that turn
+    at the seam between two of its rounds.
+    """
+
+    text: str
+
+
+type Line = Typed | EndOfInput | Cancelled | Preempted | Steered
+"""What one read of the cursor came back with. Five cells, five different things to do."""
 
 
 class Stopped(Exception):  # noqa: N818 — the design's value is ``Stopped()``: a decision, not a fault
@@ -183,6 +195,8 @@ def answer_to(question: AnyAsk, line: Line | Picked) -> AnyAnswer | None:
             return line
         case Typed(text=text):
             return _from_text(question, text)
+        case Steered():
+            return None
         case EndOfInput():
             return unanswered(question, by=By.NOBODY)
         case Cancelled():
@@ -358,6 +372,8 @@ def _turned(took: Took, text: str) -> Line:
     match took:
         case Took.SAID:
             return Typed(text)
+        case Took.STEERED:
+            return Steered(text)
         case Took.TAKEN:
             return Preempted(text)
         case Took.CANCELLED:
@@ -554,11 +570,13 @@ class PromptEditor:
                 default=YES if question.default else NO,
             )
             match took:
-                case Took.SAID if picked.value == VIEW:
+                case Took.SAID | Took.STEERED if picked.value == VIEW:
                     reading = await self._screen.view(text="\n".join(code_lines(question)), language=question.language)
                     if reading is not Took.SAID:
                         return EndOfInput()
-                case Took.SAID:
+                case Took.SAID | Took.STEERED:
+                    # Nothing binds the steer key at a question, so that cell never arrives here: a line
+                    # given at a question is that question's answer, whichever key sent it.
                     return Typed("y" if picked.value == YES else "n")
                 case Took.TAKEN | Took.ENDED:
                     return EndOfInput()
@@ -580,7 +598,7 @@ class PromptEditor:
             default=question.default,
         )
         match took:
-            case Took.SAID:
+            case Took.SAID | Took.STEERED:
                 return Picked(
                     id=question.id,
                     value=choice.value,

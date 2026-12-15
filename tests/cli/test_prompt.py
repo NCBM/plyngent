@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING
 
 from prompt_toolkit.input import create_pipe_input
 
-from plyngent.cli.line import PromptEditor, Typed
+from plyngent.cli.line import PromptEditor, Steered, Typed
 from plyngent.wire.ask import Agreed, By, Confirmation, FreeText, Picked, Selection
 from tests.cli.console import console
 
@@ -91,6 +91,25 @@ async def test_a_line_being_typed_is_not_a_question_and_is_not_taken_back() -> N
 
         assert await asyncio.wait_for(reading, timeout=PATIENCE) == Typed("hello"), (
             "the line went on being read, and what was typed is what came back"
+        )
+
+
+async def test_the_key_that_steers_sends_the_line_as_one_meant_for_the_turn() -> None:
+    """Ctrl+T sends the line, and sends it as the one thing it is not by default: a steer.
+
+    Enter and Ctrl+T both end the line; which key it was is what the loop reads, because a message typed
+    during a turn waits for it to end while a steer joins it.
+    """
+    screen = io.StringIO()
+    with create_pipe_input() as keys:
+        editor = _editor(keys, screen)
+        reading = asyncio.create_task(editor.read_line())
+        await _until(lambda: "[work]" in screen.getvalue())
+
+        keys.send_text("go on\x14")
+
+        assert await asyncio.wait_for(reading, timeout=PATIENCE) == Steered("go on"), (
+            "the line came back as one to hand to the turn that is running"
         )
 
 

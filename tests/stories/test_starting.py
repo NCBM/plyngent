@@ -31,7 +31,10 @@ async def test_the_listing_is_the_kernels_own_table(story: Story) -> None:
 
     listing = story.notices()
     assert listing[0] == "Commands you can type:"
-    assert listing[-1] == "Anything else you type is a message"
+    assert listing[-2] == "Anything else you type is a message"
+    assert listing[-1].startswith("A message said while a turn is running waits for that turn to end"), (
+        "and the keys a person has while a turn runs are said where the keys are said"
+    )
     for word in ("/open", "/close", "/cancel", "/sessions", "/submit"):
         assert any(line.strip().startswith(word) for line in listing), word
     assert "The same commands, shorter: /new = /open" in listing

@@ -35,7 +35,7 @@ from plyngent import config as configured
 from plyngent.boot import DEFAULT_HOST, KERNEL_TRANSPORTS, Configured, Daemon, Installed, install
 from plyngent.cli.app import App
 from plyngent.cli.grammar import Catalog, build
-from plyngent.cli.line import Cancelled, EndOfInput, Line, Typed, answer_to
+from plyngent.cli.line import Cancelled, EndOfInput, Line, Steered, Typed, answer_to
 from plyngent.cli.offers import TERMINAL, ClientTools
 from plyngent.cli.render import DEFAULT_THOUGHTS, Thoughts, workspace_label
 from plyngent.cli.render import question as question_text
@@ -504,6 +504,10 @@ class Story:
     async def type(self, text: str) -> None:
         """Type a line and press Enter."""
         await self._say(Typed(text))
+
+    async def steer(self, text: str) -> None:
+        """Type a line and press the key that says it to the turn that is running."""
+        await self._say(Steered(text))
 
     async def press(self, key: str) -> None:
         """Press one of the keys the loop tells apart: ``ctrl-c`` interrupts, ``ctrl-d`` is done.
