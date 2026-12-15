@@ -172,7 +172,7 @@ async def test_a_second_message_is_refused_while_a_turn_is_running(story_with: S
 
 
 async def test_a_message_typed_while_a_turn_runs_waits_and_then_goes(story_with: Scripted) -> None:
-    """Enter sends a message, and during a turn that message waits here instead of being refused.
+    """Enter sends a message, and during a turn that message waits here.
 
     It goes when the turn in front of it ends, one per turn: the message that goes starts the next turn,
     and a refusal would have thrown the line away for a rule this client knows before sending.
@@ -441,7 +441,7 @@ async def test_ctrl_g_at_a_question_refuses_that_call_and_stops_only_the_turn_it
 
     What it may not be is a stop for later. The press is carried by the answer it gave, so the kernel
     reads a refused call and then a stopped turn — and the turn after it, which is a turn of its own, is
-    left alone instead of being stopped by a key somebody pressed over an earlier one.
+    left alone, and a key somebody pressed over an earlier question does not stop it.
     """
     story = await story_with(
         calling("delete_path", {"path": "notes.txt", "permanent": True, "intention": "take it back"}),
@@ -652,8 +652,8 @@ async def test_a_retry_does_not_make_a_call_that_already_ran(story_with: Scripte
 async def test_a_rate_limit_is_waited_out_as_long_as_the_endpoint_asked(story_with: Scripted) -> None:
     """A meter that says how long to wait outranks the ladder, and the wait is said before it starts.
 
-    The turn is stopped during the wait, so what is asserted is the sentence rather than a minute of
-    silence: the number on the screen is the one the endpoint sent.
+    The turn is stopped during the wait, so what is asserted is the sentence:
+    a minute of silence would prove nothing, the number on the screen is the one the endpoint sent.
     """
     story = await story_with(Failing(Failure.RATE, "local answered 429: slow down", after=90.0), text("it worked"))
 

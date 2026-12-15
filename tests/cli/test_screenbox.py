@@ -2,7 +2,7 @@
 
 The harness is where every claim about a screen is measured, so a sequence it does not understand is a claim
 nobody can make. The pager's design rests on taking the screen and giving it back as it was, and this is the
-mechanism that has to hold for that to be a fact rather than a hope.
+mechanism that has to hold for that to be a fact.
 
 These run on the grid directly and without a pty: a device would add nothing to what is arithmetic about
 cells, and the two lanes read the same grid anyway.

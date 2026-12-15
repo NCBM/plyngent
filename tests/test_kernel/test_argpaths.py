@@ -1,6 +1,6 @@
 """What a word of a command line is read as: a path this machine has, a place it does not, or neither.
 
-The whole point of this module is that it asks the filesystem instead of guessing from shape, so what is
+The whole point of this module is that it asks the filesystem, so what is
 asserted here is the answers that distinction gives: a real file, a destination whose directory is real,
 a word with nothing behind it, and the machine's own furniture — which is about where a path lands rather
 than about how it is spelled.

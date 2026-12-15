@@ -11,10 +11,13 @@ from __future__ import annotations
 
 import ast
 import importlib.metadata
+import io
 import pathlib
 import re
 import subprocess
 import sys
+import tokenize
+from collections.abc import Iterator
 from dataclasses import replace
 from types import ModuleType
 from typing import TYPE_CHECKING, Any, cast, get_args
@@ -169,7 +172,7 @@ def test_the_contract_depends_on_nothing_of_ours() -> None:
 KERNEL_PACKAGES = frozenset({"aiosqlite", "composat", "msgspec", "niquests", "platformdirs", "send2trash", "winpty"})
 """What the kernel and the composition root may import besides the standard library, by import name.
 
-Each is one line of the distribution's own dependencies, and that is checked rather than intended: a name
+Each is one line of the distribution's own dependencies, and that is checked: a name
 here that nobody installs is an import that works in this tree and fails at a person's install.
 """
 
@@ -189,7 +192,7 @@ what says the distribution is really a dependency.
 STDLIB = frozenset(sys.stdlib_module_names)
 """What the interpreter says is its own.
 
-Read rather than typed: a table written from memory is one that goes stale the first time a module is added
+Read from the interpreter: a table written from memory is one that goes stale the first time a module is added
 or removed, and the interpreter already has the answer.
 """
 
@@ -263,10 +266,10 @@ def test_importing_the_distribution_leaves_the_test_runner_out() -> None:
 def test_the_package_says_it_carries_its_own_annotations() -> None:
     """A second frontend reads this package's types, so the marker has to be in it.
 
-    The file is what tells a checker that an installed ``plyngent`` answers in annotations rather than
-    ``Any``: without it every signature this build wrote is thrown away at the other end, and the contract
-    is the one thing that is read from a distance. It sits in the package rather than in the build's
-    configuration so that the source tree and a wheel cannot disagree about it.
+    The file is what tells a checker that an installed ``plyngent`` answers in annotations:
+    without it every signature this build wrote is thrown away at the other end, and the contract
+    is the one thing that is read from a distance. It sits in the package, so the source tree and a
+    wheel cannot disagree about it.
     """
     marker = pathlib.Path(plyngent.__file__).parent / "py.typed"
 
@@ -595,7 +598,7 @@ def test_a_word_is_one_word_and_names_one_command() -> None:
     """The words are this client's, and the tags are the wire's: one entry apart, never the same thing.
 
     A word is what a person types, so it is one word; a tag may be anything the protocol needs. A command
-    this client does not spell says why, and the reason is a sentence rather than the tag spelled again.
+    this client does not spell says why, and the reason is a sentence.
     """
     catalog = _catalog()
     tags = {spec.name for spec in wire.command_specs()}
@@ -1258,7 +1261,7 @@ def test_a_result_that_did_not_finish_says_which_kind_of_trouble_it_met() -> Non
     The status is what the model is told and what a person's timeline shows; the kind is what a reader
     deciding the next move needs. So a ``Result`` carries both, the repair path names ``INTERRUPTED``
     because that is the one thing the log proves, and a row written before this field existed still
-    reads back with no kind rather than failing to decode.
+    reads back with no kind.
     """
     quiet = Result(call="c", tool="read", status=Status.OK)
     assert quiet.failure is None, "a call that finished has no kind of trouble"
@@ -1395,7 +1398,7 @@ def _keyword(call: ast.Call, name: str) -> ast.expr | None:
 
 
 def _states_a_clock(call: ast.Call) -> bool:
-    """Whether this call decides a deadline here, rather than forwarding one it was handed.
+    """Whether this call decides a deadline here.
 
     ``None`` is no deadline, and a bare name is somebody else's number — the four verbs of a connection
     are handed a clock by whoever asked them and pass it on unchanged, so what to justify is the site
@@ -1439,6 +1442,58 @@ def test_a_question_with_a_clock_of_its_own_says_what_that_clock_means() -> None
         assert isinstance(_keyword(node, "prompt"), ast.JoinedStr), (
             f"{where}: a deadline of its own has to reach the sentence, and only a sentence built here can"
         )
+
+
+def test_no_sentence_sets_one_reading_against_another() -> None:
+    """A docstring or a comment states its claim, and the claim stands on its own.
+
+    Four constructions stay out of what this tree writes — ``although``, ``rather than``, ``instead of`` and
+    ``not X but Y`` — because each of them answers a reading nobody made. What this reads is the prose of
+    every tree this checkout publishes or runs: a docstring and a ``#`` comment, the two places a sentence
+    about the code lives. A string the program draws is not prose, and it is left alone.
+    """
+    top = pathlib.Path(__file__).resolve().parents[1]
+    written = sorted(one for name in WRITTEN_HERE for one in (top / name).rglob("*.py"))
+    offenders: list[str] = []
+    for path in written:
+        if path.resolve() == pathlib.Path(__file__).resolve():
+            continue
+        for where, said in _prose(path.read_text(encoding="utf-8")):
+            offenders += [
+                f"{path.relative_to(top)}:{where}: {said.strip()[:70]}"
+                for word in AGAINST_ANOTHER_READING
+                if word.search(said)
+            ]
+    assert written, "the walk found no modules, so this asserts nothing"
+    assert offenders == [], "these sentences answer a reading nobody made"
+
+
+WRITTEN_HERE = ("src/plyngent", "tests", "extras", "tools")
+"""Every tree whose prose is held to this: what is published, what proves it, and what runs beside them."""
+
+
+AGAINST_ANOTHER_READING = (
+    re.compile(r"\balthough\b", re.IGNORECASE),
+    re.compile(r"\brather than\b", re.IGNORECASE),
+    re.compile(r"\binstead of\b", re.IGNORECASE),
+    re.compile(r"\bnot\b[^.;\n]{0,40}\bbut\b", re.IGNORECASE),
+)
+"""The four constructions the writing rules keep out, as the words that carry them."""
+
+
+def _prose(written: str) -> Iterator[tuple[int, str]]:
+    """Every docstring and every ``#`` comment in one module, as ``(line, text)``."""
+    tree = ast.parse(written)
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Module | ast.ClassDef | ast.FunctionDef | ast.AsyncFunctionDef):
+            continue
+        first = node.body[0] if node.body else None
+        if isinstance(first, ast.Constant) and isinstance(first.value, str):
+            for one, line in enumerate(first.value.splitlines()):
+                yield (first.lineno + one, line)
+    for part in tokenize.generate_tokens(io.StringIO(written).readline):
+        if part.type == tokenize.COMMENT:
+            yield (part.start[0], part.string)
 
 
 def test_a_question_put_to_a_person_starts_with_a_capital_letter() -> None:
@@ -1693,7 +1748,7 @@ LOCAL_ONLY = (
     "plan-timeouts-and-prune",
     "docs/archive",
 )
-"""The names of writing this checkout keeps beside the tree instead of in it.
+"""The names of writing this checkout keeps beside the tree.
 
 ``docs/`` is where the design record lives and it is excluded from the repository, so a reader of what is
 published cannot follow a reference into it. What a module or a test has to say about *why* something is
@@ -1705,7 +1760,7 @@ def test_no_code_names_a_document_the_repository_does_not_carry() -> None:
     """A reference a reader cannot follow is worse than none, so the source names only what is published.
 
     A requirement number fails the same way: it is a row of a file in ``docs/``, and a reader of the
-    repository has no rows. What this cannot catch is a document described rather than named — "the notes
+    repository has no rows. What this cannot catch is a document described — "the notes
     say so" — so keeping the rule means rewriting a citation into the reason it stood for. It does not read
     itself, since the names it forbids are the ones it holds.
     """

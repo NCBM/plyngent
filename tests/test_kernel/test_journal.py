@@ -737,7 +737,7 @@ async def test_a_prune_adds_the_text_it_took_out_to_the_weight(tmp_path) -> None
 async def test_a_charge_says_how_much_a_conversation_is_carrying(tmp_path) -> None:
     """``live`` is the provider's own count and ``room`` the line pruning starts at; both are replaced.
 
-    They are kept rather than worked out later, because they are what one endpoint said about one payload
+    They are kept, because they are what one endpoint said about one payload
     and no reading of the log can reach them again.
     """
     path = tmp_path / "journal.db"

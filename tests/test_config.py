@@ -159,7 +159,7 @@ def test_a_file_can_ask_for_no_limit_at_either_place_it_states_one(tmp_path: Pat
 
     No second shape is needed for it: ``[agent]`` states it for the program and a model's own row overrides
     it, exactly as a stated number does — and which rows may say it is the dialect's question, asked where
-    the file is read rather than at the first request.
+    the file is read.
     """
     path = _written(
         tmp_path,
@@ -700,8 +700,8 @@ def test_a_provider_and_a_dialect_that_do_not_pair_are_refused(tmp_path: Path) -
     """The pair is the implementation's to declare: it knows which wire format it answers in.
 
     ``bing`` is the one this build ships that no route may be configured with at all, so the pair it
-    refuses is every dialect — which is the same statement the test above makes about a route rather than
-    about the pairing. What matters here is the check itself: a route naming a provider that cannot speak
+    refuses is every dialect — which is the same statement the test above makes about a route,
+    now about the pairing. What matters here is the check itself: a route naming a provider that cannot speak
     its dialect is refused where the file is read, and the sentence names both.
     """
     path = _written(

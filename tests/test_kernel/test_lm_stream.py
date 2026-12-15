@@ -223,7 +223,7 @@ async def test_a_messages_stream_assembles_a_call_out_of_its_block() -> None:
 async def test_a_messages_stream_that_never_stops_is_a_stream_failure() -> None:
     """The frame that ends the message never came, so the answer is not one anything can be read from.
 
-    It is its own kind of trouble rather than a broken protocol: nothing about the request was wrong,
+    It is its own kind of trouble: nothing about the request was wrong,
     and the same request asked again may answer. That is what the retry decides on.
     """
     body = b'event: message_start\ndata: {"type":"message_start","message":{}}\n\n'

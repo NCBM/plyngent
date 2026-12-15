@@ -1,4 +1,4 @@
-"""What a tool block costs a conversation, read off a journal rather than guessed at.
+"""What a tool block costs a conversation, read off a journal.
 
     tools/disclosure_cost.py [--workspace DIR | --journal FILE] [--session ID]
 
@@ -20,7 +20,7 @@ Three things are printed, and each is a different reading of the same rows:
 Steady is the other side of it, and the pair is only meaningful together: a prefix is also broken by a
 compaction, by thinking being trimmed, and by anything else that moves
 :attr:`~plyngent.kernel.session.Session.prompt_plan_epoch` — which is why a row whose *plan* moved is
-counted apart from both rather than folded into either.
+counted apart from both.
 """
 
 from __future__ import annotations
@@ -80,7 +80,7 @@ def _rows(session: str, rows: Sequence[Usage]) -> list[Charged]:
     tools_epoch, plan_epoch = 0, 0
     for row in rows:
         # The pair is written on the row as one number and the plan's other; a row that predates both is
-        # zero, and there is nothing to compare it with, so it starts the comparison rather than breaking it.
+        # zero, and there is nothing to compare it with, so it starts the comparison.
         moved = bool(out) and row.tools_epoch != tools_epoch
         planned = bool(out) and row.plan_epoch != plan_epoch
         out.append(

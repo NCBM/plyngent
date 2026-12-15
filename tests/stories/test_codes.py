@@ -245,7 +245,7 @@ async def test_a_program_that_calls_past_its_budget_is_stopped_and_says_so(story
 
 
 async def test_a_result_can_be_read_as_a_value_and_its_handle_given_back(story_with: Scripted) -> None:
-    """What a step answers is an object, so a program asks it questions instead of scraping its text."""
+    """What a step answers is an object, so a program asks it questions."""
     code = """\
 big = read(path="big.txt", limit=100000)
 print(big.status, big.ok, big.failure == "", len(big.documents))

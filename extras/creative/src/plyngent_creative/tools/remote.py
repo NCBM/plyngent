@@ -49,7 +49,7 @@ async def checked(path: Path) -> tuple[checks.Report, ...]:
     """Run the checks over one plugin in a child process, and answer what it said.
 
     The child is started with ``-I`` so that nothing about this process's import path changes what the plugin
-    sees, and ``-m`` names the module above rather than a string of code: a bootstrap written as a line is a
+    sees, and ``-m`` names the module above: a bootstrap written as a line is a
     line nobody type-checks and nobody tests.
     """
     process = await asyncio.create_subprocess_exec(

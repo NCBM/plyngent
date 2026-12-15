@@ -112,7 +112,7 @@ class Grid:
 
     @property
     def alternate(self) -> bool:
-        """Whether what stands on this grid is the alternate screen rather than the main one."""
+        """Whether what stands on this grid is the alternate screen."""
         return self._other is not None
 
     def feed(self, text: str) -> None:
@@ -199,7 +199,7 @@ class Grid:
         """Show the other buffer, putting this one away with the cursor it was left at.
 
         What is put away comes back as it stood; what was left behind does not — taking the screen again is
-        a blank screen, so the buffer let go of on the way out is dropped rather than kept. A terminal does
+        a blank screen, so the buffer let go of on the way out is dropped. A terminal does
         not nest these either: asking for the screen already showing changes nothing, which is what keeps a
         stray sequence from trading the two buffers for ever.
         """
@@ -341,7 +341,7 @@ class Screenbox:
     def raw(self) -> str:
         """Everything written to this device so far, escape sequences and all.
 
-        For the one claim that is about bytes rather than rows: that the plain lane was handed no escape code
+        For the one claim that is about bytes: that the plain lane was handed no escape code
         at all.
         """
         if self._grid is None:

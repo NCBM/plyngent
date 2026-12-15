@@ -195,7 +195,7 @@ def _changing_all_four() -> Reply:
 
 async def test_four_calls_asked_at_once_reach_the_person_one_at_a_time(story_with: Scripted) -> None:
     """One cursor, four questions: each clock starts when the prompt takes the question, so a person
-    answers all four instead of the ones behind the first expiring unseen.
+    answers all four, so none is left behind a clock that runs out unseen.
     """
     story = await story_with(_changing_all_four(), text("done"))
     for name in _FOUR:
@@ -218,7 +218,7 @@ async def test_four_calls_asked_at_once_reach_the_person_one_at_a_time(story_wit
 
 async def test_when_nobody_answers_four_questions_each_waits_its_own_turn(story_with: Scripted) -> None:
     """Nobody at the keyboard: each question waits its own grade, one after another, and every one of
-    them is a deadline rather than a question put to nobody.
+    them is a deadline.
     """
     story = await story_with(_changing_all_four(), text("done"), grades=Grades(confirm=0.05))
     for name in _FOUR:
@@ -397,7 +397,7 @@ async def test_carrying_the_answers_into_the_copy_is_said_on_the_command(story_w
 
 
 async def test_a_program_on_the_command_line_is_a_block_below_the_sentence(story_with: Scripted) -> None:
-    """A ``-c`` program is a block, and a block is read under the question rather than inside it.
+    """A ``-c`` program is a block, and a block is read under the question.
 
     Forty lines read out in the sentence would be a question nobody finishes, and every client that shows
     the code puts the same text whole below the sentence it belongs to. So the sentence names the command

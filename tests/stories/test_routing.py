@@ -508,8 +508,8 @@ async def test_the_model_word_says_what_answers_and_what_could(story_with: Scrip
 async def test_the_route_word_says_which_endpoint_answers_and_which_there_are(story_with: Scripted) -> None:
     """one word, one sentence and one table, and the table is the kernel's answer.
 
-    ``/route`` is what this conversation asks, and it is a read of the route table rather than of the
-    model table: a route that describes no model still has a name and a dialect, and "where am I being
+    ``/route`` is what this conversation asks, and it is a read of the route table:
+    a model table, a route that describes no model still has a name and a dialect, and "where am I being
     answered" does not depend on whether the file said which ids it has.
     """
     routes = [
@@ -576,7 +576,7 @@ async def test_a_client_with_nobody_to_ask_lists_the_models_it_could_have_meant(
     """a pipe is not a person, so the run says which ids there are and lets the turn refuse.
 
     The kernel's own refusal is what a turn with no model gets; this line exists so the person who reads
-    the output knows what to type next, and so a script fails instead of waiting.
+    the output knows what to type next, and so a script fails.
     """
     route = Route(
         name="local",

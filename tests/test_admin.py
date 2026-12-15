@@ -441,7 +441,7 @@ async def test_a_kernel_that_is_answering_keeps_the_ledgers_to_itself(
     """Two writers of one ledger is the one thing an offline program cannot do.
 
     ``--force`` is the person saying they know: the program then works on the files anyway, which is the
-    state a machine is in when a kernel was killed rather than stopped.
+    state a machine is in when a kernel was killed.
     """
     data = tmp_path / "data"
     journal = await _ledger(data, tmp_path / "tree", room=1000)

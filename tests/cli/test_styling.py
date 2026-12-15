@@ -25,7 +25,7 @@ def test_the_prompt_and_a_question_are_not_left_with_no_style() -> None:
 
 
 def test_every_color_is_one_the_palette_knows() -> None:
-    """A misspelt color is a table that will not build, so the names are checked rather than trusted.
+    """A misspelt color is a table that will not build, so the names are checked.
 
     ``prompt_toolkit`` has no ``ansibrightwhite`` — the bright white is ``ansiwhite`` — and a table with
     one in it raises while the module is imported, which is a frontend that will not start.

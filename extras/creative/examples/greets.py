@@ -2,7 +2,7 @@
 
 ``Greets`` is one provider: it says which group it brings, what that group is for, and — when somebody asks
 — the tools themselves. The group is not in the table until a conversation asks for it, which is what makes
-it a provider rather than a tool set this program started with.
+it a provider, and not a tool set this program started with.
 
 Copy this file, rename the group and the tool, and the checks tell you what else has to be true.
 """

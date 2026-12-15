@@ -171,7 +171,7 @@ async def test_a_notice_on_the_other_stream_takes_the_region_down_too() -> None:
 
 @TERMINAL
 async def test_a_viewport_is_let_go_and_leaves_nothing_behind() -> None:
-    """``last5`` shows a thought and does not say it: what it showed is wiped rather than left standing."""
+    """``last5`` shows a thought and does not say it: what it showed is wiped."""
     with Screenbox(width=WIDTH, height=HEIGHT) as box:
         terminal, drawing = await _drawing(box)
         await terminal.paint(Painted(window=(Shown("a thought", "thought"), Shown("and more", "thought"))))
@@ -476,8 +476,8 @@ def test_the_replay_moves_and_erases_the_way_a_terminal_does() -> None:
     """The observer is observed, because a terminal read wrongly is a claim about nothing.
 
     Each of the rules below is one the tests above lean on, and each of them is a place where reading bytes as
-    a picture goes wrong: a wrap that has not happened yet, an erase that starts at the cursor rather than at
-    the row, and a row falling off the top of a full terminal.
+    a picture goes wrong: a wrap that has not happened yet, an erase that starts at the cursor,
+    and a row, a row falling off the top of a full terminal.
     """
     grid = Grid(width=5, height=3)
 

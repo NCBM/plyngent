@@ -51,8 +51,8 @@ def test_both_gates_open_is_the_only_way_a_round_marks_what_is_held_back() -> No
 def test_force_is_the_switch_that_spends_the_prefix_on_a_wire_that_cannot_defer() -> None:
     """``force`` asks for deferral where it is possible and takes the growing list where it is not.
 
-    It is the one value that produces ``grows``: a person saying the cache may be spent rather than the
-    block grown, which is how chat took part before the switch had three values.
+    It is the one value that produces ``grows``: a person saying the cache may be spent,
+    with the block grown, which is how chat took part before the switch had three values.
     """
     open_caps = _caps(tool_update=ToolUpdate.IN_HISTORY)
 

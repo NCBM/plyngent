@@ -72,10 +72,10 @@ if TYPE_CHECKING:
 
 WAIT_TRIES = 1000
 """How many short pauses a story may spend waiting for one thing, and how long each pause is.
-A bounded count of pauses rather than a deadline: what is waited for is a line arriving, a session
+A bounded count of pauses: what is waited for is a line arriving, a session
 being admitted, a turn stopping. The journal writes on a thread, so a step hands the work over and
 waits for it to report back, and a spin of ``sleep(0)`` never lets that thread run; the pause is what
-lets the work happen at all. It is a count rather than a deadline, which is why it can afford to be
+lets the work happen at all. It is a count, which is why it can afford to be
 generous: what is being waited for is a thread being scheduled, and that is a fact about the machine
 this suite runs on.
 """
@@ -357,7 +357,7 @@ class Story:
 
         ``once`` is the one message a run sends in place of reading lines (``-p``), and ``None`` is the
         ordinary run: a story about a script's shape says what it would say here. ``debug`` is the flag of
-        the same name: what a frontend says about a run instead of drawing it.
+        the same name: what a frontend says about a run.
 
         ``typed`` is a line already in the queue when the program starts, which is a pipe written in one
         go: a person's first line arrives after the screen has said where the conversation stands, and a
@@ -855,7 +855,7 @@ class Story:
         ``Turns`` is the kernel's own answer to "is this conversation working", and it is the one fact a
         client cannot work out for itself: a turn ends by an event, and events go to the connection that
         attached last, which on a daemon is not always the one that typed. So a story that typed on one
-        connection and reads on another waits here rather than on a screen it will never be shown.
+        connection and reads on another waits here.
         """
         for _ in range(WAIT_TRIES):
             try:

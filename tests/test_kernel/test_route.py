@@ -245,7 +245,7 @@ def test_a_conversation_asks_for_a_model_and_the_route_answers_with_its_caps() -
     The table is a description and not an admission list, so the only empty name that is nothing to ask
     is the empty one: a conversation that never chose has no id for a request to carry, and choosing one
     is the client's business. An id nobody described is a model nothing is known about, and the caps it
-    is asked with are the file's ``[agent]`` defaults rather than a refusal.
+    is asked with are the file's ``[agent]`` defaults.
     """
     fallback = Caps(max_output=512)
     route = Route(

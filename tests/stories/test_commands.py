@@ -1,7 +1,7 @@
 """Saying things: a typed line, a composed one, and the commands that are about sessions.
 
 Each story waits for the line it reads: a turn is a background piece of work, and a listing is this
-client's own row, so "the program has answered" is a thing a story says rather than assumes.
+client's own row, so "the program has answered" is a thing a story says.
 """
 
 from __future__ import annotations

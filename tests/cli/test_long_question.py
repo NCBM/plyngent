@@ -5,7 +5,7 @@ The pieces are tested where they live — the reading in :mod:`tests.cli.test_te
 never printed, ``View`` hands the terminal to a pager, and the question comes back with the same three
 answers once the pager has given the screen up.
 
-So this drives the editor's own ask over a pty, and reads back rows rather than bytes.
+So this drives the editor's own ask over a pty, and reads back rows.
 """
 
 from __future__ import annotations

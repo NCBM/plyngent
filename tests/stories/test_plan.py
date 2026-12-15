@@ -122,7 +122,7 @@ async def test_a_command_nobody_can_prove_read_only_still_asks(story_with: Scrip
 
 
 async def test_a_question_nobody_answers_in_time_is_a_no(story_with: Scripted) -> None:
-    """The deadline is the kernel's, so a run with nobody in front of it refuses rather than waiting."""
+    """The deadline is the kernel's, so a run with nobody in front of it refuses."""
     story = await story_with(
         calling("write_file", {"path": "notes.txt", "content": "fresh\n"}),
         text("understood"),

@@ -658,7 +658,7 @@ async def test_the_caller_says_what_its_silence_means_and_the_level_only_when_it
 
     The round wall is the case that made this a field: a ``routine`` question whose silence is *not* a
     yes, because an unattended run must not keep going past the wall it was given. What the client is
-    handed says that, and it is one word at the call site rather than an entry in a table.
+    handed says that, and it is one word at the call site.
     """
     link = _link()
     try:

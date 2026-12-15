@@ -73,7 +73,7 @@ async def test_a_provider_that_raises_is_the_sentence_and_not_a_traceback() -> N
     """A group that will not come up is the ordinary broken plugin, and what it raised is what an author reads.
 
     The check survives it: the run answers the sentence and the suite goes on, which is what makes a plugin
-    that raises a fact about the plugin instead of a failure of the checker. The shape check is not run at
+    that raises a fact about the plugin. The shape check is not run at
     all, because there is nothing to read a shape off.
     """
     reports = await run(_subject("raises"))
