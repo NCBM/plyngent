@@ -1,4 +1,4 @@
-# The plyngent wire, version 1
+# The plyngent wire, version 2
 
 This is the contract two programs agree on when one of them is this kernel. It is written for the
 program on the other side — a frontend with buttons, a plugin that replaces somebody else's kernel with
@@ -8,6 +8,8 @@ own.
 
 **Version.** `KernelManifest.protocol_version` and `Bind.protocol_version` both carry it. Two ends
 compare and neither adapts: a shape this document does not describe is not one either side may read.
+`1.0.0a3` spoke version 1; version 2 added the `settled` frame and the `by` every answer carries, and no
+release has spoken it yet, so the release that does carries that one jump.
 
 ## Frames
 
