@@ -153,6 +153,11 @@ cannot be popped, and a stack holding one cannot be cleared, until it is `done` 
 else can unlock it. `wait` is the other call here:
 it hands the turn over to a person for a while and answers what they did — wrote a line, pressed enter, or
 said nothing at all.""",
+    Group.SUBAGENT: """\
+Other conversations doing work of their own: `subagent_list` shows the children this conversation has
+made, what each one is doing, and which branch it works on. A child has its own context and its own
+place in the log, and the listing is all one child may know about a sibling. Numbers are per parent and
+never reused, so a number you read here keeps meaning the child it named.""",
     Group.SKILLS: """\
 Skills are instruction directories somebody installed for this machine. Read the one you mean with
 `skill_read` before following it, and reach for `skill_list` or `skill_search` when the catalog above is

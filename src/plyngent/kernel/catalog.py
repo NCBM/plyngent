@@ -36,7 +36,7 @@ from typing import TYPE_CHECKING
 
 from plyngent.kernel.client import CLIENT
 from plyngent.kernel.model import ToolDecl
-from plyngent.kernel.tools import code, document, fs, meta, net, process, session, skills, vcs
+from plyngent.kernel.tools import code, document, fs, meta, net, process, session, skills, subagent, vcs
 from plyngent.kernel.toolspec import Mutation, ToolSpec
 from plyngent.kernel.words import plural
 
@@ -51,6 +51,7 @@ BUILTIN: tuple[ToolSpec, ...] = (
     *net.SPECS,
     *process.SPECS,
     *session.SPECS,
+    *subagent.SPECS,
     *vcs.SPECS,
 )
 """Every tool this kernel has, as the modules declare them.

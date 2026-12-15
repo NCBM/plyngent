@@ -33,7 +33,7 @@ from plyngent.kernel.pty.registry import PtyRegistry  # noqa: TC001
 from plyngent.kernel.retry import DEFAULT_RETRY_DEPTH
 from plyngent.kernel.running import DEFAULT_RUNNING, Running
 from plyngent.kernel.skills import Skills  # noqa: TC001
-from plyngent.kernel.subagents import Quota
+from plyngent.kernel.subagents import Nursery, Quota
 from plyngent.kernel.trail import Notice, TrimOldThinking
 from plyngent.kernel.turn import (
     DEFAULT_DEPTH,
@@ -105,9 +105,9 @@ class Host(Component):
     # number is a budget for the process: `[turn] running` is what this machine will do at once, whichever
     # client asked.
     running: Running
-    # How many subagents one conversation on this host may hold, and how many it may open before each new
-    # one asks a person at `DANGER`. The number is the tree's, and the count is each conversation's own.
-    subagents: Quota
+    # The children this host's conversations have made, and the count each conversation is held to. One
+    # value for the whole host, because two connections are two doors into the same conversations.
+    nursery: Nursery
     # How many times one turn may ask the model before it reaches a wall, and whether the wall asks the
     # person first. `0` is "this program never said", so a turn ends when the model is done, and no
     # count stops it; the wall itself is counted per turn, which is why only the policy lives here.
@@ -196,7 +196,7 @@ class Host(Component):
         self.goals = goals
         self.depth = depth
         self.goal_depth = goal_depth
-        self.subagents = Quota() if subagents is None else subagents
+        self.nursery = Nursery(Quota() if subagents is None else subagents)
         self.plan_wait_edit_seconds = plan_wait_edit_seconds
         self.truncation_continues = truncation_continues
         self.retry_depth = retry_depth

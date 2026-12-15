@@ -147,8 +147,8 @@ async def test_a_group_that_does_not_exist_yet_is_named_and_not_offered(story_wi
     first = story.requests()[0]
     assert "acme_echo" not in {tool.name for tool in first.tools}, "a group nothing has made is not offered"
     assert _index(first) == (
-        "7 more groups (23 tools): code(1), document(1), fs(8), net(1), process(6), session(1), vcs(5) — "
-        "use tool_require(group=…) to add one\n"
+        "8 more groups (24 tools): code(1), document(1), fs(8), net(1), process(6), session(1), subagent(1), "
+        "vcs(5) — use tool_require(group=…) to add one\n"
         "1 group can be brought in: acme (the account's own tools)"
     )
     assert provider.calls == 0, "nobody asked, so nothing was built"

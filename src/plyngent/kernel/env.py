@@ -40,6 +40,7 @@ if TYPE_CHECKING:
     from plyngent.kernel.reads import Reads
     from plyngent.kernel.session import Plan, Session, TurnCtx
     from plyngent.kernel.skills import Skills
+    from plyngent.kernel.subagents import Nursery
     from plyngent.kernel.toolresult import ToolResult
     from plyngent.kernel.workspace import Workspace
     from plyngent.wire.ask import AnyAnswer, AnyAsk, AskSite
@@ -321,6 +322,16 @@ class Env:
         """Where a body too long for the conversation is kept. Granted by :attr:`Res.DOCUMENT`."""
         self._granted(Res.DOCUMENT, "documents")
         return self._ctx.host.documents
+
+    @property
+    def nursery(self) -> Nursery:
+        """The children this conversation has made, and the count it is held to.
+
+        The host's, so a child opened through one connection is the same child through another: what it
+        answers is a fact about the conversation, which no connection owns.
+        """
+        self._granted(Res.SUBAGENT, "nursery")
+        return self._ctx.host.nursery
 
     @property
     def skills(self) -> Skills:

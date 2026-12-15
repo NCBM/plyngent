@@ -58,6 +58,10 @@ class Res(Flag):
     """The tool set itself: what exists, what this session can reach, what it has not been shown. The
     one resource whose subject is the tools themselves.
     """
+    SUBAGENT = 1 << 10
+    """The other conversations this one has made: their numbers, their branches, and what each is doing.
+    A resource of its own, because a child is not a path and not this conversation's history.
+    """
     SKILLS = 1 << 9
     """The skills this host can read, and the one root a new one is written under. A resource of its own,
     because a skill is not a path in the workspace: it is reached through the store that discovered it,
@@ -135,6 +139,8 @@ class Group(StrEnum):
     VCS = "vcs"
     SESSION = "session"
     SKILLS = "skills"
+    SUBAGENT = "subagent"
+    """The children one conversation has made: what they are doing, and what they came back with."""
 
 
 class Posture(StrEnum):
