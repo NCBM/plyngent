@@ -344,7 +344,6 @@ _namespace.update(
 )
 
 _generated = "\n".join(_source(name) for name in _tools if _callable(name))
-_generated = "\n".join(_source(name) for name in _tools if _callable(name))
 if _generated:
     exec(compile(_generated, "<tools>", "exec"), _namespace)
 
