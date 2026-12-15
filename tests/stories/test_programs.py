@@ -139,9 +139,12 @@ async def test_a_branch_that_is_never_reached_is_never_asked_about(story_with: S
 
     (_, ran) = story.requests()
     assert [question.prompt.split("?")[0] for question in story.questions()] == [
-        "Run sh -c 'exit 1'",
-        "Run sh -c 'echo second'",
+        "Run sh -c '<script>'",
+        "Run sh -c '<script>'",
     ], "one question per node that ran, and the skipped branch's program was never put to anybody"
+    assert [question.executable_code for question in story.questions()] == ["exit 1", "echo second"], (
+        "each question carries the program it is about, which is the block below its sentence"
+    )
     assert told(ran).count("cmd=") == 2, "both top-level commands ran, and the branch did not"
     assert (story.workspace / "x.txt").exists()
 

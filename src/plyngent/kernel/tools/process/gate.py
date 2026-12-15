@@ -100,10 +100,10 @@ class CommandGate:
         hooks = hooks_of(node.argv, self.env, cwd=cwd) if self.workspace.config.hook_review else None
         extra = tuple(Reason(Review.OVERWRITE, display(one, root=cwd)) for one in over)
         shown = "\n\n".join(part for part in (code.text, _contents(over, self.env, cwd=cwd)) if part)
-        if shown:
-            # What is shown may be more than the code — a file about to be replaced, a hook — and then it is
-            # not one language any more, so only a block that is the code keeps the name of one.
-            code = Code(text=shown, language=code.language if not over else "")
+        if over:
+            # What is shown is more than the code then — a file about to be replaced — so it is not one
+            # language any more, and no position on the command line says where the whole of it came from.
+            code = Code(text=shown, language="")
         self._suggest(node.argv)
         refused = await self._allowed(node.argv, code=code, hooks=hooks, extra=extra)
         if refused is not None:
@@ -302,7 +302,7 @@ async def agreed(
             plan=plan,
         )
         if not answer.accepted:
-            return _refusal(answer, about=f"running {shlex.join(argv)}", plan=plan.on)
+            return _refusal(answer, about=f"running {_spelled(argv, about)}", plan=plan.on)
         if unread is not None and not plan.on and not isinstance(verdict, NeedsHuman):
             env.workspace.commands.trust(unread.key)
             # Written down where the rest of what this tree agreed to lives: a hook read once is not read
@@ -363,6 +363,33 @@ async def _asked(env: Env, prompt: str, *, plan: Plan, text: str = "", language:
     return as_agreed(await env.ask(question, at="gate"))
 
 
+PLACEHOLDER = "<script>"
+"""What a question puts where a command line carries a program of its own.
+
+A sentence on a screen names the command; a ``python -c`` line names a program of arbitrary length, and the
+person reads it below the question as the block it is. The text is kept out of the sentence because a
+sentence is a line, and because the block below is where it can be read whole.
+"""
+
+
+def _spelled(argv: Sequence[str], code: Code) -> str:
+    """The command line as a question says it, with an interpreter's own program left to the block below.
+
+    ``spelled_at`` counts into the command with its wrappers taken off (``sudo``, ``env`` and the like), so
+    the same walk answers where the program sits on the line the question is about. It sits at the tail of
+    that argument either way — alone after ``-c``, or written on after it — and what stays is the option.
+    A code that came from a file, from a node's input or from somewhere else says nothing about this line
+    and leaves it whole.
+    """
+    if not code.spelled_at:
+        return shlex.join(argv)
+    at = len(argv) - len(unwrap_command(argv).command) + code.spelled_at
+    if at >= len(argv) or not argv[at].endswith(code.text):
+        return shlex.join(argv)
+    kept = argv[at][: len(argv[at]) - len(code.text)]
+    return shlex.join([*argv[:at], f"{kept}{PLACEHOLDER}", *argv[at + 1 :]])
+
+
 def _denylist_prompt(entry: str, *, where: str) -> str:
     """The question about one denylisted entry, saying what the call is doing it in.
 
@@ -380,7 +407,7 @@ def _review_prompt(argv: list[str], verdict: NeedsHuman | NeedsReview, *, where:
     says = "; ".join(_reason_says(reason, code) for reason in verdict.reasons)
     if not isinstance(verdict, NeedsReview):
         says = f"{says} — and {', '.join(map(repr, verdict.keys))} is on the command denylist"
-    return f"Run {shlex.join(argv)}{place}? {says}"
+    return f"Run {_spelled(argv, code)}{place}? {says}"
 
 
 def _reason_says(reason: Reason, code: Code) -> str:

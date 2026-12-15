@@ -113,7 +113,8 @@ async def test_a_command_nobody_can_prove_read_only_still_asks(story_with: Scrip
     (question,) = story.questions()
     assert isinstance(question, Confirmation)
     assert question.timeout == DEFAULT_PLAN_WAIT_EDIT_SECONDS, "the gate's question waits the program's deadline"
-    assert "Run sh -c 'echo one'" in question.prompt, "and it is the command, not the tool, that is asked about"
+    assert "Run sh -c '<script>'" in question.prompt, "and it is the command, not the tool, that is asked about"
+    assert question.executable_code == "echo one", "with the program itself as the block the question is about"
 
     await story.answer("n")
     await story.finished()

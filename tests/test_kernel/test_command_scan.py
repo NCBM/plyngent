@@ -242,9 +242,12 @@ def test_the_code_an_interpreter_runs_is_found_past_its_own_options() -> None:
 
 
 def test_the_code_an_interpreter_carries_on_its_line_is_the_code() -> None:
-    assert code_of(("bash", "-c", "echo hi")) == Code(text="echo hi", language="sh")
-    assert code_of(("node", "-e", "process.exit()")) == Code(text="process.exit()", language="javascript")
-    assert code_of(("ruby", "-I", "lib", "-e", "puts 1")) == Code(text="puts 1", language="ruby")
+    assert code_of(("bash", "-c", "echo hi")) == Code(text="echo hi", language="sh", spelled_at=2)
+    assert code_of(("node", "-e", "process.exit()")) == Code(text="process.exit()", language="javascript", spelled_at=2)
+    assert code_of(("ruby", "-I", "lib", "-e", "puts 1")) == Code(text="puts 1", language="ruby", spelled_at=4)
+    assert code_of(("node", "-eprocess.exit()")) == Code(text="process.exit()", language="javascript", spelled_at=1), (
+        "and an option a program is written on says which argument holds it"
+    )
 
 
 def test_an_interpreter_that_reads_its_program_from_its_input_says_so() -> None:

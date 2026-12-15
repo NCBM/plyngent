@@ -924,6 +924,13 @@ class Code:
     family that has none.
     """
 
+    spelled_at: int = 0
+    """Which argument of the command *text* came from, and ``0`` when it came from anywhere else.
+
+    A question that names the command must not read a program out loud, and this is the only thing that
+    says which argument to keep out of it: the text is the same string a person's own file could hold.
+    """
+
 
 def code_of(command: Sequence[str]) -> Code:
     """Where the text an interpreter is about to run comes from, read off one command.
@@ -949,8 +956,10 @@ def code_of(command: Sequence[str]) -> Code:
         answer = at
     elif at >= len(command):
         answer = Code(stdin=True)
+    elif syntax.bare:
+        answer = Code(text=command[at], spelled_at=at)
     else:
-        answer = Code(text=command[at]) if syntax.bare else Code(path=command[at])
+        answer = Code(path=command[at])
     # Said once, at the one place every answer passes through: where the code is comes from the walk, and
     # what it is written in comes from the family the walk looked it up in. An answer that names a file
     # carries no text to paint, so it says nothing.
@@ -988,7 +997,7 @@ def _past_option(command: Sequence[str], index: int, syntax: _Syntax) -> int | C
     token = command[index]
     value = command[index + 1] if index + 1 < len(command) else ""
     for answer in (
-        _code_at(token, value, syntax),
+        _code_at(token, value, syntax, index),
         _module_at(token, value, syntax),
         _script_at_option(token, index, syntax),
         _values_at(token, index, syntax),
@@ -1019,14 +1028,18 @@ def _flag_at(token: str, index: int, syntax: _Syntax) -> int | None:
     return index + 1
 
 
-def _code_at(token: str, value: str, syntax: _Syntax) -> Code | None:
-    """The code *token* carries as an option value, when it is one of the code options."""
+def _code_at(token: str, value: str, syntax: _Syntax, spelled: int) -> Code | None:
+    """The code *token* carries as an option value, when it is one of the code options.
+
+    The answer says which argument it read the text out of (``spelled_at``), because a question that names
+    the command has to keep a program out of its own sentence, and the option is where that program sits.
+    """
     for option in sorted(syntax.code):
         if token == option:
-            return Code(text=value) if value else Code(stdin=True)
+            return Code(text=value, spelled_at=spelled + 1) if value else Code(stdin=True)
         inline = _inline(token, option)
         if inline is not None:
-            return Code(text=inline)
+            return Code(text=inline, spelled_at=spelled)
     return None
 
 

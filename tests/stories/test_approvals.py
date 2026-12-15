@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING
 
 from plyngent.kernel.model import Call, Reply, Result
 from plyngent.kernel.trail import Consent
-from plyngent.wire.ask import Grades
+from plyngent.wire.ask import Confirmation, Grades
 from plyngent.wire.command import Inherit, Open, Submit
 from plyngent_creative.model import calling, text
 
@@ -394,6 +394,37 @@ async def test_carrying_the_answers_into_the_copy_is_said_on_the_command(story_w
     )
     await story.until("replaced 1 occurrence in notes.txt ('two' → 'three')")
     assert (story.workspace / "notes.txt").read_text(encoding="utf-8") == "three"
+
+
+async def test_a_program_on_the_command_line_is_a_block_below_the_sentence(story_with: Scripted) -> None:
+    """A ``-c`` program is a block, and a block is read under the question rather than inside it.
+
+    Forty lines read out in the sentence would be a question nobody finishes, and every client that shows
+    the code puts the same text whole below the sentence it belongs to. So the sentence names the command
+    with a placeholder where the program sits, and the program travels as the code the question is about —
+    which is also what a refusal names, since a refusal is a sentence too.
+    """
+    script = "\n".join(f"echo line {number}" for number in range(1, 41))
+    story = await story_with(
+        calling("execute", {"steps": [{"argv": ["python3", "-c", script]}], "intention": "count the lines"}),
+        text("it did not run"),
+    )
+    await story.require("process")
+
+    await story.type("run the script")
+    await story.answer("n")
+    await story.finished()
+
+    (asked,) = story.questions()
+    assert isinstance(asked, Confirmation), f"a program is put to a person as a confirmation: {asked!r}"
+    assert asked.executable_code == script, "the program is the block the question is about, whole"
+    assert "<script>" in asked.prompt, f"and the sentence says where it sits: {asked.prompt}"
+    assert "echo line" not in asked.prompt, "while no line of the program is read out in it"
+    refused = [row for row in story.screen() if "did not allow running" in row]
+    assert refused and all("echo line" not in row for row in refused), (
+        f"and the refusal names the command the same way: {refused!r}"
+    )
+    assert any("<script>" in row for row in refused), "with the placeholder still standing in for it"
 
 
 async def _written_once(story_with: Scripted) -> Story:

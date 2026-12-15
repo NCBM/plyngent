@@ -72,7 +72,10 @@ async def test_a_program_on_a_terminal_is_written_to_and_read_back(story_with: S
     (_, first, second, written, read, closed) = story.requests()
     opened, used = _session_id(first), _session_id(second)
     assert used != opened, "two terminals were opened, so neither number is the only one that could work"
-    asked = f"Run {shlex.join(shell)} on a terminal? sh runs code given on its own command line, and its code is below"
+    asked = (
+        f"Run {shlex.join([*shell[:-1], '<script>'])} on a terminal? sh runs code given on its own command line, "
+        "and its code is below"
+    )
     assert [question.prompt for question in story.questions()] == [
         asked,
         asked,
