@@ -307,7 +307,7 @@ class Retrying(Event, tag="retrying", frozen=True, kw_only=True):
     Said before the wait begins, because that is when a person needs it: a screen that went quiet for
     twenty seconds with nothing on it reads as a hang. ``attempt`` is which retry this is, counting
     from one, and ``depth`` how many this program allows — negative for "as many as it takes", which
-    is what makes ``1/4`` and ``1`` two different sentences rather than two spellings of one.
+    is what makes ``1/4`` and ``1`` two different sentences.
 
     It is not a record: what a retry did is the attempt row the turn writes when it fails, and what it
     found is the turn itself. This is the lane that only carries facts, and this one is about a wait

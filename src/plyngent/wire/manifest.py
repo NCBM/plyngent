@@ -119,7 +119,7 @@ def command_classes() -> tuple[type[Command], ...]:
 
     The table's own reading is :func:`command_specs`; this one is for a caller that needs the *classes*
     — the CLI builds one value per tag — because :data:`~plyngent.wire.command.AnyCommand` names
-    ``TreeCommand`` as an alias and ``get_args`` hands that alias back rather than flattening it.
+    ``TreeCommand`` as an alias and ``get_args`` hands that alias back, unflattened.
     """
     return tuple(cast("type[Command]", cls) for cls in _kinds(AnyCommand))
 
@@ -150,8 +150,7 @@ def _kinds(union: object) -> tuple[type[object], ...]:
     """Every kind a union is made of, with a named alias inside it spelled out.
 
     A union is one flat thing to a type checker and a tree to a reader: ``AnyQuery`` is ``TreeQuery |
-    Plugins`` here, and the six kinds are what a table is made of — so this walks the aliases rather than
-    trusting ``get_args`` to have flattened them.
+    Plugins`` here, and the six kinds are what a table is made of — so this walks the aliases itself.
     """
     kinds: list[type[object]] = []
     for one in get_args(getattr(union, "__value__", union)):

@@ -502,7 +502,7 @@ class Held(Struct, frozen=True, kw_only=True):
     ``held`` is the state, and ``why`` says what ended a hold — nobody said anybody was here for five
     seconds, the person left the question, or the answer came in. It is empty while ``held`` is true.
     ``for_seconds`` is how long this hold lasts, so a client paces its own deliveries from the kernel's
-    number instead of keeping a copy of it. The length is the kernel's to set and never the client's to
+    number, and it keeps no copy of it. The length is the kernel's to set and never the client's to
     ask for, which is why one delivery buys one short pause and never a longer one.
     """
 

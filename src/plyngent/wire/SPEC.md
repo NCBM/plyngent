@@ -281,9 +281,8 @@ Four questions, three answers, and a question's kind says which answer it admits
   covers a backlog as a whole; saying it twice starts nothing, and an id nobody is waiting on is dropped.
   A backlog that runs out answers
   `nobody`, never the level's fallback: a question put to nobody is not a question that was allowed.
-  A client with one cursor therefore sends `ready` with the prompt and not with the answer, which is
-  what makes four questions asked at once four questions, rather than the first one and three
-  unanswered ones.
+  A client with one cursor therefore sends `ready` with the prompt and not with the answer: that is
+  what makes four questions asked at once four questions, with none of them left unanswered.
 - **`wrote`** is on a `picked` only: what a person typed that nobody offered — the text written after the
   row they took, and, with `value`/`values` empty, the whole of an answer they wrote themselves. A client
   that has no way to write on a menu leaves it empty, and the answer is the option alone.

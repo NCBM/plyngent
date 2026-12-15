@@ -98,7 +98,7 @@ class Submit(Command, tag="submit", frozen=True, kw_only=True):
 
 
 class Steer(Command, tag="steer", frozen=True, kw_only=True):
-    """Say something to the turn that is running, instead of starting one.
+    """Say something to the turn that is running, so no turn of its own begins.
 
     A message said while a turn is in flight is about that turn's work, so it joins it: the turn reads
     what it has been told where its next round begins, and the words become one user row of this
