@@ -51,6 +51,7 @@ from plyngent.kernel.prompt import PromptPlan
 from plyngent.kernel.providing import DEFAULT_WAIT, Tools, ToolSet
 from plyngent.kernel.pty.broker import PtyBroker
 from plyngent.kernel.pty.registry import Limits, PtyRegistry
+from plyngent.kernel.subagents import Quota
 from plyngent.kernel.tools.net import net_specs
 from plyngent.kernel.tools.skills import skill_specs
 from plyngent.kernel.turn import Turn
@@ -193,6 +194,8 @@ class Configured(NamedTuple):
     """How much of the host its terminals may take."""
     turn: Turn = Turn()
     """How far one turn may go and how many run at once, as the one value `[turn]` is."""
+    subagents: Quota = Quota()
+    """How many children one conversation may hold, and how many it may open before each asks harder."""
     sandbox: WorkspaceConfig = WorkspaceConfig()
     """What a workspace refuses, and what it will not run unasked."""
     trash: bool = True
@@ -392,6 +395,7 @@ class _Kernel:
                         **program.turn.declared(),
                         "workspace_config": program.sandbox,
                         "trash_enabled": program.trash,
+                        "subagents": program.subagents,
                         "writing": program.writing,
                         "assume_public": program.assume_public,
                     },

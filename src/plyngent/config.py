@@ -67,6 +67,7 @@ from plyngent.kernel.resources import Root
 from plyngent.kernel.retry import DEFAULT_RETRY_DEPTH
 from plyngent.kernel.running import DEFAULT_RUNNING
 from plyngent.kernel.skills import Skills
+from plyngent.kernel.subagents import DEFAULT_QUOTA, Quota
 from plyngent.kernel.trail import TrimOldThinking
 from plyngent.kernel.turn import (
     DEFAULT_DEPTH,
@@ -284,6 +285,24 @@ class TurnFile(Struct, forbid_unknown_fields=True, kw_only=True):
             retry_depth=self.retry_depth,
             trim_old_thinking=self.trim_old_thinking,
         )
+
+
+class SubagentsFile(Struct, forbid_unknown_fields=True, kw_only=True):
+    """``[subagents]``: how many children one conversation may have, and when opening one asks harder.
+
+    ``quota`` bounds what stands open at once, and ``0`` is a conversation that opens none. ``open_quota``
+    bounds what one conversation may ever open at the ordinary question: past that count every new child
+    costs one at ``DANGER``. A file that states only ``quota`` gets twice it, because the two counts bound
+    different runs of the same thing and the second is the one worth a person's attention only once it
+    has happened a few times.
+    """
+
+    quota: Annotated[int, msgspec.Meta(ge=0)] = DEFAULT_QUOTA
+    open_quota: Annotated[int, msgspec.Meta(ge=0)] | None = None
+
+    def into_kernel(self) -> Quota:
+        """These two answers as the one value a conversation is counted against."""
+        return Quota(quota=self.quota, open_quota=self.open_quota)
 
 
 class JournalFile(Struct, forbid_unknown_fields=True, kw_only=True):
@@ -616,6 +635,7 @@ class ConfigFile(Struct, forbid_unknown_fields=True, kw_only=True):
     skills: SkillsFile | None = None
     pty: PtyFile | None = None
     turn: TurnFile | None = None
+    subagents: SubagentsFile | None = None
     sandbox: SandboxFile | None = None
     tools: ToolsFile | None = None
     trash: TrashFile | None = None
@@ -670,6 +690,9 @@ class Settings:
     skill_paths: tuple[Path, ...] = ()
     discover_skills: bool = True
     pty: Limits = field(default_factory=Limits)
+    subagents: Quota = field(default_factory=Quota)
+    """How many children one conversation may hold, and how many it may open before each one asks harder.
+    """
     turn: Turn = field(default_factory=Turn)
     """How far one turn may go, and how many of them this program runs at once — one value, because they
     are six answers to the same question and only ever travel together.
@@ -952,6 +975,7 @@ def _settings(
         discover_skills=skills.discover,
         pty=(parsed.pty or PtyFile()).into_kernel(),
         turn=(parsed.turn or TurnFile()).into_kernel(),
+        subagents=(parsed.subagents or SubagentsFile()).into_kernel(),
         sandbox=(parsed.sandbox or SandboxFile()).into_kernel(parsed.tools),
         trash=(parsed.trash or TrashFile()).enabled,
         journal=_resolved(journal.path, path) if journal.path else None,
@@ -1272,6 +1296,7 @@ def _from_the_file(*, root: Path | str | None, settings: Settings) -> Configured
         wait=settings.mcp.wait_seconds,
         pty=settings.pty,
         turn=settings.turn,
+        subagents=settings.subagents,
         sandbox=settings.sandbox,
         trash=settings.trash,
         # The one door back into the file this value was read from, and ``None`` for a program nobody

@@ -37,6 +37,7 @@ from plyngent.kernel.pty.registry import (
 from plyngent.kernel.retry import DEFAULT_RETRY_DEPTH
 from plyngent.kernel.running import DEFAULT_RUNNING
 from plyngent.kernel.skills import Skills
+from plyngent.kernel.subagents import Quota
 from plyngent.kernel.trail import TrimOldThinking
 from plyngent.kernel.turn import (
     DEFAULT_DEPTH,
@@ -92,6 +93,45 @@ def test_a_program_nobody_configured_is_the_one_this_tree_ships(tmp_path: Path, 
     assert settings.skill_paths == () and settings.discover_skills
     assert settings.journal is None
     assert settings.pty == Limits(), "the budgets this tree shipped with"
+
+
+def test_a_conversation_holds_four_subagents_unless_the_file_says_otherwise(tmp_path: Path, monkeypatch) -> None:
+    """Nobody configured is four open and eight opened: the count that raises a question is twice the other."""
+    monkeypatch.setattr(config, "default_path", lambda: tmp_path / "absent" / "config.toml")
+
+    settings = config.load()
+
+    assert settings.subagents == Quota()
+    assert settings.subagents.quota == 4
+    assert settings.subagents.openings == 8
+
+
+def test_the_file_counts_how_many_subagents_one_conversation_may_have(tmp_path: Path) -> None:
+    """Two numbers, and each is read as the count it is: what stands open, and what was ever opened."""
+    path = _written(tmp_path, "[subagents]\nquota = 2\nopen_quota = 7\n")
+
+    settings = config.load(path)
+
+    assert settings.subagents.quota == 2
+    assert settings.subagents.openings == 7
+    assert Quota(quota=2).openings == 4, "a file that states one number gets twice it"
+
+
+def test_a_conversation_may_be_allowed_no_subagent_at_all(tmp_path: Path) -> None:
+    """``0`` is a real answer here: the tool that opens a child is refused before anything is prepared."""
+    path = _written(tmp_path, "[subagents]\nquota = 0\n")
+
+    settings = config.load(path)
+
+    assert settings.subagents.quota == 0
+    assert settings.subagents.openings == 0
+
+
+def test_a_negative_subagent_quota_is_refused(tmp_path: Path) -> None:
+    path = _written(tmp_path, "[subagents]\nquota = -1\n")
+
+    with pytest.raises(config.ConfigError):
+        _ = config.load(path)
 
 
 def test_the_default_place_is_the_configuration_directory_of_this_program() -> None:
