@@ -4,7 +4,16 @@ from __future__ import annotations
 
 import pytest
 
-from plyngent.kernel.subagents import DEFAULT_QUOTA, NoRoom, Quota, Room, Tally
+from plyngent.kernel.subagents import (
+    DEFAULT_QUOTA,
+    Child,
+    NoRoom,
+    Nursery,
+    Quota,
+    Room,
+    State,
+    Tally,
+)
 
 
 def _opened(tally: Tally, count: int) -> list[Room]:
@@ -105,3 +114,87 @@ def test_two_refusals_the_file_can_state() -> None:
 def test_nothing_open_cannot_be_released() -> None:
     with pytest.raises(RuntimeError):
         Tally(Quota()).release()
+
+
+def _made(nursery: Nursery, parent: str, count: int, branch: str = "task") -> list[Child]:
+    """Make *count* children of *parent*, each with a place taken and kept, and answer the records."""
+    made: list[Child] = []
+    for at in range(count):
+        slot = nursery.tally(parent).place()
+        slot.keep()
+        made.append(nursery.record(parent, intention=f"task {at}", branch=branch))
+    return made
+
+
+def test_a_conversation_calls_its_children_by_numbers_it_never_gives_back() -> None:
+    nursery = Nursery(Quota(quota=4))
+
+    first, second = _made(nursery, "one", 2)
+    nursery.close("one", first.number)
+    third = _made(nursery, "one", 1)[0]
+
+    assert (first.number, second.number, third.number) == (1, 2, 3)
+    closed = nursery.find("one", 1)
+    assert closed is not None and closed.state is State.CLOSED, "a closed child is still readable by number"
+    assert [one.number for one in nursery.listing("one")] == [2, 3], "and it is out of the open list"
+    assert nursery.listing("one")[0].number == 2
+
+
+def test_two_conversations_count_and_number_their_own_children() -> None:
+    nursery = Nursery(Quota(quota=1))
+
+    _made(nursery, "one", 1)
+
+    assert nursery.tally("two").full is False, "the ceiling is a fact about one conversation"
+    assert _made(nursery, "two", 1)[0].number == 1, "and the numbers are per conversation too"
+
+
+def test_a_child_that_ended_keeps_its_place_until_it_is_closed() -> None:
+    nursery = Nursery(Quota(quota=1))
+    (child,) = _made(nursery, "one", 1)
+
+    nursery.settle("one", child.number, State.COMPLETED)
+
+    assert nursery.tally("one").open == 1, "an ended child is work nobody has read yet"
+    assert nursery.tally("one").full is True
+    nursery.close("one", child.number)
+    assert nursery.tally("one").open == 0
+
+
+def test_closing_a_child_twice_hands_back_one_place() -> None:
+    nursery = Nursery(Quota(quota=4))
+    (first, second) = _made(nursery, "one", 2)
+
+    nursery.close("one", first.number)
+    again = nursery.close("one", first.number)
+
+    assert again.state is State.CLOSED
+    assert nursery.tally("one").open == 1, "the second close released nothing"
+    assert nursery.find("one", second.number) is not None
+
+
+def test_a_closed_child_has_no_state_left_to_move() -> None:
+    nursery = Nursery(Quota())
+    (child,) = _made(nursery, "one", 1)
+    nursery.close("one", child.number)
+
+    with pytest.raises(RuntimeError, match="closed"):
+        nursery.settle("one", child.number, State.RUNNING)
+
+
+def test_a_number_no_child_of_this_conversation_has_is_a_lookup_error() -> None:
+    nursery = Nursery(Quota())
+
+    with pytest.raises(LookupError, match="no subagent 7"):
+        nursery.close("one", 7)
+
+
+def test_a_listing_is_the_children_still_open_in_the_order_they_were_made() -> None:
+    nursery = Nursery(Quota(quota=4))
+    made = _made(nursery, "one", 3)
+    nursery.settle("one", made[1].number, State.ASKING)
+
+    listed = nursery.listing("one")
+
+    assert [one.number for one in listed] == [1, 2, 3]
+    assert listed[1].state is State.ASKING

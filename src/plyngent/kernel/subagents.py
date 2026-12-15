@@ -19,7 +19,7 @@ comes to exist.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import StrEnum
 from typing import final
 
@@ -183,3 +183,135 @@ class Tally:
     def dropped(self) -> None:
         """Give back one place whose child never came to exist: the count that escalates does not move."""
         self._open -= 1
+
+
+class State(StrEnum):
+    """Where one child stands, in the words its parent is told.
+
+    ``STARTING`` is the moment between a place taken and the first round: a session being made, a workspace
+    being prepared. ``ASKING`` is a child stopped on a question its parent has to answer. The three ended
+    states are how it stopped, and ``CLOSED`` is the record after its place went back — a closed child is
+    kept because its transcript and its commits outlive the place it held.
+    """
+
+    STARTING = "starting"
+    RUNNING = "running"
+    ASKING = "asking"
+    COMPLETED = "completed"
+    FAILED = "failed"
+    CANCELLED = "cancelled"
+    CLOSED = "closed"
+
+
+ENDED = frozenset({State.COMPLETED, State.FAILED, State.CANCELLED})
+"""The states a child does not work in any more. Its place stays held until somebody closes it, because a
+child whose changes were never read is still a child somebody has to deal with.
+"""
+
+WORKING = frozenset({State.STARTING, State.RUNNING})
+"""The states a child is busy in. ``ASKING`` is neither: it is stopped, and what stops it is its parent."""
+
+
+@final
+@dataclass(frozen=True, slots=True)
+class Child:
+    """One subagent as its parent knows it: the number it is called by, and what it is doing.
+
+    ``intention`` is the parent's own one line about the task, which is what a group list shows a sibling
+    and what a person reads to know why this child exists at all.
+    """
+
+    number: int
+    intention: str
+    branch: str
+    state: State
+
+    def settled(self, state: State) -> Child:
+        """This record with its state moved, since a record is a value and a state moves by replacement."""
+        return replace(self, state=state)
+
+
+@final
+class Nursery:
+    """Every child this host's conversations have made, and the count each conversation is held to.
+
+    One value for the whole host, because two connections to one kernel are two doors into the same
+    conversations: a child opened through either is one child, and the ceiling is a fact about the
+    conversation rather than about the connection that asked.
+    """
+
+    __slots__ = ("_children", "_next", "_quota", "_tallies")
+
+    def __init__(self, quota: Quota) -> None:
+        self._quota = quota
+        self._tallies: dict[str, Tally] = {}
+        self._children: dict[str, dict[int, Child]] = {}
+        self._next: dict[str, int] = {}
+
+    @property
+    def quota(self) -> Quota:
+        """The two numbers every conversation here is counted against."""
+        return self._quota
+
+    def tally(self, parent: str) -> Tally:
+        """One conversation's count, made the first time somebody asks about that conversation."""
+        found = self._tallies.get(parent)
+        if found is None:
+            found = self._tallies[parent] = Tally(self._quota)
+        return found
+
+    def record(self, parent: str, *, intention: str, branch: str) -> Child:
+        """Number one child that came to exist, in the state its first round runs in.
+
+        Numbers are per parent and never reused: a number is how a model says which child it means, and a
+        number that came back as another child would make an old answer about a new one.
+        """
+        number = self._next.get(parent, 0) + 1
+        self._next[parent] = number
+        child = Child(number=number, intention=intention, branch=branch, state=State.STARTING)
+        self._children.setdefault(parent, {})[number] = child
+        return child
+
+    def find(self, parent: str, number: int) -> Child | None:
+        """One child of *parent*, or ``None`` when this conversation has no child by that number."""
+        return self._children.get(parent, {}).get(number)
+
+    def listing(self, parent: str) -> tuple[Child, ...]:
+        """Every child of *parent* that is still open, oldest first.
+
+        A closed child is not here, and an ended one is: its place is still held and its work may still be
+        read, so a parent that could not see it would be looking at a list that disagrees with its quota.
+        """
+        return tuple(one for one in self._children.get(parent, {}).values() if one.state is not State.CLOSED)
+
+    def settle(self, parent: str, number: int, state: State) -> Child:
+        """Move one child to *state*, and answer the record as it now stands."""
+        found = self._required(parent, number)
+        if found.state is State.CLOSED:
+            msg = f"subagent {number} is closed, so it has no state left to move"
+            raise RuntimeError(msg)
+        moved = found.settled(state)
+        self._children[parent][number] = moved
+        return moved
+
+    def close(self, parent: str, number: int) -> Child:
+        """Close one child and give its place back, or answer the child that was closed already.
+
+        Closing twice is the same answer twice, because a parent that retried a call whose answer it did not
+        read must not be able to hand one place back twice.
+        """
+        found = self._required(parent, number)
+        if found.state is State.CLOSED:
+            return found
+        closed = found.settled(State.CLOSED)
+        self._children[parent][number] = closed
+        self.tally(parent).release()
+        return closed
+
+    def _required(self, parent: str, number: int) -> Child:
+        """The child, or a refusal naming the number: every caller here was handed it by a model."""
+        found = self.find(parent, number)
+        if found is None:
+            msg = f"no subagent {number} belongs to this conversation"
+            raise LookupError(msg)
+        return found
