@@ -21,7 +21,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass, replace
 from enum import StrEnum
-from typing import final
+from typing import TYPE_CHECKING, Protocol, final
+
+if TYPE_CHECKING:
+    import asyncio
 
 DEFAULT_QUOTA = 4
 """How many subagents one conversation may have open at once, unless `[subagents] quota` says otherwise.
@@ -46,6 +49,26 @@ class NoRoom(Exception):  # noqa: N818 — a refusal
     def __init__(self, limit: int) -> None:
         super().__init__(f"this conversation is already holding {limit} subagents, which is the limit")
         self.limit = limit
+
+
+class Escalation(Exception):  # noqa: N818 — a refusal
+    """A subagent was not started because the next one costs a question this build cannot put yet.
+
+    Past ``open_quota`` the question is one at `DANGER`, and the level is the whole point: what is being
+    agreed to is a conversation that keeps making more of them. Answering it at the ordinary level would be
+    an agreement nobody gave, so the child is not made.
+    """
+
+    opened: int
+    openings: int
+
+    def __init__(self, opened: int, openings: int) -> None:
+        super().__init__(
+            f"this conversation has opened {opened} subagents, so the next one costs a heavier question "
+            f"than this build can put; [subagents] open_quota is the number that raises it"
+        )
+        self.opened = opened
+        self.openings = openings
 
 
 @final
@@ -243,6 +266,38 @@ class Child:
 
 
 @final
+@dataclass(frozen=True, slots=True)
+class OpenRequest:
+    """What a conversation asks for when it opens a child: the task, and the words it is given.
+
+    ``intention`` is what a listing shows and what a sibling reads; ``prompt`` is the turn the child is
+    started with, which is the whole of what it is told. ``branch`` is where its work goes, and
+    :data:`NOWHERE` is a child that writes nothing.
+    """
+
+    intention: str
+    prompt: str
+    branch: str = ""
+
+
+NOWHERE = ""
+"""The branch of a child that changes nothing: a child whose tools only read has nowhere to commit."""
+
+
+class Spawner(Protocol):
+    """What makes one child exist and start it: the kernel's side of ``subagent_open``.
+
+    A tool asks for a child and gets the record back, so the numbers and the sentence in the answer come
+    from one place. What the child is given — which tools, which conversation, which asker — is the
+    spawner's business, and it is decided where the tools are built.
+    """
+
+    async def spawn(self, parent: str, request: OpenRequest) -> Child:
+        """Make one child of *parent* and start its first round, or say why it was not made."""
+        ...
+
+
+@final
 class Nursery:
     """Every child this host's conversations have made, and the count each conversation is held to.
 
@@ -251,13 +306,14 @@ class Nursery:
     conversation rather than about the connection that asked.
     """
 
-    __slots__ = ("_children", "_next", "_quota", "_tallies")
+    __slots__ = ("_children", "_next", "_quota", "_tallies", "_tasks")
 
     def __init__(self, quota: Quota) -> None:
         self._quota = quota
         self._tallies: dict[str, Tally] = {}
         self._children: dict[str, dict[int, Child]] = {}
         self._next: dict[str, int] = {}
+        self._tasks: dict[tuple[str, int], asyncio.Task[None]] = {}
 
     @property
     def quota(self) -> Quota:
@@ -331,7 +387,14 @@ class Nursery:
         closed = found.settled(State.CLOSED)
         self._children[parent][number] = closed
         self.tally(parent).release()
+        stopped = self._tasks.pop((parent, number), None)
+        if stopped is not None:
+            _ = stopped.cancel()
         return closed
+
+    def attach(self, parent: str, number: int, task: asyncio.Task[None]) -> None:
+        """Hold the way to stop one child, so that closing it is one call and not a message to a runner."""
+        self._tasks[(parent, number)] = task
 
     def forget(self, parent: str, number: int) -> None:
         """Take a record back off the list: the child it named never came to exist. A placement says so."""

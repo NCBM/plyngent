@@ -40,7 +40,7 @@ if TYPE_CHECKING:
     from plyngent.kernel.reads import Reads
     from plyngent.kernel.session import Plan, Session, TurnCtx
     from plyngent.kernel.skills import Skills
-    from plyngent.kernel.subagents import Nursery
+    from plyngent.kernel.subagents import Child, Nursery, OpenRequest, Spawner
     from plyngent.kernel.toolresult import ToolResult
     from plyngent.kernel.workspace import Workspace
     from plyngent.wire.ask import AnyAnswer, AnyAsk, AskSite
@@ -66,7 +66,7 @@ class Env:
     the call would be a second way to reach the same resources that no declaration is checked against.
     """
 
-    __slots__ = ("_ctx", "_dispatch", "_materialise", "_segments", "_tool", "_tools", "_uses")
+    __slots__ = ("_ctx", "_dispatch", "_materialise", "_segments", "_spawn", "_tool", "_tools", "_uses")
 
     def __init__(
         self,
@@ -78,6 +78,7 @@ class Env:
         tools: ToolView,
         materialise: Callable[[str], Awaitable[Brought]] | None = None,
         dispatch: ToolExecutor | None = None,
+        spawn: Spawner | None = None,
     ) -> None:
         self._ctx = ctx
         self._uses = uses
@@ -98,6 +99,9 @@ class Env:
         # What runs one call for a tool that runs other calls: the executor this environment was built
         # by, so a program's step goes through the same envelope as any other call.
         self._dispatch = dispatch
+        # What makes a child exist and start it. Handed in for the reason every reach is: the kernel side
+        # of opening one is the host's, and a tool that opens a conversation says so in its declaration.
+        self._spawn = spawn
 
     # -- the address, which is not a resource --------------------------------------
 
@@ -256,6 +260,19 @@ class Env:
             msg = "materialise is not reachable from an environment built without a process table for it"
             raise AttributeError(msg)
         return await self._materialise(group)
+
+    async def spawn(self, request: OpenRequest) -> Child:
+        """Make one child of this conversation exist and start its first round. Granted by :attr:`Res.SUBAGENT`.
+
+        The task travels in the request, and the answer is the record the parent keeps: the number it will
+        call the child by, and the state it is in. Nothing here waits for the child to finish — that is what
+        a status call is for — so a parent that opens two children has two rounds running beside its own.
+        """
+        self._granted(Res.SUBAGENT, "spawn")
+        if self._spawn is None:
+            msg = "spawn is not reachable from an environment built without a host's nursery behind it"
+            raise AttributeError(msg)
+        return await self._spawn.spawn(self.session, request)
 
     async def dispatch(self, name: str, arguments: str, *, step: int) -> ToolResult:
         """Run one call a program asked for, named as a step under this call. Granted by :attr:`Res.TOOLS`.

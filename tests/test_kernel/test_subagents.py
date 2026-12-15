@@ -7,6 +7,7 @@ import pytest
 from plyngent.kernel.subagents import (
     DEFAULT_QUOTA,
     Child,
+    Escalation,
     NoRoom,
     Nursery,
     Quota,
@@ -14,6 +15,37 @@ from plyngent.kernel.subagents import (
     State,
     Tally,
 )
+
+
+def test_the_table_a_child_is_given_holds_what_only_reads() -> None:
+    """What a child may reach is read off each tool, so a tool that starts writing leaves the table by itself."""
+    from plyngent.kernel.catalog import BUILTIN, ToolCatalog, ToolTable
+    from plyngent.kernel.serving import _reading_table
+
+    parent = ToolTable(catalog=ToolCatalog(BUILTIN), available=(), gone=())
+    child = _reading_table(parent)
+    kept = set(child.catalog.names())
+
+    assert "listdir" in kept, "reading is what a child is for"
+    assert kept <= set(parent.catalog.names()), "a child reaches nothing its parent could not"
+    assert not kept & {"write_file", "edit_replace", "execute", "open_pty", "client_fetch"}, (
+        "a tool that writes, runs or reaches out is not handed to a child"
+    )
+    assert not any(name.startswith("subagent_") for name in kept), "a child does not open children"
+
+
+def test_a_child_made_past_the_open_quota_could_not_be_asked_about_and_is_refused() -> None:
+    """The refusal names the setting that raises the line, and nothing was taken to make it."""
+    nursery = Nursery(Quota(quota=4, open_quota=0))
+    placement = nursery.begin("one", intention="look at the tree", branch="")
+
+    assert placement.cost is Room.ESCALATED, "the first child already costs the heavier question"
+    placement.drop()
+
+    refusal = Escalation(nursery.tally("one").opened, nursery.quota.openings)
+    assert "open_quota" in str(refusal), "the sentence names the setting that raises the line"
+    assert nursery.listing("one") == (), "and no record was left behind"
+    assert nursery.tally("one").open == 0
 
 
 def _opened(tally: Tally, count: int) -> list[Room]:

@@ -14,11 +14,27 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from plyngent.kernel.failure import Failure
+from plyngent.kernel.subagents import Escalation, NoRoom, OpenRequest
 from plyngent.kernel.toolresult import ToolResult
-from plyngent.kernel.toolspec import Group, Mutation, Res, ToolArgs, ToolSpec
+from plyngent.kernel.toolspec import Group, Intention, Mutation, Res, ToolArgs, ToolSpec
 
 if TYPE_CHECKING:
     from plyngent.kernel.env import Env
+
+
+class OpenArgs(ToolArgs, kw_only=True):
+    """Start a child on a task of its own: the words it is given, and where its work goes.
+
+    ``prompt`` is the whole of what the child is told, because it is started with one turn and has no
+    history of this conversation to read. ``branch`` is where a child that writes would put its work; a
+    child is given tools that only read today, so it is recorded and nothing commits to it yet.
+    """
+
+    prompt: str
+    """The first thing the child is asked, in full: it does not see the conversation that opened it."""
+    branch: str = ""
+    """Where the child's work would go, when it is given tools that write. Empty is a child that writes nowhere."""
 
 
 class ListArgs(ToolArgs, kw_only=True):
@@ -27,6 +43,24 @@ class ListArgs(ToolArgs, kw_only=True):
     It takes nothing: the answer belongs to the conversation that asked, and a number in the listing is
     what every other call about a child is made with.
     """
+
+
+async def tool_open(env: Env, args: OpenArgs) -> ToolResult:
+    """Start one child and answer with its number, which is how the parent speaks to it from then on.
+
+    Two refusals are the conversation's rather than the call's: it may already hold as many children as it
+    may, and the next one may cost a question heavier than this build can put. Both are answered with the
+    count, because a model told only "no" cannot tell a full conversation from a broken one. Nothing is
+    waited for here — the child's rounds run beside this one — so the answer is the state it started in.
+    """
+    try:
+        child = await env.spawn(OpenRequest(intention=args.intention, prompt=args.prompt, branch=args.branch))
+    except NoRoom as exc:
+        return ToolResult.of(Failure.LIMIT, str(exc))
+    except Escalation as exc:
+        return ToolResult.of(Failure.DENIED, str(exc))
+    where = f" on branch {args.branch}" if args.branch else ""
+    return ToolResult.ok(f"subagent {child.number} is {child.state}{where}: {child.intention}")
 
 
 async def tool_list(env: Env, _args: ListArgs) -> ToolResult:
@@ -44,6 +78,17 @@ async def tool_list(env: Env, _args: ListArgs) -> ToolResult:
     return ToolResult.ok("\n".join(lines))
 
 
+SUBAGENT_OPEN = ToolSpec(
+    name="subagent_open",
+    group=Group.SUBAGENT,
+    args=OpenArgs,
+    run=tool_open,
+    uses=Res.SUBAGENT,
+    mutates=Mutation.SESSION,
+    intention=Intention.REQUIRED,
+)
+
+
 SUBAGENT_LIST = ToolSpec(
     name="subagent_list",
     group=Group.SUBAGENT,
@@ -53,4 +98,4 @@ SUBAGENT_LIST = ToolSpec(
     mutates=Mutation.NONE,
 )
 
-SPECS: tuple[ToolSpec, ...] = (SUBAGENT_LIST,)
+SPECS: tuple[ToolSpec, ...] = (SUBAGENT_OPEN, SUBAGENT_LIST)

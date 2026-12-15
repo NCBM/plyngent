@@ -37,8 +37,9 @@ them takes the session's single turn slot.
 from __future__ import annotations
 
 import asyncio
+import secrets
 from functools import partial
-from typing import TYPE_CHECKING, assert_never
+from typing import TYPE_CHECKING, assert_never, final
 
 from composat import Declaration
 from msgspec.structs import replace
@@ -47,7 +48,7 @@ from plyngent.kernel.answers import stamped
 from plyngent.kernel.catalog import BUILTIN, RESIDENT, ToolCatalog, ToolTable
 from plyngent.kernel.client import ClientOffers, Offers, specs_from
 from plyngent.kernel.documents import MAX_TEXT_CHARS
-from plyngent.kernel.events import HumanChannel
+from plyngent.kernel.events import HumanChannel, NoSink
 from plyngent.kernel.executor import ToolExecutor
 from plyngent.kernel.failure import Failure
 from plyngent.kernel.history import Unreadable, Unwilling
@@ -71,6 +72,8 @@ from plyngent.kernel.retry import again, waiting
 from plyngent.kernel.running import TooManyTurns
 from plyngent.kernel.session import Session
 from plyngent.kernel.space import point, unpoint
+from plyngent.kernel.subagents import Child, Escalation, OpenRequest, Room, State
+from plyngent.kernel.toolspec import Mutation, Res
 from plyngent.kernel.trail import (
     BY_PERSON,
     DELETED_TAG,
@@ -1129,7 +1132,7 @@ class Serving:
             # The waiting a round is willing to do is the table's, and it is bound here because this is
             # where a round asks: a group still coming up must not hold one for longer than that.
             waiting = None if tools is None else partial(tools.materialise, wait=tools.wait)
-            self._made = (table, ToolExecutor(table, materialise=waiting))
+            self._made = (table, ToolExecutor(table, materialise=waiting, spawn=self))
             self._made_key = key
         return self._made
 
@@ -1846,6 +1849,130 @@ class Serving:
         """
         entry = await trail.head(session)
         return "" if entry is None else entry.id
+
+    # -- the children this conversation opens --------------------------------------
+
+    async def spawn(self, parent: str, request: OpenRequest) -> Child:
+        """Make one child of *parent*, start its first round, and answer the record the parent keeps.
+
+        Three things happen in one order and each can fail without leaving anything behind: a place is
+        taken (which is where a full conversation is refused), a conversation of its own is admitted to the
+        journal, and a turn is started on it with nobody to ask. A place that was taken and then not kept
+        goes back, so a child that could not be made costs the parent nothing.
+
+        The child is given a table that only reads, and it is given nobody to ask: a question it cannot put
+        comes back as an answer saying no one was there, which is what makes an unattended round report what
+        it was blocked on and not hang. Every write is therefore refused inside the child rather than by a
+        rule somebody has to remember, and what a parent may grant later is one table away.
+        """
+        host = self._host()
+        if host is None:
+            msg = "no host is up, so no child can be made"
+            raise RuntimeError(msg)
+        nursery = host.nursery
+        placement = nursery.begin(parent, intention=request.intention, branch=request.branch)
+        if placement.cost is Room.ESCALATED:
+            placement.drop()
+            raise Escalation(nursery.tally(parent).opened, nursery.quota.openings)
+        # A name of its own for the journal, because a number is the parent's and starts again with the
+        # process: a child whose session id were its number would inherit the history of one that ended.
+        session_id = f"{parent}/{placement.child.number}-{secrets.token_hex(3)}"
+        try:
+            _ = await self.assembly.admit(self._declaration(session_id))
+        except BaseException:
+            placement.drop()
+            raise
+        found = self._session(session_id)
+        if found is None:
+            placement.drop()
+            msg = f"the assembly admitted {session_id} without a conversation behind it"
+            raise RuntimeError(msg)
+        try:
+            turned = await found.begin_turn(asker=NoSink())
+        except BaseException:
+            placement.drop()
+            raise
+        child = placement.kept()
+        _ = nursery.settle(parent, child.number, State.RUNNING)
+        giving = _ChildGiving(_reading_table(self.table()[0]))
+        task = asyncio.create_task(self._child(turned, giving, parent, child.number, request.prompt))
+        nursery.attach(parent, child.number, task)
+        return child
+
+    async def _child(self, turned: TurnCtx, giving: _ChildGiving, parent: str, number: int, prompt: str) -> None:
+        """Run one child's first round to its end, and say where it ended.
+
+        The state is moved here rather than by whoever reads the record, because a child that ends has
+        ended whether or not anyone is looking: a parent that comes back finds the answer already written.
+        A round that was cancelled out of its wait is a turn that stopped, which is not a failure of the
+        child's work.
+        """
+        nursery = turned.host.nursery
+        try:
+            end = await TurnRunner(turned, giving=giving).run(prompt)
+        except asyncio.CancelledError:
+            _ = nursery.settle(parent, number, State.FAILED)
+            raise
+        except Exception:
+            _ = nursery.settle(parent, number, State.FAILED)
+            raise
+        _ = nursery.settle(parent, number, State.FAILED if end.failure is not None else State.COMPLETED)
+
+
+@final
+class _ChildGiving:
+    """What one child's rounds are asked and answered with: a table that only reads.
+
+    It is a table built once and held, because a child is not given the deal a session gets — nothing is
+    brought into it while it runs, and no group it asks for arrives later. What that leaves out is the
+    recovery a session waits for at its first round: a child has asked for nothing in an earlier process,
+    so the wait is over before it starts.
+    """
+
+    __slots__ = ("_executor", "_table")
+
+    def __init__(self, table: ToolTable) -> None:
+        self._table = table
+        self._executor = ToolExecutor(table)
+
+    def table(self) -> tuple[ToolTable, ToolExecutor]:
+        """The one table this child is asked with, and the executor behind it."""
+        return (self._table, self._executor)
+
+    async def ready(self, session: str) -> None:
+        """Answer at once: a child asks for no group before its first round, so there is nothing to wait for."""
+        _ = session
+
+    def brought(self, group: str) -> Brought | None:
+        """Nothing is being brought up: this child's table does not grow."""
+        _ = group
+        return None
+
+    def recovering(self) -> frozenset[str]:
+        """No group of this child's is on its way, which is what a round reads to stop saying it is."""
+        return frozenset()
+
+
+def _reading_table(parent: ToolTable) -> ToolTable:
+    """The table a child is given: what the parent has that reads the world and asks nobody.
+
+    Read as a property of each tool rather than as a list of names, because a list is what falls behind the
+    catalog: a tool that changes nothing and reaches no keyboard, no terminal, no network and no client is
+    the definition of what can be left alone with a child. ``subagent_*`` is taken out even where it only
+    reads, so a child cannot open children of its own.
+    """
+    catalog = parent.catalog
+    kept = tuple(spec for name in catalog.names() if (spec := catalog.get(name)) is not None and _child_may(spec))
+    return ToolTable(catalog=ToolCatalog(kept), available=(), gone=())
+
+
+def _child_may(spec: ToolSpec) -> bool:
+    """Whether one tool may be handed to a child: it changes nothing and reaches nobody but this machine."""
+    if spec.mutates != Mutation.NONE:
+        return False
+    if spec.uses & (Res.EXEC | Res.PTY | Res.NET | Res.HUMAN | Res.CLIENT):
+        return False
+    return not spec.name.startswith("subagent_")
 
 
 def _unfinished(entries: Sequence[Entry]) -> tuple[int, ...]:
