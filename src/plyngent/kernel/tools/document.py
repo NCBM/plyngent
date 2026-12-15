@@ -723,7 +723,7 @@ def _rehearse_lineno(args: EditLinenoArgs, held: tuple[tuple[Role, Path], ...]) 
     Both refusals are already decided without writing: the range against the file's length, and the two
     anchors against the lines they repeat. The same two functions are what the run calls, so an answer
     here and an answer there are one sentence, and the file having moved in between is the run's
-    business rather than this one's.
+    business.
     """
     target = _written(held)
     if target is None:
@@ -879,7 +879,7 @@ def _edge_problem(
 ) -> tuple[Failure, str] | None:
     """What is wrong with one edge's restatement: the shape of it, the line it names, or nothing.
 
-    Three states are told apart, and each is a fact about the *call* rather than about the file: which
+    Three states are told apart, and each is a fact about the *call*: which
     side has nothing there, an anchor longer than the line it names, and an anchor that is not that
     line's tail or its head. The wording is the difference the model needs, and it costs no round trip
     for a call that did read the line and copied it wrong; a sentence that said only "this is not the

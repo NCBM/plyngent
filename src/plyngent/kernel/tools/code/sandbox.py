@@ -1,7 +1,7 @@
 """The process a program runs in, and the one method it may ask this end for.
 
 A program is Python, and the point of it is that a loop, a filter and a dozen calls cost one answer
-instead of a dozen rounds. So it runs where it cannot reach anything by accident: a process of its own,
+in one round. So it runs where it cannot reach anything by accident: a process of its own,
 started with ``-I -S``, speaking one line of JSON at a time over the pipes this end already holds. The
 conversation is
 :class:`~plyngent.kernel.rpc.peer.Peer` with a :class:`~plyngent.kernel.rpc.serving.Serving` — the same
@@ -281,7 +281,7 @@ _real_import = builtins.__import__
 def _import(name, globals=None, locals=None, fromlist=(), level=0):
     """The one way a program could load code: refuse every module this program was not given.
 
-    This is the import fence, and it is a function instead of an audit event because the event cannot
+    This is the import fence, and it is a function because an audit event cannot
     tell a program's ``import`` from a standard-library module loading something on its first use — the C
     side of ``datetime`` looks ``__import__`` up in the *calling* frame's builtins, which is this dict.
     So the list is what this bootstrap loaded for the program (:data:`_IMPORTABLE`), and a name outside it

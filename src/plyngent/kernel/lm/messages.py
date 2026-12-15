@@ -394,7 +394,7 @@ class _Gathered:
 
         A ``content_block_delta`` is the only frame that is a fragment of an answer, and which fragment
         it is, is the delta's own ``type``: text, thinking, or a piece of a call's arguments, which is
-        not a fragment a person reads and so is kept rather than yielded.
+        not a fragment a person reads, so it is kept.
         """
         if name == "message_start":
             self.usage = _usage(as_dict(frame.get("message")))

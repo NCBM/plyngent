@@ -10,7 +10,7 @@ Two functions and no state, plus the one place a wait the endpoint asked for is 
 :func:`delay` is the ladder itself: the number of seconds before attempt
 *n*, from one. :func:`again` is the one read of a program's `[turn] retry_depth` — how many attempts it
 allows, with a negative count meaning "until somebody stops it". :func:`waiting` is the number a turn
-actually sits through. A caller keeps the count by reading the log rather than by remembering, which is why
+actually sits through. A caller keeps the count by reading the log, which is why
 nothing here holds any.
 """
 

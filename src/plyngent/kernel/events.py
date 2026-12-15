@@ -368,7 +368,7 @@ class HumanChannel(Component, Human):
     async def put(self, question: AnyAsk, *, site: AskSite | None = None) -> AnyAnswer:
         """Put the value itself where the current human is, so everything it says about itself arrives.
 
-        A question that was built rather than spelled from four keywords carries words that no verb
+        A question this side built carries words that no verb
         here takes — what its silence means is one — and rebuilding it on this side would drop them.
         Forwarding the value keeps the one place that decides, wherever the answer comes from.
         """

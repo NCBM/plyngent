@@ -283,13 +283,13 @@ class Stop(StrEnum):
     read their own words into it (:mod:`plyngent.kernel.lm.stop`). A set, and closed for
     the same reason :class:`~plyngent.kernel.failure.Failure` is: a new way of stopping gets a member
     here beside what follows from it, and an answer whose word this build has never seen is
-    ``UNKNOWN`` rather than being mistaken for one that finished.
+    ``UNKNOWN``.
     """
 
     DONE = "done"
     """It said all it had to say."""
     CALLS = "calls"
-    """It asked for a tool, so the answer is a round rather than a reply."""
+    """It asked for a tool, so the answer is a round."""
     LENGTH = "length"
     """It reached the room it was given for saying things."""
     REFUSED = "refused"

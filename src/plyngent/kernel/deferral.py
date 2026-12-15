@@ -94,7 +94,7 @@ def decide(
 
     The gates belong to the route and the model; the switch belongs to the person. A switch that asks for
     less than the gates allow is honoured: ``no`` writes everything callable even on a wire that could
-    hold a declaration back. The two imports are here rather than at the top because the wire modules name
+    hold a declaration back. The two imports are here because the wire modules name
     the tool result this module's caller is often still building — a value-shaped question has no reason
     to close that circle.
     """

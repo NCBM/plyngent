@@ -164,7 +164,7 @@ class CommandGate:
 def _overwritten(argv: list[str], cwd: Path) -> tuple[Path, ...]:
     """The files this argv writes over, in the order it writes them.
 
-    Read off the program's own grammar (:mod:`~plyngent.kernel.writers`) rather than off the arguments'
+    Read off the program's own grammar (:mod:`~plyngent.kernel.writers`), and not off the arguments'
     shape, because the one word this build has to notice is the one that already names something: a
     destination nobody has made is the lighter ``WRITE`` question, and a destination that is there is the
     file whose contents are about to be gone.
@@ -192,7 +192,7 @@ def _contents(paths: Sequence[Path], env: Env, *, cwd: Path) -> str:
 def _endpoint(argv: Sequence[str]) -> Refused | None:
     """The addresses no person's yes reaches, refused before the command is ever put to one.
 
-    The cloud metadata endpoints answer about the machine itself rather than about the web, so they are the
+    The cloud metadata endpoints answer about the machine itself, so they are the
     one class of destination this build does not ask about at all — the same rule
     :mod:`~plyngent.kernel.net.policy` holds a tool to, applied to a word on a command line. It is matched
     as text, because the token is where the address is: nothing here resolves a name, and a name resolved
@@ -236,12 +236,12 @@ def _code(node: Execution, env: Env, cwd: Path) -> Code:
 
 
 def _script(path: str, env: Env, *, cwd: Path | None) -> Code:
-    """One script as the text it holds, or what the question says instead of it.
+    """One script as the text it holds, or what the question says in its place.
 
     Read through the workspace, which is the only place that may refuse a path: a script outside the
     workspace is a file this build will not open, and a question that showed nothing would be asking
     somebody to allow a program nobody can read. A file with a null byte in it is a compiled program, and
-    the question says that rather than showing what a decoder makes of the bytes.
+    the question says that.
     """
     spelled = path if cwd is None else str(cwd / path)
     try:
@@ -328,7 +328,7 @@ def _hook_detail(hooks: Hooks) -> str:
 def _with_reasons(verdict: Verdict, reasons: tuple[Reason, ...]) -> NeedsHuman | NeedsReview:
     """*verdict* with *reasons* beside whatever it already said.
 
-    A reason goes beside the others rather than replacing them: a command can be denylisted, unreadable and
+    A reason goes beside the others: a command can be denylisted, unreadable and
     about to write over a file, and one question is one question. None of them survives into the denylist
     branch's memory, which keeps none — the fingerprint of a hook is remembered only when the hook was the
     whole of what was asked.
@@ -415,7 +415,7 @@ def _reason_says(reason: Reason, code: Code) -> str:
 
     An interpreter's sentence no longer says this build does not read the code. Either the code travels in
     the question, and the sentence points at it, or the reason's own quote of it is all there is; and when
-    the code is a module or a file this build will not open, the question says that instead of nothing.
+    the code is a module or a file this build will not open, the question says that.
     """
     if reason.kind is Review.OVERWRITE:
         said = REVIEW_SAYS[reason.kind].format(about=reason.detail or "this call")

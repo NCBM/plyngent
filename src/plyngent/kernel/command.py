@@ -98,9 +98,9 @@ NEVER_REMEMBERED: frozenset[str] = frozenset(
 A yes is kept by name because a name is what a person agreed to: they said yes to ``rm``, and the next
 ``rm`` is the same program. That holds while the program's damage can be taken back, and ``chmod`` and
 ``chown`` stay on the kept side for that reason — this store versions content and the bit beside it. What
-is listed here ends something a version cannot bring back, or changes the machine rather than a file, so
+is listed here ends something a version cannot bring back, or changes something outside any file, so
 the yes is worth this call and not the next: the argument that made it harmless an hour ago is not on this
-command line. An entry that blocks a word rather than a program is never kept either, since the word is
+command line. An entry that blocks a word is never kept either, since the word is
 the whole of what made it dangerous.
 
 Privilege escalation is not here: those programs are already asked every time, because a reason travels
@@ -265,7 +265,7 @@ class CommandPolicy:
     it is dropped when a new denylist stops covering it, so a stale answer can never be read as an
     approval of something the config now blocks. It is kept by *key* (:attr:`DenylistHit.key`), so a
     yes to ``systemctl reboot`` is not a yes to ``systemctl poweroff``, and it is not kept at all for an
-    entry that ends something (:data:`NEVER_REMEMBERED`) or blocks a word rather than a program.
+    entry that ends something (:data:`NEVER_REMEMBERED`) or blocks a word.
     """
 
     denylist: frozenset[str]

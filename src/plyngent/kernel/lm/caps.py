@@ -17,7 +17,7 @@ Three rules, and they are what makes the table worth its lines:
   a truncation. ``max_output`` is the one number with a program-wide default: how much room an answer gets
   is a decision a person makes, and a file that had to state it for every model would make them copy the
   same decision down a table. A file says it once where a program is configured and overrides it where a
-  model needs more, so the number here is what nobody wrote rather than one this build invented behind
+  model needs more, so the number here is one nobody wrote. A build that invented it behind
   somebody's back.
 
 **What is *not* here is the model's either.** How a prompt is cached is a fact about the endpoint, not
@@ -35,7 +35,7 @@ from plyngent.kernel.lm.thinking import Off, ThinkingSpec
 
 DEFAULT_MAX_OUTPUT = 8192
 """How much room an answer gets when nobody said: the program's own number, which a file states once and
-a model's table overrides. It sits here rather than in the configuration because it is what a
+a model's table overrides. It sits here because it is what a
 :class:`Caps` is when its owner wrote nothing, and the kernel is handed caps and never a file.
 
 It is also what makes a discovered id writable: an endpoint answers *which ids it has* and never *how
@@ -48,8 +48,8 @@ the same room, so a small default is a truncation nobody asked for.
 
 NO_LIMIT = 0
 """What ``max_output`` is when nobody asks the endpoint for a limit: the field is left out of the request
-and an answer gets whatever room the endpoint gives by itself. It is zero rather than a second type
-because "how much" is already a number a file writes, and a wire that cannot leave the field out —
+and an answer gets whatever room the endpoint gives by itself. It is zero, because "how much" is
+already a number a file writes, and a wire that cannot leave the field out —
 ``messages`` requires one — says so (:attr:`~plyngent.kernel.lm.codec.Codec.optional_room`) and the
 file is refused before a request is ever built.
 """
@@ -59,7 +59,7 @@ class ToolCalls(StrEnum):
     """How many calls one answer may ask for.
 
     Two words: what an endpoint does with a batch is a fact about whether it takes one
-    at all, and "at most three" is a limit this build would have to enforce rather than a thing the wire
+    at all, and "at most three" is a limit this build would have to enforce. A wire that said
     says. A third word has a place to go here the day somebody needs it.
     """
 
@@ -147,7 +147,7 @@ class Caps(Struct, frozen=True, kw_only=True):
     not a thing anything here acts on, so a route that streams its tool arguments into one answer is
     just a route that streams. True is "read it as it comes", which is what every dialect here can do
     (:attr:`plyngent.kernel.lm.codec.Codec.sse` says which); a route over a wire that cannot is asked
-    without a stream rather than refused.
+    without a stream.
     """
     tool_update: ToolUpdate = ToolUpdate.UNKNOWN
     """Whether a deferred declaration can arrive mid-conversation, which is the model's half of one gate.

@@ -497,7 +497,7 @@ class Session(Component):
 
         Read at the boundary of every request and never remembered by a turn: that is what lets a route
         change take effect at the next request, with nobody refused (R7's ``SetRoute``). An empty name is
-        a conversation that is going nowhere yet, and a turn is refused rather than sent somewhere nobody
+        a conversation that is going nowhere yet, and a turn is refused. Nothing is sent somewhere nobody
         named — the client that attached is the half that chooses.
         """
         return _chosen(self._state.get(ROUTE))[0]
@@ -514,7 +514,7 @@ class Session(Component):
         make the history say something happened. An empty name is a choice too — it says "this conversation
         is pointed nowhere", which is a state a client may put it back into and a different fact from the
         name it happens to resolve to. Nothing is asked until a name is there, and that is refused where a
-        turn begins rather than here: pointing a conversation at nothing is not an error.
+        turn begins: pointing a conversation at nothing is not an error.
 
         A route that moved is a model that counts differently, so what was measured about the old one is
         dropped: a correction learned on one tokenizer applied to another is worse than none.

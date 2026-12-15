@@ -77,7 +77,7 @@ class Codec(ABC):
 
     sse: bool = False
     """Whether this dialect can read an answer that arrives in pieces (server-sent events). Every dialect
-    in this build sets it, and a new one that cannot yet is asked without a stream rather than refused:
+    in this build sets it, and a new one that cannot yet is asked without a stream:
     a route claiming ``Caps.stream`` over a dialect that says ``False`` is answered as an ordinary
     request, and the body is not read as if it were a stream — the same two-gate rule a picture has.
     """
@@ -85,7 +85,7 @@ class Codec(ABC):
     optional_room: bool = False
     """Whether this dialect may leave an answer's room out of the request, so that the endpoint's own room
     is what an answer gets. ``chat`` and ``responses`` may; ``messages`` requires the field, and a route
-    on this dialect that asks for none is refused where the file is read rather than answered with a 400
+    on this dialect that asks for none is refused where the file is read
     (:data:`~plyngent.kernel.lm.caps.NO_LIMIT`).
     """
 

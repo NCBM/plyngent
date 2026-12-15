@@ -36,9 +36,9 @@ def answering(number: int) -> None:
 def stamped(event: AnyEvent) -> AnyEvent:
     """The event with the command it answers written on it, or the same event when nothing asked.
 
-    Only an :class:`~plyngent.wire.event.Answer` carries a number, and the check is here rather than in a
-    signature because the answer's own type is what says so: this is the one place an event leaves for a
-    single client, and a broadcast event that reached it keeps nothing a client could pair.
+    Only an :class:`~plyngent.wire.event.Answer` carries a number, and the answer's own type is what
+    says so. The check is here because this is the one place an event leaves for a single client, and a
+    broadcast event that reached it keeps nothing a client could pair.
     """
     number = _CAUSE.get()
     if not number or not isinstance(event, Answer):

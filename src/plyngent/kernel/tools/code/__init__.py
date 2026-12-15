@@ -2,7 +2,7 @@
 
 A conversation's cost is round trips, and a round trip is worth what the model learns from it. A task
 that reads six files, keeps the two that match and prints them is one program and six calls, and the
-model that writes the loop reads the answer instead of writing six answers.
+model that writes the loop reads the answer, and writes one answer.
 
 What a program is, and what it is not, is said in :class:`CodeArgs` because that docstring is the schema
 the model reads; how to use one is said in the ``code`` group's playbook; which tools a program may call

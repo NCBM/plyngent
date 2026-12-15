@@ -262,7 +262,7 @@ class Route(Struct, frozen=True, kw_only=True):
         read, so an endpoint that answers in pages gets one deadline between all of them.
 
         The shape is OpenAI's, and it is the one every compatible gateway answers: ``{"data": [{"id": …}]}``.
-        A body that is not that is a ``PROTOCOL`` failure rather than an empty list, because "this
+        A body that is not that is a ``PROTOCOL`` failure, because "this
         endpoint has no models" and "this endpoint did not answer the question I asked" are different
         facts, and only one of them means a person should type an id themselves.
 
@@ -308,9 +308,9 @@ class Route(Struct, frozen=True, kw_only=True):
     ) -> tuple[tuple[Listed, ...], str | None]:
         """One page of the listing: the models it carried, and where the next page starts.
 
-        ``after`` is the cursor the previous page ended on, and it is a query parameter rather than a path,
+        ``after`` is the cursor the previous page ended on, and it is a query parameter,
         so every compatible gateway still reads the same one path. The rest is the one request a listing
-        has always been, with the time the caller has left rather than the time it started with.
+        has always been, with the time the caller has left.
         """
         asked = url if after is None else f"{url}?{urlencode({'after_id': after})}"
         try:
@@ -372,7 +372,7 @@ class Routes:
         An empty name is "this session never chose", and this is the one place that answer is honoured:
         nothing stands in for it, because the choice belongs to the client that spoke first. A name this
         build no longer has resolves to nothing for the same reason — a configuration file changed, and a
-        turn is refused rather than quietly posted somewhere the person never named.
+        turn is refused, and nothing is posted somewhere the person never named.
         """
         return self.named(name) if name else None
 
@@ -504,7 +504,7 @@ class Posted(Model):
         """
         route, codec, body = self._prepared(request)
         # The same value ``_prepared`` folded into the body: whether this request asked for a stream at
-        # all. Read twice rather than threaded through, because the body is bytes by then.
+        # all. Read twice, because the body is bytes by then.
         ask = route.asking(request.model)
         if ask is None or not ask.caps.stream or not codec.sse:
             yield await self._tried(route, codec, body)
@@ -590,10 +590,10 @@ def _page(payload: bytes, *, where: str) -> tuple[tuple[Listed, ...], str | None
     one page says by saying nothing: ``has_more`` is the only word about a next page, and a document
     without it is a whole catalogue.
 
-    The shape is read rather than trusted — ``{"data": [{"id": …}]}`` — because it is somebody else's
+    The shape is read — ``{"data": [{"id": …}]}`` — because it is somebody else's
     document: a gateway that answered ``{"models": …}`` or one that put the ids in a bare list is a
     listing this build cannot read, and saying so beats a table of nothing. A row with no id is left out
-    rather than refused: it names no model, so there is nothing a person could type.
+    at all: it names no model, so there is nothing a person could type.
 
     A row may say more about the model than its name, and two things there are read:
     ``api_capabilities.anthropic_messages.tool_update``, which is whether this model's tool block may

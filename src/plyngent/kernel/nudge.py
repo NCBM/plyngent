@@ -36,7 +36,7 @@ if TYPE_CHECKING:
 
 EXECUTE = "execute"
 """What runs one program, named as a string: the tool that carries this module imports it, and a name
-written in two modules that import each other is a cycle rather than a second copy of a fact.
+written in two modules that import each other is a cycle.
 """
 
 TOOLSCRIPT = "run_toolscript"
@@ -67,7 +67,7 @@ _TOOLS: Mapping[str, str] = {
 Nothing here covers a program whose replacement reads a different language (``awk``, ``sed`` without
 ``-i``), the copiers that name two places at once, or a writer that says more than the command did:
 ``touch`` creates an empty file only if there is none, and ``write_file`` always writes, so it is left out
-rather than offered as an equivalent. ``curl`` is the one program whose hint is a shape rather than a name
+and offered nowhere. ``curl`` is the one program whose hint is a shape
 (:func:`_curl`): one URL and no option that changes what the request is, and it is the tool's one request.
 """
 
@@ -96,7 +96,7 @@ call at all.
 _SHELLS: frozenset[str] = frozenset({"ash", "bash", "csh", "dash", "fish", "ksh", "mksh", "sh", "tcsh", "zsh"})
 """The interpreters that read shell *scripts*.
 
-They are the ones whose code may be a shell program rather than a command line, which is the only
+They are the ones whose code may be a shell program, which is the only
 distinction this module draws: a language with no shell syntax in it is not something this build answers
 with a different tool.
 """

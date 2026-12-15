@@ -202,7 +202,7 @@ _KERNELS_OWN: dict[TurnKind, Refusal] = {
 RETRIED: frozenset[Failure] = frozenset({Failure.TIMEOUT, Failure.BUSY, Failure.STREAM, Failure.NETWORK, Failure.RATE})
 """The kinds of trouble a whole turn is asked again for.
 
-Each is the world's answer rather than the request's: the endpoint was slow, it was busy, it is metering
+Each is the world's answer: the endpoint was slow, it was busy, it is metering
 this caller, it stopped talking part-way, or the connection never carried the request there. A failure the
 same request would meet again — arguments, a key that was refused, a directory that is not there — is left
 where it is, because waiting changes none of them.
@@ -772,7 +772,7 @@ class Serving:
                 await self._dropped(space, command.path)
 
     def _space_set(self, verb: SpaceVerb, changed: str, members: tuple[Path, ...]) -> SpaceSet:
-        """One answer about the space, built from what the host holds rather than from a second table."""
+        """One answer about the space, built from what the host holds."""
         return SpaceSet(
             verb=verb,
             changed=changed,
@@ -1660,12 +1660,12 @@ class Serving:
     async def _retried(self, turned: TurnCtx, end: TurnEnd) -> tuple[TurnCtx, str, Paused] | None:
         """The turn a failure asks for, when the world is what failed, and how long it waits first.
 
-        Five kinds are tried again, and each is the world's answer rather than the request's: an endpoint
+        Five kinds are tried again, and each is the world's answer: an endpoint
         that timed out, one that was busy, one that is metering this caller, a stream that stopped early, and
         a connection that never carried the request. What is left is left where it is — a turn somebody
         stopped is an end of its own, a request written wrong meets the same refusal however often it is
         sent, and an answer nobody here could read is this build and the endpoint's version disagreeing
-        rather than a moment passing.
+        and not a moment passing.
 
         An aside and a compaction are left alone whatever the trouble was: the turn a retry starts asks the
         chain an ordinary question, which is neither the summary a compaction owes the log nor a reading
@@ -1699,7 +1699,7 @@ class Serving:
     async def _attempts(self, session: Session) -> int:
         """How many turns in a row have been asked and got no answer, read off the log's tail.
 
-        An attempt is a root, written beside the conversation rather than in it, so the tail is where
+        An attempt is a root, written beside the conversation, so the tail is where
         the count lives: after the last turn that ran to its own end, every attempt belongs to the run
         of failures this one is part of. Reading it costs one pass over the log and remembers nothing,
         which is what makes the number survive a restart.

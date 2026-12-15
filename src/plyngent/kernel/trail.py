@@ -288,7 +288,7 @@ class Deleted(Struct, tag=DELETED_TAG, frozen=True, kw_only=True):
     A row: **only a session's own chain is append-only**, so what deletion changes is
     the set of conversations a listing shows — and that is said where the conversation is, so a reader
     of the journal finds the decision next to what it is about. Nothing is destroyed, which is what
-    makes "it is gone from the list" a fact somebody can check rather than a deletion to be trusted.
+    makes "it is gone from the list" a fact somebody can check.
     """
 
 

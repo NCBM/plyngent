@@ -200,7 +200,7 @@ whose meaning ``execute`` cannot reproduce, whatever it looks like otherwise.
 
 
 def is_a_command_line(text: str) -> bool:
-    """Whether *text* is one command — its words already told apart — rather than a shell program.
+    """Whether *text* is one command, its words already told apart.
 
     The test is about what ``execute`` can express, not about what a shell can do. Two things stop it: any
     character the shell would have interpreted, so that no quoting or globbing is left to reproduce, and a
@@ -297,7 +297,7 @@ _SYNTAX: dict[str, _Syntax] = {
     "posh": _SHELL,
     "python": _Syntax(values=frozenset({"-X", "-W"}), code=frozenset({"-c"}), module=frozenset({"-m"})),
     # Plan 9's shell takes its command line with ``-c`` and has none of the option values the Bourne
-    # family has, so it is its own row rather than ``_SHELL``: a table that ate the word after ``-o``
+    # family has, so it is its own row, apart from ``_SHELL``: a table that ate the word after ``-o``
     # would hide the script behind it.
     "rc": _Syntax(code=frozenset({"-c"})),
     "rscript": _Syntax(code=frozenset({"-e"})),
@@ -337,7 +337,7 @@ _SYNTAX: dict[str, _Syntax] = {
     "zsh": _SHELL,
 }
 """Where each family names the text it runs, by version-stripped basename. A family that is not here is
-one this build does not read, and a question about it says nothing about code rather than guessing.
+one this build does not read, and a question about it says nothing about code.
 """
 
 CODE_OPTIONS: dict[str, frozenset[str]] = {
@@ -770,7 +770,7 @@ _INSTALLERS: dict[str, frozenset[str]] = {
 
 A package carries scripts of its own — ``preinst``, ``postinst``, a spec's ``%post`` — which run as
 whoever asked for the install and which nothing on the command line describes. That is the fact, and it
-is about *this* word rather than about the program: ``apt-get update``, ``rpm -q`` and ``snap list`` are
+is about *this* word: ``apt-get update``, ``rpm -q`` and ``snap list`` are
 the same binary reading the same indexes, and a question about them would teach a person to approve
 ``apt`` without reading. So the words are the table, the way :data:`_GIT_IRREVERSIBLE` has them.
 
@@ -911,7 +911,7 @@ class Code:
 
     ``text`` is a program the command carries on its own line (``-c`` / ``-e``), ``path`` is the script it
     names as spelled, relative to where the command runs, and ``stdin`` is the one that reads its program
-    from its own input. ``says`` is what a question says instead of a code — the module an interpreter
+    from its own input. ``says`` is what a question says in place of a code — the module an interpreter
     finds on its own path, an option this build does not know — and is empty for the rest.
     """
 
@@ -1167,7 +1167,7 @@ def _exec_commands(base: str, command: Sequence[str]) -> tuple[tuple[str, ...], 
 
     Only ``find``'s family has this shape, so the name is the test. What is answered here is a *list*,
     because ``find`` may carry several — and a terminator nobody wrote ends the program at the end of the
-    arguments, so the judgement errs towards asking about a command rather than missing one.
+    arguments, so the judgement errs towards asking about a command.
     """
     if base != "find":
         return ()
@@ -1292,7 +1292,7 @@ def _spec_for(name: str) -> _Spec | None:
 def _skip_prefixes(parts: list[str], index: int, spec: _Spec) -> int:
     """Skip the ``FOO=bar`` assignments and the positional arguments a wrapper takes before its command.
 
-    A positional of the wrapper's own is how a wrapper names what it works on rather than what it runs:
+    A positional of the wrapper's own is what it works on; the program it runs comes later on the line:
     ``timeout 5 cmd`` waits five seconds, ``chroot / /bin/sh`` changes root to ``/``. The skip stops at a
     token that starts with ``-``, because that is an option the wrapper did not declare and the step
     after this one answers for it.
@@ -1586,8 +1586,8 @@ def find_deletes(scan: UnwrappedCommand) -> Reason | None:
     """The reason a ``find`` cannot be answered for, or ``None`` when it only looks.
 
     ``-delete`` takes away every file the predicates matched, and it matched them by a rule this build
-    never saw — which is the same thing ``git clean`` is refused for. Read off the scan rather than the
-    argv so that a ``find`` behind a wrapper is judged as the ``find`` it is.
+    never saw — which is the same thing ``git clean`` is refused for. Read off the scan, so that a
+    ``find`` behind a wrapper is judged as the ``find`` it is.
     """
     if scan.base != "find":
         return None

@@ -25,7 +25,7 @@ from msgspec import Struct
 
 
 class Level(StrEnum):
-    """The effort levels this build can write, as a closed set rather than a free string.
+    """The effort levels this build can write, as a closed set.
 
     Closed because a level is a word an endpoint either knows or refuses, and a set this build spells is
     the only one it can promise to spell the same way twice.

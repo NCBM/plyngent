@@ -148,7 +148,7 @@ class Responses(Codec):
     async def stream(self, chunks: AsyncIterator[bytes]) -> AsyncIterator[Delta | Reply]:
         """One streamed answer: each word as it arrives, then the reply the words add up to.
 
-        This dialect names every frame instead of putting one shape inside ``delta``: what the model says
+        This dialect names every frame, and puts no one shape inside ``delta``: what the model says
         arrives as ``response.output_text.delta``, what it thinks as ``response.reasoning_text.delta``,
         and the answer as a whole — with its calls, its reasoning items and what it cost — comes last in
         ``response.completed``. So nothing is assembled here: the calls are complete items when they

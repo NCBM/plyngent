@@ -185,7 +185,7 @@ class ToolCatalog:
 
         ``whole`` is a round that sends the program's whole table, so a group nobody has been shown is
         already callable: what asking for it buys is its instructions. The block and the refusal have to
-        agree about that, which is why the widening happens here rather than at the request.
+        agree about that, which is why the widening happens here.
 
         A whole round whose table has nothing to bring in goes one step further and drops
         :data:`~plyngent.kernel.tools.meta.TOOL_REQUIRE`: every tool of the program's own is callable from

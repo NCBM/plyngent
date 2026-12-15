@@ -225,7 +225,7 @@ class Ran:
     handed: int | None = None
     """How many bytes of this command's output went into the next program of its own chain, when it has
     one. Those bytes are not in ``stdout``: they are the next program's input, and the field exists so
-    that "there were 40 000 of them" is said instead of a body that silently ended early. A count of
+    that "there were 40 000 of them" is said. A body that silently ended early says so through
     bytes, taken before any decode, because the pipe carried bytes.
     """
 
@@ -578,7 +578,7 @@ class _Run:
 
         A downstream program that closes the pipe said "enough" — ``head -1`` is the ordinary case — so
         this stops reading and closes the upstream end, which is what makes the writer meet ``EPIPE``
-        instead of blocking on a pipe nobody drains. ``handed`` is bytes: the count
+        and no stage blocks on a pipe nobody drains. ``handed`` is bytes: the count
         is taken before anything decodes, and what a body shows of it is that number.
         """
         stream, writer = stage.process.stdout, next_stage.process.stdin

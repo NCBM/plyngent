@@ -59,7 +59,7 @@ async def tool_require(env: Env, args: RequireArgs) -> ToolResult:
     Two kinds of group arrive through here, and they are the same request from a model's side. A group of
     the program's own already has tools and is only being shown. A provider's group has no tools at all
     until somebody asks, so the asking *is* the making — which is why this is the only place that may
-    ask, and why the words the provider wants said arrive with the answer rather than in the prompt.
+    ask, and why the words the provider wants said arrive with the answer.
     """
     view = env.tools
     members = dict(view.groups).get(args.group)

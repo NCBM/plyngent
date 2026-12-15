@@ -21,7 +21,7 @@ nothing about this module is a guess about intent.
 What is left is the machine's own furniture. ``/bin/sh``, ``/usr/lib/...`` and ``/dev/null`` are real
 files outside every workspace, and asking a person about them would be asking about the operating
 system: they are exempt by root, computed from ``PATH`` and a short list of prefixes, and that list is
-about *this machine* rather than about any program. ``/etc`` is deliberately not on it: ``/etc/hosts``
+about *this machine*, and about no program. ``/etc`` is deliberately not on it: ``/etc/hosts``
 is one grant away, and ``/etc/shadow`` is the reason this file exists.
 """
 
@@ -70,7 +70,7 @@ class Named:
     there, ``WRITE`` for a destination that is not yet, and ``None`` for a word this machine has nothing
     to say about — a pattern, a format, a name that will be created later by something else.
 
-    A word with no answer here is still worth carrying: the denylist names places rather than files, so a
+    A word with no answer here is still worth carrying: the denylist names places, so a
     destination nobody has made yet is exactly the kind of place a policy is written about.
     """
 

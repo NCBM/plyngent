@@ -170,7 +170,7 @@ class Connection:
     async def _finishing(self) -> None:
         """Take back every task this connection started: nothing of theirs is owed to a client that left.
 
-        The work is stopped rather than awaited, for the reason :meth:`plyngent.kernel.link.Link.close`
+        The work is stopped, for the reason :meth:`plyngent.kernel.link.Link.close`
         stops a question: an answer to it has nowhere to go, and a write-back that was waiting on an
         endpoint would hold this process open for as long as that endpoint liked.
         """

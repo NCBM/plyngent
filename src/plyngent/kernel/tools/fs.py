@@ -380,7 +380,7 @@ class CreateDirectoryArgs(ToolArgs, kw_only=True):
     """Make a directory under the workspace, and the ones above it when asked to.
 
     ``parents`` is what ``mkdir -p`` is: without it the call makes one directory inside one that is already
-    there, so a path with a typo in the middle fails instead of building a tree nobody named. A directory that
+    there, so a path with a typo in the middle fails. A directory that
     is already there is not an error and not a question — a directory existing is what the call wanted, and
     nothing was replaced to get it.
     """
@@ -443,7 +443,7 @@ CREATE_DIRECTORY = ToolSpec(
     mutates=Mutation.WORKSPACE,
     roles={"path": Role.WRITE},
     # Making a directory is the lightest write there is: nothing can be replaced by a name that was not there,
-    # and a directory that is already there is answered rather than asked about.
+    # and a directory that is already there is answered.
     severity=Severity.ROUTINE,
 )
 

@@ -35,7 +35,7 @@ CHAT_WORDS: Mapping[str, Stop] = {
 ``tool_calls`` is here even though :func:`canonical` would answer ``CALLS`` anyway: a table that
 reads as the vocabulary it is beats one that is short by a rule the reader has to know. ``error``
 and ``insufficient_system_resource`` are DeepSeek's two ways of saying the request did not finish,
-and both are the world's answer rather than the model's.
+and both are the world's answer.
 """
 
 MESSAGES_WORDS: Mapping[str, Stop] = {

@@ -285,7 +285,7 @@ for a person comparing what a fold reached, and one is the number a bug would be
 
 DEFAULT_CHECKPOINT_ROWS = 64
 """How many rows one conversation may gather before its fold is kept, when the program was not told.
-A number rather than "every row", because the write is not free and the fold it saves is a walk that
+A number, because the write is not free and the fold it saves is a walk that
 has to happen anyway; ``[journal] checkpoint_rows`` is where a program says otherwise.
 """
 
@@ -619,7 +619,7 @@ class SqliteTrail(Trail):
 
         Read once, when a conversation opens: the table is this tree's, so a second conversation in the same
         tree reads the same rows, and a row that a later build wrote with a word this one does not know is
-        skipped where it is loaded rather than guessed at.
+        skipped where it is loaded.
         """
         rows = await self._read_all(_APPROVALS, ())
         kept: list[Approved] = []
@@ -658,7 +658,7 @@ class SqliteTrail(Trail):
         Two of the four numbers are this method's. ``at`` moves on every write, because "somebody used
         this" is what the offline reader asks. ``aside`` grows by the payload of the entries a
         :class:`Withheld` names: a prune is the act that takes text out of the window, so the number is
-        counted from the log here instead of being a second tally kept beside it.
+        counted from the log here, with no second tally kept beside it.
         """
         if not isinstance(payload, Withheld) or not payload.targets:
             _ = await self._execute(_TOUCHED, {"session": session, "at": _now()})
@@ -752,7 +752,7 @@ class SqliteTrail(Trail):
 
         The fold starts at the newest snapshot this build can read and takes the rows after it, so a
         conversation with hundreds of settings behind it costs what has been written since the last
-        fold rather than everything ever written. With no snapshot to start from, that is every
+        fold. With no snapshot to start from, that is every
         state row — the same answer, and slower.
 
         The fold is a dict built in arrival order, so a later entry overwrites an earlier one and no

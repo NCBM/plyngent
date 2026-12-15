@@ -210,7 +210,7 @@ class ProcessControl(Part, tag="process", frozen=True, kw_only=True):
     errout: str = ""
     handed: int | None = None
     """How many bytes went into the next program of this command's own chain. Those bytes are not in
-    ``stdout`` — they were the next program's input — and the count is bytes rather than characters
+    ``stdout`` — they were the next program's input — and the count is bytes,
     because a pipe carries bytes. A command with no pipe hands nothing on, so it says nothing.
     """
 

@@ -19,7 +19,7 @@ The streams differ in exactly one thing, and it is the reason they are separate 
 * ``invocations`` — the same lane for the other kind of asking: a tool the client offered, called and
   answered. Never dropped either, and it differs from ``questions`` in what its clock means: a person
   reading a form is not a client falling behind, so a call gets its own longer one, and a connection that
-  ends releases the call rather than letting that clock run out on nobody.
+  ends releases the call, so that clock does not run out on nobody.
 * ``ready`` — client to kernel: one question has reached the person it was put to. It is the clock's
   starting gun and nothing else, which is why it is not a value on the question lane: only a client
   can see a person, and a kernel that counted from the moment it handed the question over would be
@@ -296,7 +296,7 @@ class LinkHuman(Human):
         The four verbs above are the shape a caller that has a sentence to ask reaches for, and each of
         them builds the question again on this side; a caller that already holds one has said more than
         four keyword arguments can carry — what silence means is the question's own, and it is one of
-        the two things the connection resolves rather than invents. Handing the value through is what
+        the two things the connection resolves itself. Handing the value through is what
         keeps that word, and leaves one place that builds a question for the wire.
         """
         return await self._link.ask(_placed(question, site))
@@ -311,7 +311,7 @@ def _placed[Q: Ask](question: Q, site: AskSite | None) -> Q:
 def _deadline(waiting: _Waiting) -> float | None:
     """When this question's own clock runs out, or ``None`` while it has none.
 
-    The pause a person's presence buys is folded in here rather than applied as a running remainder: a
+    The pause a person's presence buys is folded in here: a
     hold slides the moment the clock ends, and a hold that is running now is counted whole, so a question
     can never come due in the middle of one.
     """
@@ -395,7 +395,7 @@ class Link:
     decision.
 
     ``timeout`` is this connection's own clock for one thing only: a question still queued behind
-    another one, which is a client that is not keeping up rather than a person thinking. ``call_timeout``
+    another one, which is a client that is not keeping up. ``call_timeout``
     is the other one: how long a client's own tool gets to come back, counted from the moment it was asked
     (:meth:`invoke`). ``grades`` is what each level of question gets, and every level is ``None`` until a
     program says otherwise, so a question put to a person waits for them. The last two are read together
@@ -882,7 +882,7 @@ class Link:
         """Whether the client is presumed gone, which is one judgement and one place.
 
         A client that answers pings is judged by them and by nothing else: its backlog may be long and its
-        drawing slow while it is perfectly there, and an ack says "keeping up" rather than "alive". One that
+        drawing slow while it is perfectly there, and an ack says "keeping up". One that
         said at its bind that it does not answer them keeps the rule this build had before them — behind,
         and quiet for longer than the budget allows.
         """
@@ -1010,7 +1010,7 @@ class Link:
         caller owes its history — an unanswered call is a failure either way.
 
         The deadline is ``call_timeout`` and not the connection's backlog clock: a call is a person in
-        front of a form, and a form half filled in is somebody thinking rather than a client that is
+        front of a form, and a form half filled in is somebody thinking.
         behind. ``None`` is no clock at all, which is what a run with nobody watching says.
 
         That clock is for a connection that is alive and silent. One that has ended releases the call at
@@ -1112,7 +1112,7 @@ class Link:
 
         One word stops that question's clock for :data:`HOLD_SECONDS` and a false one starts it again.
         Saying it while the clock is already stopped only moves the end of the pause, so a client that
-        wants a longer pause says so again rather than asking for a longer one.
+        wants a longer pause says so again.
         """
         return self._channel.send(Wire.PRESENCE, Presence(id=id_, present=present))
 

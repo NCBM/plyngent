@@ -14,7 +14,7 @@ is the root's to check.
 
 **One answer, and a cheap one.** The file holds the root's resolved path, one line, and reading it is a
 small read that happens once per run: the frontend asks it before it decides which tree this run means, so
-a person who is standing in a member gets the space rather than a tree of its own.
+a person who is standing in a member gets the space.
 """
 
 from __future__ import annotations
@@ -73,7 +73,7 @@ def point(member: Path | str, root: Path | str, *, data: Path | str | None = Non
 
     Never raises: a member whose pointer cannot be written is still a member, because the table in the
     root's journal is what makes it one. What is lost is the one convenience — a run started inside the
-    member finds the space — and the caller says so rather than pretending it worked.
+    member finds the space — and the caller says so.
     """
     named = pointer_path(member, data=data)
     try:

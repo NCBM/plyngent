@@ -104,9 +104,9 @@ class Chat(Codec):
         thinking field are both keys the newer gateways invented, and an endpoint that only knows the
         older spelling refuses a field it does not have. It is blind for the same reason: pixels beside a
         tool's answer are a part this family did not have yet, and a row that cannot carry one says so
-        rather than handing an endpoint a body it refuses. An answer's room is the third: the newer family
+        and never hands an endpoint a body it refuses. An answer's room is the third: the newer family
         states it as ``max_completion_tokens`` and the older one as ``max_tokens``, and the wrong name is a
-        refused request on every turn rather than a number quietly ignored.
+        refused request on every turn.
         """
         self.name = CHAT_LEGACY if legacy else CHAT
         self.notice = "system" if legacy else "developer"

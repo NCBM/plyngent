@@ -483,7 +483,7 @@ class ToolExecutor:
 
         Plan mode is the other axis, and it is not a posture: it says that a call which *changes* something
         is put to a person whatever the table remembers, at the heaviest level, with the deadline this
-        program was started with — so a run nobody is watching refuses it instead of waiting. Nothing is
+        program was started with — so a run nobody is watching refuses it. Nothing is
         written down from that answer, because a yes to one write is not a yes to the next one.
         """
         spec, args = node.spec, node.args
@@ -817,8 +817,7 @@ def _unreachable(catalog: ToolCatalog, view: ToolView, name: str) -> ToolResult:
 
     A round that sent the program's whole table has a third: the asking tool itself is not in the block,
     because nothing is left for it to add and no group's section has to be fetched. A name from that block
-    that arrives here is the asking call, and the answer says what it met rather than pointing at the call
-    that was just made.
+    that arrives here is the asking call, and the answer says what it met.
     """
     group = catalog.group_of(name)
     spec = catalog.get(name)

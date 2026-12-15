@@ -315,7 +315,7 @@ async def mend(trail: Trail, session: str) -> tuple[Entry, ...]:
 
     It is a function of the log and it is idempotent: a turn with an end row is left alone, and so is a
     call whose result is already there. Running it twice therefore repairs once, which is what lets it be
-    called wherever a conversation is picked up rather than exactly once.
+    called wherever a conversation is picked up.
     """
     rows = await trail.entries(session)
     ended = {row.turn for row in rows if isinstance(row.payload, TurnEnded)}
@@ -597,7 +597,7 @@ class TurnRunner:
         """Say how long the next attempt waits, and sit through it where a stop can reach it.
 
         The wait is the turn's own, addressed like everything else under it, so ``Ctrl+G`` and
-        ``/cancel`` arrive here and end the turn instead of a wait nobody can interrupt. The row the
+        ``/cancel`` arrive here and end the turn. The row the
         turn leaves is the one the attempt writes; a wait that finished is not a fact worth keeping.
         """
         self._emit(
@@ -792,7 +792,7 @@ class TurnRunner:
         said something after this one.
 
         The queue is emptied before the rows are written, so a line said during the writing waits for the
-        next seam rather than being written twice.
+        next seam.
         """
         said = state.ctx.session.steers
         state.ctx.session.steers = []
