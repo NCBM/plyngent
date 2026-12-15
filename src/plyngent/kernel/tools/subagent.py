@@ -50,15 +50,16 @@ class CloseArgs(ToolArgs, kw_only=True):
 
 
 class StatusArgs(ToolArgs, kw_only=True):
-    """Ask where one child stands, or where all of them do, and wait for one to move.
+    """Ask where some children stand, or where all of them do, and wait for one to move.
 
-    ``number`` of ``0`` is every child still open, which is what a parent asking "how is it going" means.
+    An empty ``numbers`` is every child still open, which is what a parent asking "how is it going" means.
     ``wait`` is how long to wait for one of them to finish, fail, or stop on a question: the answer comes
     back the moment that happens, so a parent that opened two children waits once instead of asking twice.
+    Naming the children still wanted is how a parent waits on what is left after it has read one of them.
     """
 
-    number: int = 0
-    """One child by the number the listing gave it, or ``0`` for every child of this conversation."""
+    numbers: tuple[int, ...] = ()
+    """Children by the numbers the listing gave them, or empty for every child of this conversation."""
     wait: float = 0.0
     """Seconds to wait for one of them to move. Zero answers at once."""
 
@@ -115,10 +116,11 @@ async def tool_status(env: Env, args: StatusArgs) -> ToolResult:
     because a parent coordinating two of them is reading the set and not the one that woke it.
     """
     nursery = env.nursery
-    numbers = () if args.number == 0 else (args.number,)
-    if numbers and nursery.find(env.session, args.number) is None:
-        return ToolResult.of(Failure.MISSING, f"no subagent {args.number} belongs to this conversation")
-    children = await nursery.until_moved(env.session, numbers, wait=args.wait)
+    missing = [one for one in args.numbers if nursery.find(env.session, one) is None]
+    if missing:
+        named = ", ".join(str(one) for one in missing)
+        return ToolResult.of(Failure.MISSING, f"no subagent {named} belongs to this conversation")
+    children = await nursery.until_moved(env.session, args.numbers, wait=args.wait)
     return ToolResult.ok("\n".join(_rows(nursery, env.session, children)))
 
 

@@ -242,6 +242,9 @@ ENDED = frozenset({State.COMPLETED, State.FAILED, State.CANCELLED})
 child whose changes were never read is still a child somebody has to deal with.
 """
 
+MOVED = frozenset({State.ASKING, State.CLOSING, State.CLOSED}) | ENDED
+"""The states that wake a parent waiting on a child: it stopped, it is asking, or it is going away."""
+
 WORKING = frozenset({State.STARTING, State.RUNNING})
 """The states a child is busy in. ``ASKING`` is neither: it is stopped, and what stops it is its parent."""
 
@@ -429,10 +432,14 @@ class Nursery:
             held = self._tasks.pop((parent, number), None)
             if held is not None:
                 task, stop = held
-                if stop is not None:
-                    await stop()
-                _ = task.cancel()
-                _ = await asyncio.gather(task, return_exceptions=True)
+                try:
+                    if stop is not None:
+                        await stop()
+                finally:
+                    # Whatever stopping the round did, the coroutine around it is ended and waited for: a
+                    # place given back over a task still running would be a place somebody else is using.
+                    _ = task.cancel()
+                    _ = await asyncio.gather(task, return_exceptions=True)
         finally:
             self._children[parent][number] = found.settled(State.CLOSED)
             self.tally(parent).release()
@@ -463,7 +470,8 @@ class Nursery:
         """The records of *numbers*, answered as soon as one of them stopped or is asking, or after *wait*.
 
         Waiting here and not in the caller is what makes the answer one fact: the check and the wake-up are
-        the same object, so a child that finishes between two looks cannot be missed.
+        the same object, so a child that finishes between two looks cannot be missed. A set with nobody in
+        it answers at once: no child will move, so a wait would only be a pause.
         """
         if wait > 0 and not self._moved(parent, numbers):
             event = self._changed
@@ -477,16 +485,20 @@ class Nursery:
         return self._picked(parent, numbers)
 
     def _moved(self, parent: str, numbers: tuple[int, ...]) -> bool:
-        """Whether one of *numbers* is a state a parent would want to be woken for."""
-        return any(
-            one.state in (State.ASKING, State.CLOSING) or one.state in ENDED for one in self._picked(parent, numbers)
-        )
+        """Whether the wait is over: one of *numbers* moved, or there is nothing left to wait for.
+
+        A child that closes while its parent waits is a child that will not move again, so a set that has
+        emptied answers at once. Without that, a parent waiting on the last child of a conversation it is
+        closing would sit out the whole wait for a move that cannot come.
+        """
+        picked = self._picked(parent, numbers)
+        return not picked or any(one.state in MOVED for one in picked)
 
     def _picked(self, parent: str, numbers: tuple[int, ...]) -> tuple[Child, ...]:
         """The records *numbers* names, in the order they were made, or every open one for an empty set."""
         if not numbers:
             return self.listing(parent)
-        found = (self.find(parent, number) for number in numbers)
+        found = (self.find(parent, number) for number in sorted(set(numbers)))
         return tuple(one for one in found if one is not None)
 
     def attach(self, parent: str, number: int, task: asyncio.Task[None], stop: Stopping | None = None) -> None:

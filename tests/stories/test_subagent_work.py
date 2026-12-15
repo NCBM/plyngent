@@ -206,7 +206,7 @@ async def test_a_parent_waits_for_the_child_it_opened_and_reads_where_it_ended(t
         task,
         parent=[
             calling("subagent_open", {"intention": "count the files", "prompt": task}),
-            calling("subagent_status", {"number": 1, "wait": 5.0}),
+            calling("subagent_status", {"numbers": [1], "wait": 5.0}),
             text("the child is done"),
         ],
         child=[text("there is one file")],

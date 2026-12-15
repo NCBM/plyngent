@@ -350,6 +350,79 @@ async def test_a_number_no_child_of_this_conversation_has_is_a_lookup_error() ->
         await nursery.close("one", 7)
 
 
+async def test_a_wait_on_a_child_that_closed_answers_at_once() -> None:
+    """A closed child will not move again, so waiting on it is waiting for nothing."""
+    nursery = Nursery(Quota())
+    (child,) = _made(nursery, "one", 1)
+    await nursery.close("one", child.number)
+
+    started = asyncio.get_running_loop().time()
+    (answered,) = await nursery.until_moved("one", (child.number,), wait=5)
+    waited = asyncio.get_running_loop().time() - started
+
+    assert answered.state is State.CLOSED
+    assert waited < 0.5
+
+
+async def test_a_wait_on_the_last_child_ends_when_it_closes() -> None:
+    """The set a parent waits on can empty while it waits, and that is the answer it was waiting for."""
+    nursery = Nursery(Quota())
+    (child,) = _made(nursery, "one", 1)
+
+    async def closing() -> None:
+        await asyncio.sleep(0.01)
+        _ = await nursery.close("one", child.number)
+
+    go = asyncio.create_task(closing())
+    started = asyncio.get_running_loop().time()
+    answered = await nursery.until_moved("one", (), wait=5)
+    waited = asyncio.get_running_loop().time() - started
+
+    await go
+    assert answered == ()
+    assert waited < 1.0, "the wait ends when there is nothing left in it"
+
+
+async def test_a_wait_that_arrives_after_a_close_still_hears_about_it() -> None:
+    """Two parents watching the same child are both woken, whenever they started watching."""
+    nursery = Nursery(Quota())
+    (child,) = _made(nursery, "one", 1)
+
+    async def closing() -> None:
+        await asyncio.sleep(0.01)
+        _ = await nursery.close("one", child.number)
+
+    go = asyncio.create_task(closing())
+    first = asyncio.create_task(nursery.until_moved("one", (child.number,), wait=5))
+    second = asyncio.create_task(nursery.until_moved("one", (child.number,), wait=5))
+
+    _ = await go
+    one, two = await asyncio.gather(first, second)
+
+    assert one[0].state is two[0].state is State.CLOSED
+
+
+async def test_a_wait_with_nobody_to_wait_for_answers_at_once() -> None:
+    """No child will move, so a wait would only be a pause."""
+    nursery = Nursery(Quota())
+
+    started = asyncio.get_running_loop().time()
+    answered = await nursery.until_moved("one", (), wait=5)
+    waited = asyncio.get_running_loop().time() - started
+
+    assert answered == ()
+    assert waited < 0.5, "the wait is for a child, and there is none"
+
+
+async def test_status_names_the_children_asked_for_in_the_order_they_were_made() -> None:
+    nursery = Nursery(Quota())
+    _ = _made(nursery, "one", 3)
+
+    picked = await nursery.until_moved("one", (3, 1), wait=0)
+
+    assert [one.number for one in picked] == [1, 3], "a parent reads them in the order the listing gave"
+
+
 async def test_status_answers_at_once_when_nothing_is_waited_for() -> None:
     """A parent asking "where does it stand" gets an answer without a wall passing."""
     nursery = Nursery(Quota())
