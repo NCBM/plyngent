@@ -131,12 +131,13 @@ class Tally:
     at all — it is not given the tool that opens.
     """
 
-    __slots__ = ("_open", "_opened", "_quota")
+    __slots__ = ("_open", "_opened", "_placing", "_quota")
 
     def __init__(self, quota: Quota) -> None:
         self._quota = quota
         self._open = 0
         self._opened = 0
+        self._placing = 0
 
     @property
     def quota(self) -> Quota:
@@ -158,16 +159,24 @@ class Tally:
         """Whether one more child would be refused."""
         return self._open >= self._quota.quota
 
+    @property
+    def preparing(self) -> int:
+        """How many children are being made right now: places taken that are neither kept nor given back."""
+        return self._placing
+
     def place(self) -> Slot:
         """Take a place for one child, or refuse because there is none.
 
-        The cost is read here, at the same moment the place is taken, so a caller asks its question once
-        and the answer cannot be stale: the count only moves at places taken and children ended.
+        The cost is read at the moment the place is taken, and it counts the places already taken for
+        children still being made. Those openings have not happened yet, and a second caller reading only
+        the ones that have would ask the ordinary question twice where the second one is past the line.
         """
         if self.full:
             raise NoRoom(self._quota.quota)
         self._open += 1
-        return Slot(self, Room.ORDINARY if self._opened < self._quota.openings else Room.ESCALATED)
+        self._placing += 1
+        cost = Room.ORDINARY if self._opened + self._placing <= self._quota.openings else Room.ESCALATED
+        return Slot(self, cost)
 
     def release(self) -> None:
         """Give one open place back: a child ended, or was closed by the conversation that opened it."""
@@ -179,10 +188,12 @@ class Tally:
     def kept(self) -> None:
         """Count one child that came to exist: a :class:`Slot` says so, and nothing else does."""
         self._opened += 1
+        self._placing -= 1
 
     def dropped(self) -> None:
         """Give back one place whose child never came to exist: the count that escalates does not move."""
         self._open -= 1
+        self._placing -= 1
 
 
 class State(StrEnum):
@@ -260,17 +271,19 @@ class Nursery:
             found = self._tallies[parent] = Tally(self._quota)
         return found
 
-    def record(self, parent: str, *, intention: str, branch: str) -> Child:
-        """Number one child that came to exist, in the state its first round runs in.
+    def begin(self, parent: str, *, intention: str, branch: str) -> Placement:
+        """Take a place for one child and number it, or refuse because the conversation is full.
 
-        Numbers are per parent and never reused: a number is how a model says which child it means, and a
-        number that came back as another child would make an old answer about a new one.
+        One call for both halves, because a place with no record is a child nobody can name and a record
+        with no place is one the ceiling does not count. What answers is a value the caller settles once:
+        kept when the child's first round starts, dropped when it never comes to exist.
         """
+        slot = self.tally(parent).place()
         number = self._next.get(parent, 0) + 1
         self._next[parent] = number
         child = Child(number=number, intention=intention, branch=branch, state=State.STARTING)
         self._children.setdefault(parent, {})[number] = child
-        return child
+        return Placement(self, parent, slot, child)
 
     def find(self, parent: str, number: int) -> Child | None:
         """One child of *parent*, or ``None`` when this conversation has no child by that number."""
@@ -285,10 +298,22 @@ class Nursery:
         return tuple(one for one in self._children.get(parent, {}).values() if one.state is not State.CLOSED)
 
     def settle(self, parent: str, number: int, state: State) -> Child:
-        """Move one child to *state*, and answer the record as it now stands."""
+        """Move one child to *state*, and answer the record as it now stands.
+
+        Three moves are refused here, and each is a fact about who owns the transition: ``CLOSED`` belongs
+        to :meth:`close`, which is the one that hands the place back; a child that ended does not go back
+        to work, because a transcript that says "completed" would then say "running" after it; and a closed
+        child has no state at all.
+        """
         found = self._required(parent, number)
+        if state is State.CLOSED:
+            msg = f"subagent {number} is closed by close(), which is the call that gives its place back"
+            raise RuntimeError(msg)
         if found.state is State.CLOSED:
             msg = f"subagent {number} is closed, so it has no state left to move"
+            raise RuntimeError(msg)
+        if found.state in ENDED and state not in ENDED:
+            msg = f"subagent {number} ended as {found.state}, so it cannot go back to {state}"
             raise RuntimeError(msg)
         moved = found.settled(state)
         self._children[parent][number] = moved
@@ -308,6 +333,10 @@ class Nursery:
         self.tally(parent).release()
         return closed
 
+    def forget(self, parent: str, number: int) -> None:
+        """Take a record back off the list: the child it named never came to exist. A placement says so."""
+        _ = self._children.get(parent, {}).pop(number, None)
+
     def _required(self, parent: str, number: int) -> Child:
         """The child, or a refusal naming the number: every caller here was handed it by a model."""
         found = self.find(parent, number)
@@ -315,3 +344,46 @@ class Nursery:
             msg = f"no subagent {number} belongs to this conversation"
             raise LookupError(msg)
         return found
+
+
+@final
+class Placement:
+    """One child being made: the place taken for it and the record it is known by, settled together.
+
+    Kept is "its first round is starting": the place becomes the child's and is given back when the child
+    ends. Dropped is "it never came to exist": the record goes and the place goes back, so a refused,
+    refused-by-a-person, or unbuildable child costs the conversation nothing.
+    """
+
+    __slots__ = ("_done", "_nursery", "_parent", "_slot", "child")
+
+    def __init__(self, nursery: Nursery, parent: str, slot: Slot, child: Child) -> None:
+        self._nursery = nursery
+        self._parent = parent
+        self._slot = slot
+        self._done = False
+        self.child = child
+        """The record this placement is making, in the state its first round would run in."""
+
+    @property
+    def cost(self) -> Room:
+        """What this child's question is asked at, decided where the place was taken."""
+        return self._slot.cost
+
+    def kept(self) -> Child:
+        """Keep the child: the place is its, and the count of what was ever opened moves."""
+        if self._done:
+            msg = "this placement was already settled"
+            raise RuntimeError(msg)
+        self._done = True
+        self._slot.keep()
+        return self.child
+
+    def drop(self) -> None:
+        """Give it back, because no child was made: nothing is counted and nothing is listed."""
+        if self._done:
+            msg = "this placement was already settled"
+            raise RuntimeError(msg)
+        self._done = True
+        self._nursery.forget(self._parent, self.child.number)
+        self._slot.drop()

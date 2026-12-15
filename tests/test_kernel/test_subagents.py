@@ -86,6 +86,32 @@ def test_a_child_that_never_came_to_exist_gives_its_place_back_and_is_not_counte
     assert tally.full is False
 
 
+def test_a_child_still_being_made_counts_toward_the_line_that_escalates() -> None:
+    """Two opens prepared at once read the same threshold, so the second one has to see the first."""
+    tally = Tally(Quota(quota=4, open_quota=2))
+
+    first = tally.place()
+    second = tally.place()
+    third = tally.place()
+
+    assert [first.cost, second.cost, third.cost] == [Room.ORDINARY, Room.ORDINARY, Room.ESCALATED]
+    assert tally.preparing == 3
+    second.drop()
+    assert tally.preparing == 2, "a place that went back is not an opening anybody has to be told about"
+    assert tally.opened == 0
+
+
+def test_a_placement_that_is_dropped_leaves_no_record_behind() -> None:
+    nursery = Nursery(Quota(quota=2))
+
+    placement = nursery.begin("one", intention="read the tree", branch="")
+    assert [one.number for one in nursery.listing("one")] == [1], "it is listed while it is being made"
+    placement.drop()
+
+    assert nursery.listing("one") == ()
+    assert nursery.tally("one").open == 0
+
+
 def test_a_place_is_settled_once() -> None:
     tally = Tally(Quota())
 
@@ -117,13 +143,8 @@ def test_nothing_open_cannot_be_released() -> None:
 
 
 def _made(nursery: Nursery, parent: str, count: int, branch: str = "task") -> list[Child]:
-    """Make *count* children of *parent*, each with a place taken and kept, and answer the records."""
-    made: list[Child] = []
-    for at in range(count):
-        slot = nursery.tally(parent).place()
-        slot.keep()
-        made.append(nursery.record(parent, intention=f"task {at}", branch=branch))
-    return made
+    """Make *count* children of *parent*, each place kept, and answer the records."""
+    return [nursery.begin(parent, intention=f"task {at}", branch=branch).kept() for at in range(count)]
 
 
 def test_a_conversation_calls_its_children_by_numbers_it_never_gives_back() -> None:
@@ -171,6 +192,24 @@ def test_closing_a_child_twice_hands_back_one_place() -> None:
     assert again.state is State.CLOSED
     assert nursery.tally("one").open == 1, "the second close released nothing"
     assert nursery.find("one", second.number) is not None
+
+
+def test_a_child_that_ended_does_not_go_back_to_work() -> None:
+    nursery = Nursery(Quota())
+    (child,) = _made(nursery, "one", 1)
+    nursery.settle("one", child.number, State.COMPLETED)
+
+    with pytest.raises(RuntimeError, match="cannot go back"):
+        nursery.settle("one", child.number, State.RUNNING)
+
+
+def test_only_close_moves_a_child_to_closed() -> None:
+    nursery = Nursery(Quota())
+    (child,) = _made(nursery, "one", 1)
+
+    with pytest.raises(RuntimeError, match="gives its place back"):
+        nursery.settle("one", child.number, State.CLOSED)
+    assert nursery.tally("one").open == 1, "and nothing was released behind its back"
 
 
 def test_a_closed_child_has_no_state_left_to_move() -> None:
