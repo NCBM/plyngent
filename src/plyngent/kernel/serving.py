@@ -107,6 +107,7 @@ from plyngent.wire.command import (
     SetModel,
     SetRoute,
     Space,
+    Steer,
     Submit,
     Ungrant,
 )
@@ -377,7 +378,7 @@ class Serving:
                 self._say(SessionsListed(sessions=await self._served()))
             case Cancel(session=session, scope=scope, reason=reason, detail=detail):
                 await self._cancel(session, scope, reason, detail)
-            case Submit() | Retry():
+            case Submit() | Retry() | Steer():
                 await self._turning(command)
             case Offer(tools=tools):
                 await self._offer(tools)
@@ -1496,17 +1497,38 @@ class Serving:
 
     # -- turns ---------------------------------------------------------------------
 
-    async def _turning(self, command: Submit | Retry) -> None:
-        """The two commands that start a turn: a message with text, and a retry with none.
+    async def _turning(self, command: Submit | Retry | Steer) -> None:
+        """The three commands about a turn: one that starts it, one that asks again, and one that joins it.
 
-        Both go through :meth:`_submit`, so "one turn at a time in a session" and the kernel's own
-        ceiling answer a retry exactly as they answer a message.
+        The two that start a turn go through :meth:`_submit`, so "one turn at a time in a session" and the
+        kernel's own ceiling answer a retry exactly as they answer a message. A steer joins the turn that
+        is already running, and has nothing to join when there is none.
         """
         match command:
             case Submit(session=session, text=text, kind=kind, begin_after=begin_after):
                 await self._submit(session, text, kind, begin_after)
             case Retry(session=session, begin_after=begin_after):
                 await self._retry(session, begin_after)
+            case Steer(session=session, text=text):
+                self._steer(session, text)
+
+    def _steer(self, session: str, text: str) -> None:
+        """Give a person's line to the turn that is running, or say there is no turn to give it to.
+
+        Nothing here awaits: the line goes into a queue the running turn reads at its own seam, so the
+        command lane is free again at once — a line said to a turn must not hold the lane that a
+        ``Cancel`` arrives on. A conversation with nothing in flight is told so, because a line that went
+        nowhere is worse than a line that was refused: the person's next message is a message of its own.
+        """
+        found = self._session(session)
+        if found is None:
+            self._say(TurnRefused(session=session, reason=Refusal.NO_SESSION, holder=0))
+            return
+        live = found.turns()
+        if not live:
+            self._say(TurnRefused(session=session, reason=Refusal.NOTHING_TO_STEER, holder=0))
+            return
+        found.steers.append(text)
 
     async def _retry(self, session: str, begin_after: str | None) -> None:
         """Ask the model again from the chain's end,.

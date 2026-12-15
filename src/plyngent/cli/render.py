@@ -81,6 +81,7 @@ from plyngent.wire.event import (
     SessionsListed,
     SpaceSet,
     SpaceVerb,
+    Steered,
     ToolCalled,
     ToolReturned,
     TreeRow,
@@ -249,6 +250,7 @@ type _Reported = (
     | Seeded
     | SeedRefused
     | Noticed
+    | Steered
     | GoalSet
     | GoalRefused
     | PlanSet
@@ -278,14 +280,16 @@ type _Settled = (
     | GrantRevoked
     | Seeded
     | Noticed
+    | Steered
     | GoalSet
     | PlanSet
     | Renamed
     | Deleted
 )
 """What a session is now, said as one line: its summary, its route, what it stopped showing, what it
-kept, and what the harness told the model. A document belongs here
-kept may have been kept outside one.
+kept, and what the harness told the model — a line said to the turn in flight belongs here with the
+reminder, because what both report is a row written where a person cannot see it being written. A document
+belongs here kept may have been kept outside one.
 """
 
 type _Declined = (
@@ -1277,6 +1281,7 @@ def _reported(event: _Reported) -> tuple[_Row, ...]:
             | GrantRevoked()
             | Seeded()
             | Noticed()
+            | Steered()
             | GoalSet()
             | PlanSet()
             | Renamed()
@@ -1375,6 +1380,8 @@ def _setting(event: _Settled) -> tuple[_Row, ...]:  # noqa: PLR0911, C901 — on
             return ((session, Shown(said, "notice")),)
         case Noticed(session=session, entry=entry, summary=summary):
             return ((session, Shown(f"Notice {entry} written: {summary}", "notice")),)
+        case Steered(session=session, entry=entry):
+            return ((session, Shown(f"Written into the turn at entry {entry}", "notice")),)
         case Renamed(session=session, name=name):
             said = f"Named {name}" if name else "Name cleared"
             return ((session, Shown(said, "notice")),)
@@ -1523,6 +1530,9 @@ _REFUSALS: Mapping[Refusal, str] = {
     Refusal.TOO_MANY_TURNS: "this kernel is already running {limit} turns, which is as many as it runs at once",
     Refusal.NO_RETRY: "a retry is asked for by its own command, and not by naming the kind of turn",
     Refusal.NOTHING_TO_RETRY: "there is nothing to ask again: this conversation has no messages yet",
+    Refusal.NOTHING_TO_STEER: (
+        "no turn is running here to say that to: a line said between turns is a message of its own"
+    ),
     Refusal.NO_WORKSPACE: "no tree is open here by that name: open one with /open",
     Refusal.NOT_A_WORKSPACE: "{workspace} is not a directory, so there is nothing there to work in",
     Refusal.NESTED_WORKSPACE: (

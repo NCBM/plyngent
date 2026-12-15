@@ -348,6 +348,12 @@ class Session(Component):
     of them arrives. In memory, because the fact it stands for is one round's — a conversation that
     ends between asking and arriving learns about it the next time it asks.
     """
+    steers: list[str]
+    """What a person said to the turn that was running, oldest first, waiting for the next round's seam.
+
+    In memory: a line said to a turn belongs to that turn, and a process that ends before the seam writes
+    it has no turn left to steer — the person says it again, as their next message.
+    """
     _turns: dict[int, TurnCtx]
     _state: dict[str, str]
     _lock: asyncio.Lock
@@ -361,6 +367,7 @@ class Session(Component):
         self.goals = 0
         self.pause_asked = []
         self.arriving = set()
+        self.steers = []
         self._turns = {}
         self._state = {}
         self._lock = asyncio.Lock()

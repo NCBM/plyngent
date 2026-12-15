@@ -97,6 +97,19 @@ class Submit(Command, tag="submit", frozen=True, kw_only=True):
     text: str = ""
 
 
+class Steer(Command, tag="steer", frozen=True, kw_only=True):
+    """Say something to the turn that is running, instead of starting one.
+
+    A message said while a turn is in flight is about that turn's work, so it joins it: the turn reads
+    what it has been told where its next round begins, and the words become one user row of this
+    conversation. Nothing already decided changes — a call that went out is not taken back, and a
+    program that is running is not interrupted (that is ``Cancel``'s job). A conversation with no turn
+    running has nothing to steer, and is told so.
+    """
+
+    text: str = ""
+
+
 class Retry(Command, tag="retry", frozen=True, kw_only=True):
     """Ask the model again from the end of the chain, without repeating anything already done.
 
@@ -375,6 +388,7 @@ type TreeCommand = (
     Open
     | Close
     | Submit
+    | Steer
     | Retry
     | Cancel
     | SetRoute

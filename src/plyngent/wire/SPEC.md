@@ -82,9 +82,10 @@ one.
 `id` is the connection's number, stamped by the link and left at `0` by a caller, exactly as a read's is.
 It is what pairs a command with the answer only its sender is told: the refusals, the new value of a
 setting, and a listing a command was written to produce all carry it back in `cause`, and `0` means
-nothing sent one. Two of the twenty-one are the exception, and it is worth knowing before wondering where
-the answer went: `submit` and `retry` answer with a `turn-started` the whole tree hears, so a client
-recognises its own by turn number, and only a `turn-refused` says which command it was.
+nothing sent one. Three of the twenty-two are the exception, and it is worth knowing before wondering
+where the answer went: `submit`, `retry` and `steer` answer with an event the whole tree hears — a
+`turn-started`, or the `steered` that says a line joined the running turn at an entry — so a client
+recognises its own by turn number or by entry, and only a `turn-refused` says which command it was.
 
 Commands of one connection are handled in the order that connection sent them, and an answer is not a
 receipt for the ones after it: a client that wants to know everything it said has been dealt with counts
@@ -118,6 +119,7 @@ closing the one under its feet would leave it nothing to draw.
 | `close` | stop serving a conversation; its entries stay on disk |
 | `close-workspace` | close one tree and every conversation open in it; its history stays on disk |
 | `submit` | say something in a conversation; the kernel answers with a turn |
+| `steer` | say something to the turn that is running, for its next round to read |
 | `retry` | ask the model again from the end of the chain, without repeating a call |
 | `cancel` | stop one piece of work, or everything a conversation is doing |
 | `route` | point a conversation at another model route, or back at the default |

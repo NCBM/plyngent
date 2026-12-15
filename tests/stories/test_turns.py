@@ -21,7 +21,7 @@ from plyngent.kernel.model import Assistant, Call, Reply, Result, Stop, User
 from plyngent.kernel.trail import Attempt, Consent
 from plyngent.kernel.turn import Turn
 from plyngent.wire.ask import Confirmation, Selection
-from plyngent.wire.command import Open, Submit
+from plyngent.wire.command import Open, Steer, Submit
 from plyngent_creative.model import Failing, Held, calling, text
 
 if TYPE_CHECKING:
@@ -164,6 +164,47 @@ async def test_a_second_message_is_refused_while_a_turn_is_running(story_with: S
     await story.finished(1)
 
     assert story.screen()[-2:] == ("about time", "Turn 1 finished")
+
+
+async def test_a_line_said_to_a_running_turn_is_read_by_its_next_round(story_with: Scripted) -> None:
+    """A steer joins the turn that is in flight: the next request reads it, and no second turn starts.
+
+    The seam between two rounds is the one place a row can be added, so that is where the line is written:
+    the model was already asked what it asked, and what it reads next includes what the person has said.
+    """
+    held = Held(text("the second answer"))
+    story = await story_with(calling("read", {"path": "notes.txt"}), held, text("the third answer"))
+    _ = (story.workspace / "notes.txt").write_text("one\ntwo\n", encoding="utf-8")
+
+    await story.type("read the note")
+    await story.until("Calling read")
+    assert story.client.submit(Steer(session=story.session, text="and then say goodnight"))
+    await story.until("read ok")
+
+    held.ready.set()
+    await story.finished()
+
+    (_first, _second, third) = story.requests()
+    said = [message for message in third.messages if message == User(text="and then say goodnight")]
+    assert len(said) == 1, "the line the person said while the turn ran is what the model reads next, once"
+    assert any(isinstance(message, Result) and message.tool == "read" for message in third.messages), (
+        "and the call that had already gone out was not taken back: its result is on the chain the steer joins"
+    )
+    assert [row for row in story.screen() if "Turn 1 started" in row] == ["Turn 1 started (chat)"], (
+        "and it joined that turn: no second turn started"
+    )
+
+
+async def test_a_line_said_where_no_turn_is_running_has_nothing_to_join(story_with: Scripted) -> None:
+    """A steer is about the turn in flight, so a conversation with none is told there is none."""
+    story = await story_with(text("hello"))
+
+    assert story.client.submit(Steer(session=story.session, text="does this go anywhere"))
+    await story.until("Turn refused")
+
+    assert story.screen() == (
+        "Turn refused: no turn is running here to say that to: a line said between turns is a message of its own",
+    ), "the refusal says where a line said between turns belongs, and no turn was started for it"
 
 
 async def test_a_person_can_ask_which_turn_is_working(story_with: Scripted) -> None:

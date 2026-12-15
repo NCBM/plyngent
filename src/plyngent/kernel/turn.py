@@ -91,9 +91,12 @@ from plyngent.wire.event import (
     Compacted,
     Noticed,
     Pruned,
+    Refusal,
     Retrying,
+    Steered,
     TurnFinished,
     TurnKind,
+    TurnRefused,
     TurnStarted,
     Usage,
 )
@@ -521,7 +524,8 @@ class TurnRunner:
                     reply = await self.call(state, request)
                     reply, again = self._unfinished(reply)
                     state = await self.dispatch(state, reply)
-                    if not (state.more or again):
+                    state, steered = await self._steered(state)
+                    if not (state.more or again or steered):
                         break
                     state = replace(state, ctx=state.ctx.next_round())
                 if ctx.kind is TurnKind.ASIDE:
@@ -575,6 +579,7 @@ class TurnRunner:
         """
         ctx = self._ctx
         _ = await ctx.cancel.settle(ctx.turn_address())
+        self._dropped()
         ended = await self._ended((await self._told(state)).cursor, reason=reason, failure=failure)
         ctx.end()
         self._emit(
@@ -776,6 +781,38 @@ class TurnRunner:
             _ = await ctx.host.trail.snapshot(ctx.session.session_id)
             text, summary = brought(group, len(came.specs), came.guide)
             ctx.session.notices.say(BROUGHT, text, summary=summary)
+
+    async def _steered(self, state: TurnState) -> tuple[TurnState, bool]:
+        """Write the lines a person said to this turn, in the seam between two of its rounds.
+
+        The seam is the one place a row may be added without sitting inside the stretch a request was built
+        from, so a line said while this turn is in flight is written here and read by the turn's next
+        request. It changes nothing already decided: a call that went out has its result, and a program
+        that is running is not interrupted. Answering true means there is a next round, because somebody
+        said something after this one.
+
+        The queue is emptied before the rows are written, so a line said during the writing waits for the
+        next seam rather than being written twice.
+        """
+        said = state.ctx.session.steers
+        state.ctx.session.steers = []
+        for text in said:
+            state = await self._append(state, User(text=text))
+            self._emit(Steered(session=state.ctx.session.session_id, entry=state.cursor or ""))
+        return state, bool(said)
+
+    def _dropped(self) -> None:
+        """Say that a line said too late for the last seam did not join this turn.
+
+        A line that arrives after the final round has nowhere to be written — nothing may follow the turn's
+        end row — and keeping it in the queue would put it into a later, unrelated turn. So it is dropped
+        where the turn ends, and the person is told: a line that went nowhere has to be visible.
+        """
+        ctx = self._ctx
+        late = ctx.session.steers
+        ctx.session.steers = []
+        if late:
+            self._emit(TurnRefused(session=ctx.session.session_id, reason=Refusal.NOTHING_TO_STEER, holder=ctx.turn_id))
 
     async def _told(self, state: TurnState) -> TurnState:
         """Say the lines this session owes the model, at a boundary where nothing is being asked.

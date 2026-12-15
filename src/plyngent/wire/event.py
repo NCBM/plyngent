@@ -166,6 +166,10 @@ class Refusal(StrEnum):
     """"Ask again" with nothing to ask about: the conversation has no messages yet, so there is no end of
     the chain to continue from.
     """
+    NOTHING_TO_STEER = "nothing-to-steer"
+    """A line said to a turn that is not running, or that has no seam left to read it at: there is nothing
+    in flight for it to join, and the person's next message is a message of its own.
+    """
     NO_WORKSPACE = "no-workspace"
     """A command or a read named a tree this kernel does not serve, and nothing it can do will change
     that: opening a tree is ``Open``'s job, so one command naming another tree is refused.
@@ -334,6 +338,18 @@ class Noticed(Event, tag="noticed", frozen=True, kw_only=True):
     session: str = ""
     entry: str = ""
     summary: str = ""
+
+
+class Steered(Event, tag="steered", frozen=True, kw_only=True):
+    """A line said to the turn that was running was written into the conversation.
+
+    The row it became is a user message, and ``entry`` is where it landed: from there on the line is part
+    of the history, and the turn's next request reads it. Sending ``steer`` and hearing nothing would be a
+    line that went nowhere; this is what a client is owed to know it landed.
+    """
+
+    session: str = ""
+    entry: str = ""
 
 
 class TurnRefused(Answer, tag="turn-refused", frozen=True, kw_only=True):
@@ -959,6 +975,7 @@ type AnyEvent = (
     TurnStarted
     | TurnFinished
     | TurnRefused
+    | Steered
     | Noticed
     | SessionsListed
     | Renamed
