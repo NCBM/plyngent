@@ -37,7 +37,7 @@ from msgspec import Struct
 from msgspec.structs import replace
 
 from plyngent.kernel.failure import Failure, Retry
-from plyngent.kernel.lm.caps import Caps, ToolUpdate
+from plyngent.kernel.lm.caps import Caps, PromptUpdate, ToolUpdate
 from plyngent.kernel.lm.codec import FAILURE_STATUS, as_dict, as_list, as_text, decoded, of_status, refused
 from plyngent.kernel.model import Delta, Model, ModelFailed
 from plyngent.kernel.toolresult import OUTCOMES
@@ -121,6 +121,7 @@ class Listed(Struct, frozen=True, kw_only=True):
 
     name: str
     tool_update: ToolUpdate = ToolUpdate.UNKNOWN
+    prompt_update: PromptUpdate = PromptUpdate.UNKNOWN
 
 
 class ModelEntry(Struct, frozen=True, kw_only=True):
@@ -594,12 +595,13 @@ def _page(payload: bytes, *, where: str) -> tuple[tuple[Listed, ...], str | None
     listing this build cannot read, and saying so beats a table of nothing. A row with no id is left out
     rather than refused: it names no model, so there is nothing a person could type.
 
-    A row may say more about the model than its name, and one thing there is read:
+    A row may say more about the model than its name, and two things there are read:
     ``api_capabilities.anthropic_messages.tool_update``, which is whether this model's tool block may
-    change mid-conversation. It is read leniently — a word this build does not know is "nobody said",
-    because it is somebody else's vocabulary and a listing is not a thing to refuse over — and every
-    other value in the row is left alone: what room a model gets is this file's, and a listing that
-    started writing it would be answering a question nobody asked it.
+    change mid-conversation, and ``…system_prompt_update``, which is whether a ``system`` message after
+    the front of the conversation is read as a prompt. Both are read leniently — a word this build does
+    not know is "nobody said", because it is somebody else's vocabulary and a listing is not a thing to
+    refuse over — and every other value in the row is left alone: what room a model gets is this file's,
+    and a listing that started writing it would be answering a question nobody asked it.
     """
     listed = as_dict(decoded(payload, where=where))
     rows = as_list(listed.get("data"))
@@ -614,30 +616,39 @@ def _page(payload: bytes, *, where: str) -> tuple[tuple[Listed, ...], str | None
 
 
 def _stated(row: dict[str, Any]) -> Listed | None:
-    """One row of a listing: the id it names, and what the same row said about its tool block.
+    """One row of a listing: the id it names, and what the same row said about its tool block and its
+    prompt.
 
-    The capability is nested three tables down and everything on the way is somebody else's document, so
+    The capabilities are nested three tables down and everything on the way is somebody else's document, so
     each step is read as "a table, or nothing" and a shape this build does not recognise becomes "nobody
     said" — a listing is not a thing to refuse over a word it spelled differently.
     """
     name = as_text(row.get("id"))
     if not name:
         return None
-    said = as_text(as_dict(as_dict(row.get("api_capabilities")).get("anthropic_messages")).get("tool_update"))
+    said = as_dict(as_dict(row.get("api_capabilities")).get("anthropic_messages"))
     known = {one.value: one for one in ToolUpdate}
-    return Listed(name=name, tool_update=known.get(said, ToolUpdate.UNKNOWN))
+    prompts = {one.value: one for one in PromptUpdate}
+    return Listed(
+        name=name,
+        tool_update=known.get(as_text(said.get("tool_update")), ToolUpdate.UNKNOWN),
+        prompt_update=prompts.get(as_text(said.get("system_prompt_update")), PromptUpdate.UNKNOWN),
+    )
 
 
 def _told(one: Listed, caps: Caps) -> Caps:
-    """One model's caps with what the answer said about its tool block, and nothing else moved.
+    """One model's caps with what the answer said about its tool block and its prompt, and nothing else
+    moved.
 
     ``UNKNOWN`` keeps what the row already said: a file may state this capability by hand for an endpoint
     whose listing says nothing, and a write-back that reset it to "nobody said" would erase the only place
     that fact ever lived.
     """
-    if one.tool_update is ToolUpdate.UNKNOWN:
-        return caps
-    return replace(caps, tool_update=one.tool_update)
+    if one.tool_update is not ToolUpdate.UNKNOWN:
+        caps = replace(caps, tool_update=one.tool_update)
+    if one.prompt_update is not PromptUpdate.UNKNOWN:
+        caps = replace(caps, prompt_update=one.prompt_update)
+    return caps
 
 
 async def _chunks(response: Any) -> AsyncIterator[bytes]:

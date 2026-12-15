@@ -91,6 +91,26 @@ class ToolUpdate(StrEnum):
     """The block may change mid-conversation, and the new tools are usable from the request that says so."""
 
 
+class PromptUpdate(StrEnum):
+    """Whether this model reads a ``system`` message that arrives after the front of a conversation.
+
+    The words are the endpoint's own (``system_prompt_update``, under the listing's
+    ``api_capabilities``), for the reason :class:`ToolUpdate` gives about its own field: the fact is the
+    endpoint's, so it is a cell of a route's model row and never a rule this build states about a vendor.
+
+    It gates where the harness's own reminders stand (:attr:`Caps.prompt_update`). A model whose row never
+    said keeps the reminder where it already was, because a reminder put at instruction level on a guess
+    is a request an endpoint may refuse.
+    """
+
+    UNKNOWN = "unknown"
+    """Nobody said, which is a third-party gateway's ordinary answer. Read as "not this"."""
+    LEADING_ONLY = "leading-only"
+    """The ``system`` prompt is the front of the conversation, and a later one is not a prompt."""
+    IN_HISTORY = "in-history"
+    """A ``system`` message after the front is a prompt update, read as one from where it stands."""
+
+
 class Caps(Struct, frozen=True, kw_only=True):
     """One route's model, as the things anything downstream has to know about it."""
 
@@ -137,4 +157,13 @@ class Caps(Struct, frozen=True, kw_only=True):
     it with a ``tool_reference`` in a tool result, ``responses`` with a client-side search — and this is
     whether the model behind that wire obeys it. ``UNKNOWN`` is not this, because a block that moved on a
     guess is a request an endpoint may refuse.
+    """
+    prompt_update: PromptUpdate = PromptUpdate.UNKNOWN
+    """Whether a ``system`` message after the front of the conversation is read as a prompt update.
+
+    The harness says things in the middle of a conversation — a list that moved, a stretch that is no
+    longer shown — and a dialect that can put them at instruction level says them as instructions. What a
+    model does with one is the endpoint's fact, so this is a cell of the model row and not a reading of
+    the vendor's documentation, and a row that never said keeps the reminder where it already was: a block
+    of the turn it was said in.
     """

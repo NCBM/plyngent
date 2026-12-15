@@ -156,25 +156,37 @@ def answered(body: dict[str, object], *, say: str = "hello") -> Answer:
     return Answer(body=json.dumps(said).encode(), status=200)
 
 
-def listed(*ids: str, more: str | None = None, tool_update: Mapping[str, str] | None = None) -> Answer:
+def listed(
+    *ids: str,
+    more: str | None = None,
+    tool_update: Mapping[str, str] | None = None,
+    prompt_update: Mapping[str, str] | None = None,
+) -> Answer:
     """What an endpoint answers a listing with: the ids it has, and where the next page starts.
 
     ``more`` is the cursor a paged endpoint names, said with the two words it says it with: ``has_more``
     and ``last_id``. An endpoint with one page says neither, which is the shape every gateway answers.
 
-    ``tool_update`` is the one capability a row may state, by id, said the way the endpoint spells it:
-    ``api_capabilities.anthropic_messages.tool_update``. An id left out of it is a row that says nothing,
-    which is what every OpenAI-shaped listing does.
+    ``tool_update`` and ``prompt_update`` are the two capabilities a row may state, by id, said the way the
+    endpoint spells them: ``api_capabilities.anthropic_messages.tool_update`` and
+    ``…system_prompt_update``. An id left out of either is a row that says nothing about it, which is what
+    every OpenAI-shaped listing does.
     """
     stated = tool_update or {}
+    prompted = prompt_update or {}
     rows: list[dict[str, object]] = []
     for name in ids:
         row: dict[str, object] = {"id": name, "object": "model"}
+        said: dict[str, object] = {}
         if name in stated:
-            row["api_capabilities"] = {"anthropic_messages": {"tool_update": stated[name]}}
+            said["tool_update"] = stated[name]
+        if name in prompted:
+            said["system_prompt_update"] = prompted[name]
+        if said:
+            row["api_capabilities"] = {"anthropic_messages": said}
         rows.append(row)
-    said: dict[str, object] = {"data": rows}
+    spoken: dict[str, object] = {"data": rows}
     if more is not None:
-        said["has_more"] = True
-        said["last_id"] = more
-    return Answer(body=json.dumps(said).encode(), status=200, streamable=False)
+        spoken["has_more"] = True
+        spoken["last_id"] = more
+    return Answer(body=json.dumps(spoken).encode(), status=200, streamable=False)

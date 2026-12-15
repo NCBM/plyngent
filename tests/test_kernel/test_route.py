@@ -25,7 +25,7 @@ import pytest
 
 from plyngent.kernel.failure import Failure, Retry
 from plyngent.kernel.lm import Caps, Route, Routes
-from plyngent.kernel.lm.caps import ToolUpdate
+from plyngent.kernel.lm.caps import PromptUpdate, ToolUpdate
 from plyngent.kernel.lm.route import Listed, ModelEntry, Posted
 from plyngent.kernel.model import Delta, ModelFailed, Request, User
 from plyngent.kernel.toolresult import OUTCOMES
@@ -284,10 +284,11 @@ async def test_a_route_asks_its_endpoint_which_ids_it_has(serve) -> None:
     assert site.headers[0]["authorization"] == "Bearer s3cr3t", "the listing carries the route's own credential"
 
 
-async def test_a_listing_reads_the_one_capability_a_row_may_state(serve) -> None:
-    """``api_capabilities.anthropic_messages.tool_update`` is whether the block may change mid-conversation.
+async def test_a_listing_reads_the_capabilities_a_row_may_state(serve) -> None:
+    """``api_capabilities.anthropic_messages`` says whether the tool block may change mid-conversation and
+    whether a ``system`` message after the front is a prompt.
 
-    It is the endpoint's fact and the only one of the row's values this build reads: what room a model gets
+    Both are the endpoint's facts and the only values of the row this build reads: what room a model gets
     is the file's business, so a listing that started writing it would be answering a question nobody asked.
     A word this build does not know is "nobody said", because a vocabulary somebody else owns is not a thing
     to refuse a listing over.
@@ -299,15 +300,16 @@ async def test_a_listing_reads_the_one_capability_a_row_may_state(serve) -> None
             "beta",
             "gamma",
             tool_update={"alpha": "in-history", "beta": "leading-only", "gamma": "something-new"},
+            prompt_update={"alpha": "in-history", "beta": "leading-only", "gamma": "something-new"},
         )
     )
 
     found = await Route(name="local", dialect="chat-completions", base=base).listed()
 
-    assert [(one.name, one.tool_update) for one in found] == [
-        ("alpha", ToolUpdate.IN_HISTORY),
-        ("beta", ToolUpdate.LEADING_ONLY),
-        ("gamma", ToolUpdate.UNKNOWN),
+    assert [(one.name, one.tool_update, one.prompt_update) for one in found] == [
+        ("alpha", ToolUpdate.IN_HISTORY, PromptUpdate.IN_HISTORY),
+        ("beta", ToolUpdate.LEADING_ONLY, PromptUpdate.LEADING_ONLY),
+        ("gamma", ToolUpdate.UNKNOWN, PromptUpdate.UNKNOWN),
     ]
 
 
@@ -390,15 +392,16 @@ def test_a_written_table_keeps_what_the_file_chose_and_adds_what_the_endpoint_li
     assert described[1].caps is fallback, "and a new id is asked with the program's own numbers"
 
 
-def test_what_the_endpoint_said_about_a_tool_block_outranks_what_the_file_guessed() -> None:
-    """The one field a listing may move: whether this model's block can change mid-conversation.
+def test_what_the_endpoint_said_about_a_model_outranks_what_the_file_guessed() -> None:
+    """The two fields a listing may move: whether this model's block can change mid-conversation, and
+    whether a ``system`` message after the front is a prompt.
 
-    It is not a choice somebody makes about an id, it is what the endpoint answered, so it is written down
-    even for an id the file already describes — and everything else the file chose stays exactly as it was.
-    An answer that said nothing leaves the file's own word alone, because a hand-written cell is the only
+    They are not choices somebody makes about an id, they are what the endpoint answered, so they are written
+    down even for an id the file already describes — and everything else the file chose stays exactly as it
+    was. An answer that said nothing leaves the file's own word alone, because a hand-written cell is the only
     place that fact ever lived for an endpoint whose listing does not say it.
     """
-    told = Caps(max_output=64, tool_update=ToolUpdate.LEADING_ONLY)
+    told = Caps(max_output=64, tool_update=ToolUpdate.LEADING_ONLY, prompt_update=PromptUpdate.LEADING_ONLY)
     route = Route(
         name="one",
         dialect="messages",
@@ -407,11 +410,18 @@ def test_what_the_endpoint_said_about_a_tool_block_outranks_what_the_file_guesse
         unlisted=Caps(max_output=512),
     )
 
-    described = route.described((Listed(name="small", tool_update=ToolUpdate.IN_HISTORY), Listed(name="fresh")))
+    described = route.described(
+        (
+            Listed(name="small", tool_update=ToolUpdate.IN_HISTORY, prompt_update=PromptUpdate.IN_HISTORY),
+            Listed(name="fresh"),
+        )
+    )
 
     assert described[0].caps.tool_update is ToolUpdate.IN_HISTORY, "what the endpoint answered, for an id it named"
+    assert described[0].caps.prompt_update is PromptUpdate.IN_HISTORY, "and the same for its prompt"
     assert described[0].caps.max_output == 64, "and the room somebody chose for it is still there"
     assert described[1].caps.tool_update is ToolUpdate.UNKNOWN, "a row that said nothing states nothing"
+    assert described[1].caps.prompt_update is PromptUpdate.UNKNOWN, "neither of the two"
 
 
 async def test_a_streamed_answer_is_read_as_it_arrives_and_not_when_it_is_over() -> None:

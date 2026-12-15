@@ -31,6 +31,7 @@ import msgspec
 from msgspec.structs import replace
 
 from plyngent.kernel.failure import Failure
+from plyngent.kernel.lm.caps import PromptUpdate
 from plyngent.kernel.lm.codec import (
     Codec,
     as_dict,
@@ -88,7 +89,7 @@ class Messages(Codec):
     def encode(self, request: Request, *, model: str, caps: Caps, cache: PrefixCache) -> Body:
         body: Body = {
             "model": model,
-            "messages": _messages(request.messages),
+            "messages": _messages(request.messages, caps=caps),
             "max_tokens": caps.max_output,
             "stream": caps.stream,
         }
@@ -173,15 +174,21 @@ def _thinking(thinking: ThinkingSpec) -> Body | None:
     return None
 
 
-def _messages(history: tuple[AnyMessage, ...]) -> list[Body]:
+def _messages(history: tuple[AnyMessage, ...], *, caps: Caps) -> list[Body]:
     """The conversation, with neighbouring turns of one speaker folded into one message.
 
     The fold is not a convenience: this dialect takes turns, so two tool results that arrived as two
     canonical messages are one thing it must be told together — and a result followed by a person's line
     is still the person speaking once.
+
+    A reminder of the harness's is the one message that may stand at instruction level, and
+    :func:`_as_prompt` says when. Everywhere else it is a block of the turn it was said in.
     """
     built: list[Body] = []
     for message in history:
+        if isinstance(message, Note) and _as_prompt(caps, built):
+            built.append({"role": "system", "content": [{"type": "text", "text": message.text}]})
+            continue
         role, blocks = _spoke(message)
         last = built[-1] if built else None
         if last is not None and last.get("role") == role:
@@ -192,11 +199,28 @@ def _messages(history: tuple[AnyMessage, ...]) -> list[Body]:
     return built
 
 
+def _as_prompt(caps: Caps, built: list[Body]) -> bool:
+    """Whether the harness's next reminder may stand as a prompt update where it falls.
+
+    Two facts decide it, and both have to hold. The model has to read a ``system`` message after the front
+    of the conversation as a prompt at all (:attr:`Caps.prompt_update`), and the reminder has to fall
+    where this dialect allows one: after a turn of the person's — a tool result is one — and never first,
+    because the first message is the front.
+
+    A reminder that fails either one keeps the shape this dialect gave it before: a block of the turn it
+    was said in, with the marker in its text saying whose words those are.
+    """
+    if caps.prompt_update is not PromptUpdate.IN_HISTORY or not built:
+        return False
+    return built[-1].get("role") == "user"
+
+
 def _spoke(message: AnyMessage) -> tuple[str, list[Body]]:
     """One canonical message as the speaker it was and the blocks it said."""
     if isinstance(message, Note):
         # The harness has no role of its own here, so it speaks as the person does — and the marker in
-        # the text is what keeps the two apart.
+        # the text is what keeps the two apart. Folding a reminder into the turn it follows is the shape
+        # ``_as_prompt`` leaves when the model was never said to read a later ``system`` as a prompt.
         return "user", [{"type": "text", "text": message.text}]
     if isinstance(message, User):
         return "user", [{"type": "text", "text": message.text}]

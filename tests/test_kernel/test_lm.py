@@ -39,7 +39,7 @@ from plyngent.kernel.lm import (
     ToolCalls,
     codec_named,
 )
-from plyngent.kernel.lm.caps import NO_LIMIT
+from plyngent.kernel.lm.caps import NO_LIMIT, PromptUpdate
 from plyngent.kernel.lm.codec import of_status, refused
 from plyngent.kernel.model import (
     Assistant,
@@ -172,6 +172,66 @@ def test_the_older_row_puts_a_notice_in_the_role_it_is_named_for() -> None:
 
     assert newer[2] == {"role": "developer", "content": note.text}
     assert older[2] == {"role": "system", "content": note.text}
+
+
+def test_a_notice_is_a_prompt_where_the_model_reads_one_after_the_front() -> None:
+    """A reminder of the harness's stands at instruction level on the models whose row says so.
+
+    The placement is the same rule either way, and it is the dialect's: this one takes turns, so a reminder
+    said right after a tool result would otherwise be folded into that result's own message and read as a
+    remark on the output. A ``system`` message is its own turn, which is what makes it an instruction.
+    """
+    note = Note(text=f"{NOTICE_MARKER}\n2 things are still on your list")
+    request = _request(
+        messages=(
+            User(text="two files please"),
+            Assistant(text="", calls=(Call(id="c1", tool="read"),)),
+            Result(call="c1", tool="read", text="one"),
+            note,
+        )
+    )
+
+    told = _caps(prompt_update=PromptUpdate.IN_HISTORY)
+    spoken = _body(Messages(), request, caps=told)["messages"]
+
+    assert [message["role"] for message in spoken] == ["user", "assistant", "user", "system"], (
+        "the person's line, the call, the result, and the reminder standing on its own"
+    )
+    assert spoken[3] == {"role": "system", "content": [{"type": "text", "text": note.text}]}
+    assert [block["type"] for block in spoken[2]["content"]] == ["tool_result"], (
+        "and the result is not carrying the harness's words as a remark on it"
+    )
+
+
+def test_a_notice_falls_back_to_the_turn_it_was_said_in() -> None:
+    """Three ways the prompt level is not available, and each keeps the shape this dialect had before.
+
+    A row that never said (``unknown``), a row that said the prompt is the front (``leading-only``), and a
+    reminder with no turn of the person's before it — the front of a conversation has no prompt update to
+    be. The marker in the text is what says whose words these are when it stands at the person's level.
+    """
+    note = Note(text=f"{NOTICE_MARKER}\n2 things are still on your list")
+    after_a_result = _request(
+        messages=(
+            User(text="two files please"),
+            Assistant(text="", calls=(Call(id="c1", tool="read"),)),
+            Result(call="c1", tool="read", text="one"),
+            note,
+        )
+    )
+    at_the_front = _request(messages=(note, User(text="two files please")))
+
+    for caps in (_caps(), _caps(prompt_update=PromptUpdate.LEADING_ONLY)):
+        spoken = _body(Messages(), after_a_result, caps=caps)["messages"]
+        assert [message["role"] for message in spoken] == ["user", "assistant", "user"], (
+            f"{caps.prompt_update}: the reminder stays a block of the turn it was said in"
+        )
+        assert [block.get("type") for block in spoken[-1]["content"]] == ["tool_result", "text"]
+        assert spoken[-1]["content"][1]["text"] == note.text
+
+    first = _body(Messages(), at_the_front, caps=_caps(prompt_update=PromptUpdate.IN_HISTORY))["messages"]
+    assert [message["role"] for message in first] == ["user"], "a reminder at the front is the front's own text"
+    assert [block["text"] for block in first[0]["content"]] == [note.text, "two files please"]
 
 
 def test_a_run_of_results_is_one_turn_of_the_person_speaking() -> None:
