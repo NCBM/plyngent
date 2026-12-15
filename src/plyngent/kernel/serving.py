@@ -1895,8 +1895,20 @@ class Serving:
         child = nursery.settle(parent, placement.kept().number, State.RUNNING)
         giving = _ChildGiving(_reading_table(self.table()[0]))
         task = asyncio.create_task(self._child(turned, giving, parent, child.number, request.prompt))
-        nursery.attach(parent, child.number, task)
+        nursery.attach(parent, child.number, task, partial(self._stopping, turned))
         return child
+
+    @staticmethod
+    async def _stopping(turned: TurnCtx) -> None:
+        """Stop one child's round the way a person stopping a turn does, and wait until it has stopped.
+
+        Cancelling the task around a round ends the waiting and leaves the model request being made, because
+        a turn's call runs under a scope of its own. This is the token that scope listens to, so this is what
+        stops the request.
+        """
+        address = turned.turn_address()
+        _ = turned.cancel.fire(address, CancelReason.USER)
+        _ = await turned.cancel.settle(address)
 
     async def dismiss(self, parent: str, number: int) -> Child:
         """Stop one child of *parent* and give its place back, once it has stopped.
@@ -1925,12 +1937,14 @@ class Serving:
         except asyncio.CancelledError:
             nursery.ended(parent, number, State.CANCELLED)
             raise
-        except Exception:  # noqa: BLE001 — the record is the report, and a child never fails its parent's turn
+        except Exception as error:  # noqa: BLE001 — the record is the report, and a child never fails its parent's turn
             # A task nobody awaits would otherwise lose the fault into the loop's own handler, where a parent
-            # reading the child's state would never see it.
-            nursery.ended(parent, number, State.FAILED)
+            # reading the child's state would never see it. The failure's own name is what a parent can act on:
+            # one that is told only "failed" cannot tell a broken build from a task it wrote badly.
+            nursery.ended(parent, number, State.FAILED, type(error).__name__)
             return
-        nursery.ended(parent, number, State.FAILED if end.failure is not None else State.COMPLETED)
+        why = "" if end.failure is None else str(end.failure)
+        nursery.ended(parent, number, State.FAILED if end.failure is not None else State.COMPLETED, why)
 
 
 @final

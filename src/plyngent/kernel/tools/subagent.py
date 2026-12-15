@@ -21,6 +21,7 @@ from plyngent.kernel.toolspec import Group, Intention, Mutation, Res, ToolArgs, 
 
 if TYPE_CHECKING:
     from plyngent.kernel.env import Env
+    from plyngent.kernel.subagents import Child, Nursery
 
 
 class OpenArgs(ToolArgs, kw_only=True):
@@ -46,6 +47,20 @@ class CloseArgs(ToolArgs, kw_only=True):
 
     number: int
     """The number :func:`tool_list` gave it, which is how every call about a child names one."""
+
+
+class StatusArgs(ToolArgs, kw_only=True):
+    """Ask where one child stands, or where all of them do, and wait for one to move.
+
+    ``number`` of ``0`` is every child still open, which is what a parent asking "how is it going" means.
+    ``wait`` is how long to wait for one of them to finish, fail, or stop on a question: the answer comes
+    back the moment that happens, so a parent that opened two children waits once instead of asking twice.
+    """
+
+    number: int = 0
+    """One child by the number the listing gave it, or ``0`` for every child of this conversation."""
+    wait: float = 0.0
+    """Seconds to wait for one of them to move. Zero answers at once."""
 
 
 class ListArgs(ToolArgs, kw_only=True):
@@ -74,6 +89,39 @@ async def tool_open(env: Env, args: OpenArgs) -> ToolResult:
     return ToolResult.ok(f"subagent {child.number} is {child.state}{where}: {child.intention}")
 
 
+def _rows(nursery: Nursery, parent: str, children: tuple[Child, ...]) -> list[str]:
+    """One line per child, and the counts they are held against above them.
+
+    The two calls that show children show them the same way on purpose: a number a model read in a listing
+    is a number it will pass to another call, so the two answers have to agree about what a row looks like.
+    """
+    tally = nursery.tally(parent)
+    held = f"{tally.open}/{tally.quota.quota} open, {tally.opened} opened"
+    if not children:
+        return [f"no subagents: this conversation has {held} and has made none"]
+    lines = [f"Subagents: {held}", ""]
+    for one in children:
+        branch = one.branch or "no branch"
+        why = f"  {one.why}" if one.why else ""
+        lines.append(f"{one.number}  {one.state:<9}  {branch:<24}  {one.intention}{why}")
+    return lines
+
+
+async def tool_status(env: Env, args: StatusArgs) -> ToolResult:
+    """Where one child stands, waiting up to ``wait`` for it to stop or to ask something.
+
+    A parent that has just opened two children has one question — "is anything ready yet" — and this is the
+    call that answers it without asking twice. What comes back is every child it named, whatever moved,
+    because a parent coordinating two of them is reading the set and not the one that woke it.
+    """
+    nursery = env.nursery
+    numbers = () if args.number == 0 else (args.number,)
+    if numbers and nursery.find(env.session, args.number) is None:
+        return ToolResult.of(Failure.MISSING, f"no subagent {args.number} belongs to this conversation")
+    children = await nursery.until_moved(env.session, numbers, wait=args.wait)
+    return ToolResult.ok("\n".join(_rows(nursery, env.session, children)))
+
+
 async def tool_close(env: Env, args: CloseArgs) -> ToolResult:
     """Stop one child and give its place back, and answer with where it ended.
 
@@ -89,17 +137,7 @@ async def tool_close(env: Env, args: CloseArgs) -> ToolResult:
 
 async def tool_list(env: Env, _args: ListArgs) -> ToolResult:
     """Every child of this conversation that is still open, and the two counts they are held against."""
-    nursery = env.nursery
-    children = nursery.listing(env.session)
-    tally = nursery.tally(env.session)
-    held = f"{tally.open}/{tally.quota.quota} open, {tally.opened} opened"
-    if not children:
-        return ToolResult.ok(f"no subagents: this conversation has {held} and has made none")
-    lines = [f"Subagents: {held}", ""]
-    for one in children:
-        branch = one.branch or "no branch"
-        lines.append(f"{one.number}  {one.state:<9}  {branch:<24}  {one.intention}")
-    return ToolResult.ok("\n".join(lines))
+    return ToolResult.ok("\n".join(_rows(env.nursery, env.session, env.nursery.listing(env.session))))
 
 
 SUBAGENT_OPEN = ToolSpec(
@@ -123,6 +161,16 @@ SUBAGENT_CLOSE = ToolSpec(
 )
 
 
+SUBAGENT_STATUS = ToolSpec(
+    name="subagent_status",
+    group=Group.SUBAGENT,
+    args=StatusArgs,
+    run=tool_status,
+    uses=Res.SUBAGENT,
+    mutates=Mutation.NONE,
+)
+
+
 SUBAGENT_LIST = ToolSpec(
     name="subagent_list",
     group=Group.SUBAGENT,
@@ -132,4 +180,4 @@ SUBAGENT_LIST = ToolSpec(
     mutates=Mutation.NONE,
 )
 
-SPECS: tuple[ToolSpec, ...] = (SUBAGENT_OPEN, SUBAGENT_CLOSE, SUBAGENT_LIST)
+SPECS: tuple[ToolSpec, ...] = (SUBAGENT_OPEN, SUBAGENT_STATUS, SUBAGENT_CLOSE, SUBAGENT_LIST)

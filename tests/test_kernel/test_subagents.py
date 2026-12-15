@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
+
 import pytest
 
 from plyngent.kernel.subagents import (
@@ -258,6 +260,56 @@ async def test_a_number_no_child_of_this_conversation_has_is_a_lookup_error() ->
 
     with pytest.raises(LookupError, match="no subagent 7"):
         await nursery.close("one", 7)
+
+
+async def test_status_answers_at_once_when_nothing_is_waited_for() -> None:
+    """A parent asking "where does it stand" gets an answer without a wall passing."""
+    nursery = Nursery(Quota())
+    (child,) = _made(nursery, "one", 1)
+
+    (answered,) = await nursery.until_moved("one", (child.number,), wait=0)
+
+    assert answered.state is State.STARTING
+
+
+async def test_status_wakes_the_moment_one_child_moves() -> None:
+    """The check and the wake-up are one object, so a child that ends between two looks cannot be missed."""
+    nursery = Nursery(Quota())
+    (first, second) = _made(nursery, "one", 2)
+
+    async def settle() -> None:
+        await asyncio.sleep(0.01)
+        nursery.ended("one", second.number, State.COMPLETED)
+
+    mover = asyncio.create_task(settle())
+    answered = await nursery.until_moved("one", (first.number, second.number), wait=2)
+
+    await mover
+    assert [one.state for one in answered] == [State.STARTING, State.COMPLETED]
+    assert answered[1].why == "", "a child that finished has nothing to explain"
+
+
+async def test_status_gives_up_when_the_wait_runs_out_and_says_where_things_stand() -> None:
+    nursery = Nursery(Quota())
+    (child,) = _made(nursery, "one", 1)
+
+    started = asyncio.get_running_loop().time()
+    (answered,) = await nursery.until_moved("one", (child.number,), wait=0.05)
+    waited = asyncio.get_running_loop().time() - started
+
+    assert answered.state is State.STARTING
+    assert 0.04 < waited < 1.0, "the wait is a bound, and nothing else keeps the call waiting"
+
+
+async def test_a_child_that_ended_says_why() -> None:
+    """What a parent reads in a listing is what it acts on, so the reason travels with the state."""
+    nursery = Nursery(Quota())
+    (child,) = _made(nursery, "one", 1)
+
+    nursery.ended("one", child.number, State.FAILED, "timeout")
+
+    found = nursery.find("one", child.number)
+    assert found is not None and found.why == "timeout"
 
 
 def test_a_listing_is_the_children_still_open_in_the_order_they_were_made() -> None:

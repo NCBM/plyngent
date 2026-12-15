@@ -257,6 +257,8 @@ class Child:
     intention: str
     branch: str
     state: State
+    why: str = ""
+    """Why it ended the way it did, when the answer is one a parent can act on: the failure's own word."""
 
     def settled(self, state: State) -> Child:
         """This record with its state moved, since a record is a value and a state moves by replacement."""
@@ -276,6 +278,14 @@ class OpenRequest:
     intention: str
     prompt: str
     branch: str = ""
+
+
+class Stopping(Protocol):
+    """What stops the round one child is running: the turn's own cancellation, and waiting for it to stop."""
+
+    async def __call__(self) -> None:
+        """Stop the round and answer once nothing of it is still running."""
+        ...
 
 
 NOWHERE = ""
@@ -308,14 +318,18 @@ class Nursery:
     conversation rather than about the connection that asked.
     """
 
-    __slots__ = ("_children", "_next", "_quota", "_tallies", "_tasks")
+    __slots__ = ("_changed", "_children", "_next", "_quota", "_tallies", "_tasks")
 
     def __init__(self, quota: Quota) -> None:
         self._quota = quota
         self._tallies: dict[str, Tally] = {}
         self._children: dict[str, dict[int, Child]] = {}
         self._next: dict[str, int] = {}
-        self._tasks: dict[tuple[str, int], asyncio.Task[None]] = {}
+        self._tasks: dict[tuple[str, int], tuple[asyncio.Task[None], Stopping | None]] = {}
+        # One event per change, replaced when it fires: a waiter takes the event it is waiting on, so two
+        # waiters never take one another's wake-up, and a change that happened while nobody waited is a
+        # change somebody reads instead.
+        self._changed = asyncio.Event()
 
     @property
     def quota(self) -> Quota:
@@ -341,6 +355,7 @@ class Nursery:
         self._next[parent] = number
         child = Child(number=number, intention=intention, branch=branch, state=State.STARTING)
         self._children.setdefault(parent, {})[number] = child
+        self._touch()
         return Placement(self, parent, slot, child)
 
     def find(self, parent: str, number: int) -> Child | None:
@@ -375,6 +390,7 @@ class Nursery:
             raise RuntimeError(msg)
         moved = found.settled(state)
         self._children[parent][number] = moved
+        self._touch()
         return moved
 
     async def close(self, parent: str, number: int) -> Child:
@@ -390,14 +406,20 @@ class Nursery:
             return found
         closed = found.settled(State.CLOSED)
         self._children[parent][number] = closed
-        stopped = self._tasks.pop((parent, number), None)
-        if stopped is not None:
-            _ = stopped.cancel()
-            _ = await asyncio.gather(stopped, return_exceptions=True)
+        # The place comes back with the record, not after the round stops: a count that lagged behind the
+        # number it counts would let a listing say "closed" over a place still held. What waits below is
+        # only this call's answer, so a parent that stops waiting finds nothing left to leak.
         self.tally(parent).release()
+        held = self._tasks.pop((parent, number), None)
+        if held is not None:
+            task, stop = held
+            if stop is not None:
+                await stop()
+            _ = task.cancel()
+            _ = await asyncio.gather(task, return_exceptions=True)
         return closed
 
-    def ended(self, parent: str, number: int, state: State) -> None:
+    def ended(self, parent: str, number: int, state: State, why: str = "") -> None:
         """Record where a round ended, unless the child was closed out from under it.
 
         A round reports its own end, and a child that its parent cancelled is closed while the round is still
@@ -407,11 +429,51 @@ class Nursery:
         found = self.find(parent, number)
         if found is None or found.state is State.CLOSED:
             return
-        _ = self.settle(parent, number, state)
+        moved = found.settled(state)
+        self._children[parent][number] = replace(moved, why=why)
+        self._touch()
 
-    def attach(self, parent: str, number: int, task: asyncio.Task[None]) -> None:
-        """Hold the way to stop one child, so that closing it is one call and not a message to a runner."""
-        self._tasks[(parent, number)] = task
+    def _touch(self) -> None:
+        """Wake everybody watching this nursery, and hand the next waiter a fresh event."""
+        self._changed.set()
+        self._changed = asyncio.Event()
+
+    async def until_moved(self, parent: str, numbers: tuple[int, ...], *, wait: float) -> tuple[Child, ...]:
+        """The records of *numbers*, answered as soon as one of them stopped or is asking, or after *wait*.
+
+        Waiting here and not in the caller is what makes the answer one fact: the check and the wake-up are
+        the same object, so a child that finishes between two looks cannot be missed.
+        """
+        if wait > 0 and not self._moved(parent, numbers):
+            event = self._changed
+            try:
+                async with asyncio.timeout(wait):
+                    while not self._moved(parent, numbers):
+                        _ = await event.wait()
+                        event = self._changed
+            except TimeoutError:
+                pass
+        return self._picked(parent, numbers)
+
+    def _moved(self, parent: str, numbers: tuple[int, ...]) -> bool:
+        """Whether one of *numbers* is a state a parent would want to be woken for."""
+        return any(one.state is State.ASKING or one.state in ENDED for one in self._picked(parent, numbers))
+
+    def _picked(self, parent: str, numbers: tuple[int, ...]) -> tuple[Child, ...]:
+        """The records *numbers* names, in the order they were made, or every open one for an empty set."""
+        if not numbers:
+            return self.listing(parent)
+        found = (self.find(parent, number) for number in numbers)
+        return tuple(one for one in found if one is not None)
+
+    def attach(self, parent: str, number: int, task: asyncio.Task[None], stop: Stopping | None = None) -> None:
+        """Hold the way to stop one child, so that closing it is one call and not a message to a runner.
+
+        The task is what ends the coroutine; ``stop`` is what stops the round inside it. A turn's model call
+        runs under a scope of its own, and cancelling the task around it only ends the waiting — the request
+        itself goes on being made. So the one that knows the turn is the one that stops it.
+        """
+        self._tasks[(parent, number)] = (task, stop)
 
     def forget(self, parent: str, number: int) -> None:
         """Take a record back off the list: the child it named never came to exist. A placement says so."""

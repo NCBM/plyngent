@@ -177,11 +177,13 @@ async def test_a_summary_of_a_conversation_that_does_not_fit_leaves_the_beginnin
 
     So its input is cut instead — from the oldest, since a summary of the part somebody is working on is
     still a summary — and the instruction says so, because a summary written as if the whole conversation
-    had been read is worse than a short one. The room is exactly what this program's own first request is
-    counted as, so the turn that asks fits and the round it left behind does not follow it into the summary.
+    had been read is worse than a short one. The room is what this program's own first request is counted
+    as, which is the least that lets a turn be sent at all, and the answer it was asked with is far too big
+    for what is left of it: the instruction fits, and the round behind it does not follow it into the summary.
     """
-    room = await _sized(story_with, text(HUGE), said=("a first question",))
-    story = await story_with(text(HUGE), text("a summary of it"), routes=(_route("roomy", room=room),), route="roomy")
+    huge = HUGE * 2
+    room = await _sized(story_with, text(huge), said=("a first question",))
+    story = await story_with(text(huge), text("a summary of it"), routes=(_route("roomy", room=room),), route="roomy")
 
     await story.type("a first question")
     await story.finished()

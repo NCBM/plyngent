@@ -9,6 +9,7 @@ order the two arrive in.
 from __future__ import annotations
 
 import asyncio
+import inspect
 from typing import TYPE_CHECKING, override
 
 from plyngent.kernel.model import Model, Reply, Result
@@ -16,9 +17,13 @@ from plyngent.kernel.toolresult import Status
 from plyngent_creative.model import Held, calling, text
 
 if TYPE_CHECKING:
+    from collections.abc import Awaitable, Callable
     from pathlib import Path
 
     from plyngent.kernel.model import Request
+
+type Step = Reply | Held | Callable[[Request], Reply | Awaitable[Reply]]
+"""One reply of a script: what the model says, a reply that waits, or the rule that decides which."""
 
 
 class _TwoSided(Model):
@@ -29,11 +34,17 @@ class _TwoSided(Model):
     the parent's. A call's arguments are never a message's text, so the parent's history does not carry it.
     """
 
-    def __init__(self, task: str, *, parent: list[Reply], child: list[Reply]) -> None:
+    def __init__(
+        self, task: str, *, parent: list[Step], child: list[Step], waiting: asyncio.Event | None = None
+    ) -> None:
         self._task = task
         self._parent = list(parent)
         self._child = list(child)
         self.asked: list[tuple[str, Request]] = []
+        self.waiting = asyncio.Event() if waiting is None else waiting
+        """Set the moment a held reply is being waited on, which is how a story orders a close after it."""
+        self.cancelled = 0
+        """How many replies were still waiting when the conversation they belonged to was stopped."""
 
     @property
     def by_child(self) -> list[Request]:
@@ -54,7 +65,22 @@ class _TwoSided(Model):
         if not steps:
             msg = f"the {mine} was asked more times than the story scripted"
             raise AssertionError(msg)
-        return steps.pop(0)
+        return await self._answered(steps.pop(0), request)
+
+    async def _answered(self, step: Step, request: Request) -> Reply:
+        """One step of a script, read the way a model reads it: a reply, a held reply, or a rule for one."""
+        if callable(step):
+            made = step(request)
+            step = await made if inspect.isawaitable(made) else made
+        if isinstance(step, Held):
+            self.waiting.set()
+            try:
+                _ = await step.ready.wait()
+            except asyncio.CancelledError:
+                self.cancelled += 1
+                raise
+            return step.reply
+        return step
 
 
 async def test_a_child_runs_its_own_turn_with_a_table_that_only_reads(tmp_path: Path, transport: str) -> None:
@@ -123,15 +149,17 @@ async def test_closing_a_child_stops_its_round_and_gives_the_place_back(tmp_path
     from tests.stories.driver import Story
 
     task = "read the notes"
+    waiting = asyncio.Event()
     model = _TwoSided(
         task,
         parent=[
             calling("subagent_open", {"intention": "read the notes", "prompt": task}),
-            calling("subagent_close", {"number": 1}),
+            _close_when_the_child_waits(waiting),
             calling("subagent_list", {}),
             text("closed it"),
         ],
         child=[Held(text("halfway through"))],
+        waiting=waiting,
     )
     story = await Story.start(
         tmp_path / "workspace",
@@ -147,7 +175,58 @@ async def test_closing_a_child_stops_its_round_and_gives_the_place_back(tmp_path
         await _until_asked(model, 4)
         answers = [request.messages[-1].text for request in model.by_parent]
         assert "subagent 1 is closed" in answers[2], f"the close names where the child ended: {answers[2]}"
+        assert model.cancelled == 1, "the child's model call was still waiting when the close reached it"
         assert "0/4 open, 1 opened" in answers[3], f"the place came back: {answers[3]}"
+    finally:
+        await story.close()
+
+
+def _close_when_the_child_waits(waiting: asyncio.Event) -> Step:
+    """The parent's second reply, produced only once the child's model call is genuinely in flight."""
+
+    async def closing(request: Request) -> Reply:
+        _ = request
+        await waiting.wait()
+        return calling("subagent_close", {"number": 1})
+
+    return closing
+
+
+async def test_a_parent_waits_for_the_child_it_opened_and_reads_where_it_ended(tmp_path: Path, transport: str) -> None:
+    """The wait is the point: a parent that opened a child asks once and is answered when there is news.
+
+    Whichever of the two runs first, the answer is the same — the child finished, and the line says so — so
+    this story is not a race: a status call that arrives early waits, and one that arrives late reads what
+    the record already says.
+    """
+    from tests.stories.driver import Story
+
+    task = "count the files in the workspace root"
+    model = _TwoSided(
+        task,
+        parent=[
+            calling("subagent_open", {"intention": "count the files", "prompt": task}),
+            calling("subagent_status", {"number": 1, "wait": 5.0}),
+            text("the child is done"),
+        ],
+        child=[text("there is one file")],
+    )
+    story = await Story.start(
+        tmp_path / "workspace",
+        transport=transport,
+        model=model,
+        journal=tmp_path / "journal.db",
+    )
+    try:
+        _ = (story.workspace / "notes.txt").write_text("hi", encoding="utf-8")
+        await story.require("subagent")
+        await story.type("how many files are there?")
+
+        await story.until("the child is done")
+        await _until_asked(model, 4)
+        told = model.by_parent[2].messages[-1].text
+        assert "completed" in told, f"the wait answered with where the child ended: {told}"
+        assert "count the files" in told, "and with the task it was given, which is what a parent recognises"
     finally:
         await story.close()
 
