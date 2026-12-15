@@ -651,7 +651,7 @@ def _say_engines(web: web.Web, *, debug: bool) -> None:
     """Say which web engines this program has, and whose key each may spend — under ``--debug``.
 
     A model is told the names of the engines (they are an argument's value domain); this is the other
-    reader, and what it needs is what a search will actually do: ``searching with <engine>: <account> →
+    reader, and what it needs is what a search will actually do: ``Searching with <engine>: <account> →
     <account>; <engine>`` says the first account that answers pays, and the second engine is asked only if
     no account does.
 
@@ -664,7 +664,7 @@ def _say_engines(web: web.Web, *, debug: bool) -> None:
     said = web.notice()
     if not said:
         return
-    _ = sys.stderr.write(f"searching with {said}\n")
+    _ = sys.stderr.write(f"Searching with {said}\n")
     _ = sys.stderr.flush()
 
 
@@ -681,7 +681,7 @@ async def _serving(*, settings: config.Settings, endpoint: Path, components: tup
         daemon = await config.serve(settings, endpoint=endpoint, components=components)
     except (OSError, ValueError) as exc:
         raise click.ClickException(str(exc)) from exc
-    _ = sys.stderr.write(f"serving at {endpoint}, for as long as this program runs\n")
+    _ = sys.stderr.write(f"Serving at {endpoint}, for as long as this program runs\n")
     _ = sys.stderr.flush()
     try:
         _ = await asyncio.wait(

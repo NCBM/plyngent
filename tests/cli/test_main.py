@@ -430,7 +430,7 @@ def test_the_engines_a_run_would_search_with_are_a_debug_remark(capsys: pytest.C
     assert capsys.readouterr().err == "", "a run that did not ask to be told more says nothing about it"
 
     _say_engines(found, debug=True)
-    assert capsys.readouterr().err == "searching with deepseek: ds-a; bing\n", (
+    assert capsys.readouterr().err == "Searching with deepseek: ds-a; bing\n", (
         "and one that did says which account pays and what is asked after it"
     )
 

@@ -1470,6 +1470,42 @@ def test_a_question_put_to_a_person_starts_with_a_capital_letter() -> None:
     assert wrong == [], "a question a person reads begins with a capital letter, like every row around it"
 
 
+def test_a_remark_on_the_error_stream_starts_with_a_capital_letter() -> None:
+    """What this program says in its own voice on the error stream is a sentence, and sentences are capitalised.
+
+    A remark is written for a person reading a screen of capitalised rows, so a lowercase opening reads as
+    a fragment of somebody else's line. What this reads is the literal handed to ``sys.stderr.write``; a
+    sentence that opens with a computed value is passed by, since then the capital is the value's to have.
+    """
+    root = pathlib.Path(__file__).resolve().parents[1] / "src" / "plyngent"
+    seen: list[tuple[str, str]] = []
+    for path in sorted(root.rglob("*.py")):
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if not isinstance(node, ast.Call) or not node.args:
+                continue
+            if not _writes_the_error_stream(node.func):
+                continue
+            said = _opening(node.args[0])
+            if said is not None:
+                seen.append((f"{path.relative_to(root)}:{node.lineno}", said))
+
+    assert seen, "nothing is said on the error stream, so this asserts nothing"
+    wrong = [f"{where}: {said!r}" for where, said in seen if not said[:1].isupper()]
+    assert wrong == [], "a sentence this program says begins with a capital letter, like the rows around it"
+
+
+def _writes_the_error_stream(func: ast.expr) -> bool:
+    """Whether this is ``sys.stderr.write(...)``, the one way this program says something in its own voice."""
+    return (
+        isinstance(func, ast.Attribute)
+        and func.attr == "write"
+        and isinstance(func.value, ast.Attribute)
+        and func.value.attr == "stderr"
+        and isinstance(func.value.value, ast.Name)
+        and func.value.value.id == "sys"
+    )
+
+
 def _opening(value: ast.expr) -> str | None:
     """The words one ``prompt=`` starts with, when it starts with words at all."""
     if isinstance(value, ast.Constant):

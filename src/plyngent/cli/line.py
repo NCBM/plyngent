@@ -645,7 +645,7 @@ class PromptEditor:
         """Run the human's editor on a scratch draft and read it back."""
         editor = os.environ.get("VISUAL") or os.environ.get("EDITOR")
         if not editor:
-            _ = sys.stderr.write("no $VISUAL or $EDITOR is set, so there is no editor to compose in\n")
+            _ = sys.stderr.write("No $VISUAL or $EDITOR is set, so there is no editor to compose in\n")
             return Cancelled()
         with tempfile.NamedTemporaryFile("w+", suffix=".md", delete=False, encoding="utf-8") as draft:
             path = Path(draft.name)
