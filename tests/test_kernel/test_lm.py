@@ -565,18 +565,41 @@ def test_an_answer_that_thought_is_read_as_the_thought_it_was() -> None:
     assert chat.text == spoken.text == items.text == "ok", "and the answer beside it is untouched"
 
 
-def test_an_answer_that_thought_nothing_owes_nothing() -> None:
-    """A round with no thinking writes no field: an empty one is a shape the endpoint did not use."""
+def test_a_chain_of_thought_kept_beside_the_answer_is_read_too() -> None:
+    """This endpoint may spell the thinking as a field of the document, beside the items of its output.
+
+    Both are the same thought. The field is preferred: a document carrying both would otherwise read the
+    text twice, and the field is the one that holds all of it.
+    """
+    whole = Responses().decode(
+        b'{"reasoning":{"content":[{"type":"reasoning_text","text":"hm"},{"type":"summary_text","text":"mm"}]},'
+        b'"output":[{"type":"reasoning","content":[{"type":"reasoning_text","text":"hm"}]},'
+        b'{"type":"message","role":"assistant","content":[{"type":"output_text","text":"ok"}]}],"usage":{}}'
+    )
+
+    assert whole.thoughts == (Thought(text="hm"), Thought(text="mm")), (
+        "the field, in the order its parts arrived, and the item it repeats left out"
+    )
+    assert whole.text == "ok", "and the answer beside it is read the way any other is"
+
+
+def test_an_answer_that_thought_nothing_says_so_with_a_blank_line() -> None:
+    """A round with no thinking writes no field on two dialects, and this one owes an item anyway.
+
+    ``chat`` and ``messages`` take an empty round as it is; this endpoint pairs every round of a
+    conversation with its reasoning and refuses a request that leaves one out, so the round goes back with
+    a blank line where its thought would have been.
+    """
     request = _request(
         messages=(User(text="hi"), Assistant(text="calling", calls=(Call(id="c1", tool="go", arguments="{}"),)))
     )
 
     assert "reasoning_content" not in _body(Chat(), request, caps=_caps())["messages"][2]
-    assert [item.get("type") for item in _body(Responses(), request, caps=_caps())["input"]] == [
-        None,
-        None,
-        "function_call",
-    ], "a person's line, the answer, and the call it asked for — and no reasoning item at all"
+    assert _body(Responses(), request, caps=_caps())["input"][1:] == [
+        {"type": "reasoning", "content": [{"type": "reasoning_text", "text": " "}]},
+        {"role": "assistant", "content": [{"type": "output_text", "text": "calling"}]},
+        {"type": "function_call", "call_id": "c1", "name": "go", "arguments": "{}"},
+    ], "the blank reasoning item, the answer, and the call it asked for"
     assert _body(Messages(), request, caps=_caps())["messages"][1]["content"] == [
         {"type": "text", "text": "calling"},
         {"type": "tool_use", "id": "c1", "name": "go", "input": {}},
@@ -666,14 +689,17 @@ def test_another_dialect_is_one_more_file_and_one_more_row() -> None:
         "role": "user",
         "content": [{"type": "input_text", "text": "what is in this directory?"}],
     }
-    assert body["input"][1] == {"role": "assistant", "content": [{"type": "output_text", "text": "looking"}]}
-    assert body["input"][2] == {
+    assert body["input"][1] == {"type": "reasoning", "content": [{"type": "reasoning_text", "text": " "}]}, (
+        "the round's reasoning item comes first, blank because this round thought nothing"
+    )
+    assert body["input"][2] == {"role": "assistant", "content": [{"type": "output_text", "text": "looking"}]}
+    assert body["input"][3] == {
         "type": "function_call",
         "call_id": "c1",
         "name": "listdir",
         "arguments": '{"path":"."}',
     }
-    assert body["input"][3] == {"type": "function_call_output", "call_id": "c1", "output": "a.txt\nb.txt"}
+    assert body["input"][4] == {"type": "function_call_output", "call_id": "c1", "output": "a.txt\nb.txt"}
 
     answer = Responses().decode(
         b'{"output":[{"type":"message","content":[{"type":"output_text","text":"four files"}]},'

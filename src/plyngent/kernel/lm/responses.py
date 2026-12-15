@@ -67,6 +67,21 @@ it keeps one path through the executor, and one answer to "how does a reveal hap
 """
 
 
+REASONING_PARTS = frozenset({"reasoning_text", "summary_text"})
+"""The part names a thought's text arrives under: the item's own, and the summary's."""
+
+BLANK_THOUGHT = " "
+"""What a round that kept no thinking is sent back with, on a request that carries a conversation.
+
+This endpoint pairs every round of a conversation it is continuing with its reasoning, and answers a
+request that leaves one out — or that sends an empty ``reasoning_text`` — with ``The `reasoning_text` in
+the thinking mode must be passed back to the API``. Any non-empty text is accepted, so a blank part is the
+smallest thing that says nothing: a sentence of this file's prose would put words in the model's mouth.
+A route that thinks by default is in thinking mode while the file says nothing about thinking at all, so
+this is not conditioned on what the request asks for.
+"""
+
+
 class Responses(Codec):
     """``POST {base}/responses``: instructions, typed items, and ``max_output_tokens``."""
 
@@ -123,7 +138,7 @@ class Responses(Codec):
         return Reply(
             text=_said(output),
             calls=calls,
-            thoughts=_thoughts(output),
+            thoughts=_thoughts(document),
             usage=_usage(document),
             stop=stop,
             ended=ended,
@@ -208,7 +223,7 @@ def _ended(whole: Any, *, said: list[str], thought: list[str]) -> Reply:
     return Reply(
         text=_said(output) or "".join(said),
         calls=calls,
-        thoughts=_thoughts(output) or tuple(Thought(text=piece) for piece in thought),
+        thoughts=_thoughts(whole) or tuple(Thought(text=piece) for piece in thought),
         usage=_usage(whole),
         stop=stop,
         ended=word,
@@ -232,9 +247,8 @@ def _items(message: AnyMessage, tools: Mapping[str, ToolDecl]) -> list[Body]:
         return [{"role": "developer", "content": [{"type": "input_text", "text": message.text}]}]
     if isinstance(message, Assistant):
         said: list[Body] = []
-        thinking = _thinked(message.thoughts)
-        if thinking is not None:
-            said.append(thinking)
+        if message.thoughts or message.text or message.calls:
+            said.append(_thinked(message.thoughts))
         if message.text:
             said.append({"role": "assistant", "content": [{"type": "output_text", "text": message.text}]})
         said.extend(
@@ -245,14 +259,14 @@ def _items(message: AnyMessage, tools: Mapping[str, ToolDecl]) -> list[Body]:
     return [_output(message, tools)]
 
 
-def _thinked(thoughts: tuple[Thought, ...]) -> Body | None:
-    """One round's thinking as the item this dialect reads it back from, or nothing when it had none.
+def _thinked(thoughts: tuple[Thought, ...]) -> Body:
+    """One round's thinking as the item this dialect reads it back from.
 
-    Not an empty item when the thinking was empty: this endpoint refuses a reasoning item with no part in
-    it, and a round that thought nothing is a round that owes nothing.
+    A round that kept none is sent back with a blank line in it (:data:`BLANK_THOUGHT`): the item is what
+    the endpoint counts as passing the reasoning back, and a round without one is the request it refuses.
     """
     parts = [{"type": "reasoning_text", "text": thought.text} for thought in thoughts if thought.text]
-    return {"type": "reasoning", "content": parts} if parts else None
+    return {"type": "reasoning", "content": parts or [{"type": "reasoning_text", "text": BLANK_THOUGHT}]}
 
 
 def _output(message: Result, tools: Mapping[str, ToolDecl]) -> Body:
@@ -317,15 +331,39 @@ def _said(output: list[Any]) -> str:
     return "".join(said)
 
 
-def _thoughts(output: list[Any]) -> tuple[Thought, ...]:
-    """What the answer thought, as the reasoning items it put in front of what it said."""
+def _thoughts(document: Any) -> tuple[Thought, ...]:
+    """What the answer thought, from whichever of the two places the document keeps it in.
+
+    This endpoint's document has a ``reasoning`` field of its own, whose ``content`` and ``summary`` part
+    lists hold the whole chain-of-thought, and the answer's ``output`` carries ``reasoning`` items beside
+    what the round said. The field is read first: a document with both would otherwise say the same text
+    twice, and the field is the one that holds all of it.
+    """
+    whole = as_dict(document)
+    field = _reasoned(as_dict(whole.get("reasoning")))
+    if field:
+        return tuple(Thought(text=text) for text in field)
     return tuple(
-        Thought(text=as_text(part.get("text")))
-        for item in (as_dict(one) for one in output)
+        Thought(text=text)
+        for item in (as_dict(one) for one in as_list(whole.get("output")))
         if item.get("type") == "reasoning"
-        for part in (as_dict(one) for one in as_list(item.get("content")))
-        if part.get("type") == "reasoning_text" and as_text(part.get("text"))
+        for text in _reasoned(item)
     )
+
+
+def _reasoned(item: dict[str, Any]) -> list[str]:
+    """The text of one reasoning block list, in the order the parts arrived.
+
+    Two part names, because the vocabulary is the endpoint's: ``reasoning_text`` inside an item and
+    ``summary_text`` in a summary are the same thought written twice over, and an empty part is not a
+    thought at all.
+    """
+    parts = as_list(item.get("content")) + as_list(item.get("summary"))
+    return [
+        as_text(as_dict(part).get("text"))
+        for part in (as_dict(one) for one in parts)
+        if part.get("type") in REASONING_PARTS and as_text(as_dict(part).get("text"))
+    ]
 
 
 def _calls(output: list[Any]) -> tuple[Call, ...]:
