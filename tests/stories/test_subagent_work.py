@@ -1,0 +1,126 @@
+"""A child conversation made real: its own turn, its own table, and the work it is asked for.
+
+Two conversations make requests in an order the kernel decides, so a script written as a list would be a
+race dressed as a test. What the model here reads instead is *which* conversation is asking: the task the
+child was given is in its messages and in nobody else's, so each round is answered by what it is, whatever
+order the two arrive in.
+"""
+
+from __future__ import annotations
+
+import asyncio
+from typing import TYPE_CHECKING, override
+
+from plyngent.kernel.model import Model, Reply, Result
+from plyngent.kernel.toolresult import Status
+from plyngent_creative.model import calling, text
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+    from plyngent.kernel.model import Request
+
+
+class _TwoSided(Model):
+    """A parent and the child it opens, answered by which of the two is asking.
+
+    ``task`` is the prompt the child is started with, and the one string that tells the two apart: it is the
+    child's first message, and the parent's own history never carries it as a message — a call's arguments
+    are the call's, not the text.
+    """
+
+    def __init__(self, task: str, *, parent: list[Reply], child: list[Reply]) -> None:
+        self._task = task
+        self._parent = list(parent)
+        self._child = list(child)
+        self.asked: list[tuple[str, Request]] = []
+
+    @property
+    def by_child(self) -> list[Request]:
+        """Every request the child made, in the order it made them."""
+        return [request for who, request in self.asked if who == "child"]
+
+    @property
+    def by_parent(self) -> list[Request]:
+        """Every request the parent made, in the order it made them."""
+        return [request for who, request in self.asked if who == "parent"]
+
+    @override
+    async def respond(self, request: Request) -> Reply:
+        """Answer the next reply of whichever conversation this is, or fail loudly if it was not scripted."""
+        mine = "child" if any(self._task in one.text for one in request.messages) else "parent"
+        self.asked.append((mine, request))
+        steps = self._child if mine == "child" else self._parent
+        if not steps:
+            msg = f"the {mine} was asked more times than the story scripted"
+            raise AssertionError(msg)
+        return steps.pop(0)
+
+
+async def test_a_child_runs_its_own_turn_with_a_table_that_only_reads(tmp_path: Path, transport: str) -> None:
+    """The point of the whole group: a second conversation does the reading, and cannot do more than read.
+
+    What the child is handed is asserted on the request it was asked with — the tools it was offered — and
+    the refusal is asserted where a model would read it: the answer to the call it should not have been able
+    to make. A boundary nobody ever crossed is a boundary nobody has checked.
+    """
+    from tests.stories.driver import Story
+
+    task = "count the files in the workspace root"
+    model = _TwoSided(
+        task,
+        parent=[
+            calling("subagent_open", {"intention": "count the files", "prompt": task}),
+            text("the child is on it"),
+        ],
+        child=[
+            calling("listdir", {"path": "."}),
+            calling("write_file", {"path": "made.txt", "content": "no"}),
+            text("one file"),
+        ],
+    )
+    story = await Story.start(
+        tmp_path / "workspace",
+        transport=transport,
+        model=model,
+        journal=tmp_path / "journal.db",
+    )
+    try:
+        _ = (story.workspace / "notes.txt").write_text("hi", encoding="utf-8")
+        await story.require("subagent")
+        await story.type("who can count the files for me?")
+
+        await story.until("the child is on it")
+        await _until_asked(model, 5)
+        assert len(model.by_child) == 3, "the child ran its own rounds, on its own conversation"
+        assert len(model.by_parent) == 2, "and the parent's turn went on beside it"
+
+        offered = {tool.name for tool in model.by_child[0].tools}
+        assert "listdir" in offered, "a child is given the tools it needs to read"
+        assert not offered & {"write_file", "edit_replace", "execute", "open_pty", "tool_require"}, (
+            f"and nothing that writes, runs, or opens more: {sorted(offered)}"
+        )
+
+        refused = model.by_child[2].messages[-1]
+        assert isinstance(refused, Result) and refused.status is not Status.OK, (
+            f"a call to a tool the child was not given is answered, not run: {refused.text}"
+        )
+        assert "subagent 1" in model.by_parent[1].messages[-1].text, (
+            "the parent was told the number it calls the child by"
+        )
+    finally:
+        await story.close()
+
+
+async def _until_asked(model: _TwoSided, count: int, *, tries: int = 400) -> None:
+    """Wait until *count* requests have been made in all.
+
+    The two conversations are real turns on one loop, so the story waits for them the way it waits for the
+    screen: by looking again. Nothing here waits for a wall to pass, only for a round to arrive.
+    """
+    for _ in range(tries):
+        if len(model.asked) >= count:
+            return
+        await asyncio.sleep(0.01)
+    msg = f"only {len(model.asked)} of {count} requests were made"
+    raise AssertionError(msg)

@@ -1892,8 +1892,7 @@ class Serving:
         except BaseException:
             placement.drop()
             raise
-        child = placement.kept()
-        _ = nursery.settle(parent, child.number, State.RUNNING)
+        child = nursery.settle(parent, placement.kept().number, State.RUNNING)
         giving = _ChildGiving(_reading_table(self.table()[0]))
         task = asyncio.create_task(self._child(turned, giving, parent, child.number, request.prompt))
         nursery.attach(parent, child.number, task)
@@ -1960,10 +1959,14 @@ def _reading_table(parent: ToolTable) -> ToolTable:
     catalog: a tool that changes nothing and reaches no keyboard, no terminal, no network and no client is
     the definition of what can be left alone with a child. ``subagent_*`` is taken out even where it only
     reads, so a child cannot open children of its own.
+
+    Everything kept is resident, so the whole set arrives in the child's first request. Disclosure is about a
+    catalog too large to send; this one is a handful of tools, and a child spending a round asking for
+    ``fs`` would be spending a model request on what the parent already decided.
     """
     catalog = parent.catalog
     kept = tuple(spec for name in catalog.names() if (spec := catalog.get(name)) is not None and _child_may(spec))
-    return ToolTable(catalog=ToolCatalog(kept), available=(), gone=())
+    return ToolTable(catalog=ToolCatalog(kept, resident=[spec.name for spec in kept]), available=(), gone=())
 
 
 def _child_may(spec: ToolSpec) -> bool:
