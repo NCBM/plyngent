@@ -37,6 +37,17 @@ class OpenArgs(ToolArgs, kw_only=True):
     """Where the child's work would go, when it is given tools that write. Empty is a child that writes nowhere."""
 
 
+class CloseArgs(ToolArgs, kw_only=True):
+    """Stop one child: the number it is called by, and nothing else.
+
+    Closing is how a place comes back, so a parent that has finished with a child says so instead of waiting
+    for it to end on its own. What the child did up to that moment stays in its own conversation.
+    """
+
+    number: int
+    """The number :func:`tool_list` gave it, which is how every call about a child names one."""
+
+
 class ListArgs(ToolArgs, kw_only=True):
     """Ask what children this conversation has, and where each one stands.
 
@@ -54,13 +65,26 @@ async def tool_open(env: Env, args: OpenArgs) -> ToolResult:
     waited for here — the child's rounds run beside this one — so the answer is the state it started in.
     """
     try:
-        child = await env.spawn(OpenRequest(intention=args.intention, prompt=args.prompt, branch=args.branch))
+        child = await env.subagents.spawn(OpenRequest(intention=args.intention, prompt=args.prompt, branch=args.branch))
     except NoRoom as exc:
         return ToolResult.of(Failure.LIMIT, str(exc))
     except Escalation as exc:
         return ToolResult.of(Failure.DENIED, str(exc))
     where = f" on branch {args.branch}" if args.branch else ""
     return ToolResult.ok(f"subagent {child.number} is {child.state}{where}: {child.intention}")
+
+
+async def tool_close(env: Env, args: CloseArgs) -> ToolResult:
+    """Stop one child and give its place back, and answer with where it ended.
+
+    The number is the parent's, so a number this conversation never opened is refused by the kernel and not
+    looked up in anything global: a call cannot reach another parent's child by guessing a small integer.
+    """
+    try:
+        child = await env.subagents.dismiss(args.number)
+    except LookupError as exc:
+        return ToolResult.of(Failure.MISSING, str(exc))
+    return ToolResult.ok(f"subagent {child.number} is {child.state}: {child.intention}")
 
 
 async def tool_list(env: Env, _args: ListArgs) -> ToolResult:
@@ -89,6 +113,16 @@ SUBAGENT_OPEN = ToolSpec(
 )
 
 
+SUBAGENT_CLOSE = ToolSpec(
+    name="subagent_close",
+    group=Group.SUBAGENT,
+    args=CloseArgs,
+    run=tool_close,
+    uses=Res.SUBAGENT,
+    mutates=Mutation.SESSION,
+)
+
+
 SUBAGENT_LIST = ToolSpec(
     name="subagent_list",
     group=Group.SUBAGENT,
@@ -98,4 +132,4 @@ SUBAGENT_LIST = ToolSpec(
     mutates=Mutation.NONE,
 )
 
-SPECS: tuple[ToolSpec, ...] = (SUBAGENT_OPEN, SUBAGENT_LIST)
+SPECS: tuple[ToolSpec, ...] = (SUBAGENT_OPEN, SUBAGENT_CLOSE, SUBAGENT_LIST)

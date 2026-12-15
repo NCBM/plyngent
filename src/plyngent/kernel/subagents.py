@@ -19,12 +19,10 @@ comes to exist.
 
 from __future__ import annotations
 
+import asyncio
 from dataclasses import dataclass, replace
 from enum import StrEnum
-from typing import TYPE_CHECKING, Protocol, final
-
-if TYPE_CHECKING:
-    import asyncio
+from typing import Protocol, final
 
 DEFAULT_QUOTA = 4
 """How many subagents one conversation may have open at once, unless `[subagents] quota` says otherwise.
@@ -284,16 +282,20 @@ NOWHERE = ""
 """The branch of a child that changes nothing: a child whose tools only read has nowhere to commit."""
 
 
-class Spawner(Protocol):
-    """What makes one child exist and start it: the kernel's side of ``subagent_open``.
+class Spawning(Protocol):
+    """What a parent does with its children: it makes one, and it stops one.
 
-    A tool asks for a child and gets the record back, so the numbers and the sentence in the answer come
-    from one place. What the child is given — which tools, which conversation, which asker — is the
-    spawner's business, and it is decided where the tools are built.
+    A tool asks and gets the record back, so the numbers and the sentence in the answer come from one place.
+    What a child is given — which tools, which conversation, which asker — is decided where the tools are
+    built, and nothing about it is a tool's business.
     """
 
     async def spawn(self, parent: str, request: OpenRequest) -> Child:
         """Make one child of *parent* and start its first round, or say why it was not made."""
+        ...
+
+    async def dismiss(self, parent: str, number: int) -> Child:
+        """Cancel the round one child is running and give its place back, whatever it was doing."""
         ...
 
 
@@ -375,22 +377,37 @@ class Nursery:
         self._children[parent][number] = moved
         return moved
 
-    def close(self, parent: str, number: int) -> Child:
-        """Close one child and give its place back, or answer the child that was closed already.
+    async def close(self, parent: str, number: int) -> Child:
+        """Stop one child and give its place back, once it has actually stopped.
 
         Closing twice is the same answer twice, because a parent that retried a call whose answer it did not
-        read must not be able to hand one place back twice.
+        read must not be able to hand one place back twice. The record is claimed here before anything is
+        awaited, so the second close finds it closed and returns; the place comes back after the round has
+        come to a stop, because a number that says "closed" over a turn still writing would be a lie.
         """
         found = self._required(parent, number)
         if found.state is State.CLOSED:
             return found
         closed = found.settled(State.CLOSED)
         self._children[parent][number] = closed
-        self.tally(parent).release()
         stopped = self._tasks.pop((parent, number), None)
         if stopped is not None:
             _ = stopped.cancel()
+            _ = await asyncio.gather(stopped, return_exceptions=True)
+        self.tally(parent).release()
         return closed
+
+    def ended(self, parent: str, number: int, state: State) -> None:
+        """Record where a round ended, unless the child was closed out from under it.
+
+        A round reports its own end, and a child that its parent cancelled is closed while the round is still
+        coming to a stop: both are true at once, and the close is the one that decides. So a round that finds
+        the record closed says nothing — it has no state left to move, and nothing is wrong with that.
+        """
+        found = self.find(parent, number)
+        if found is None or found.state is State.CLOSED:
+            return
+        _ = self.settle(parent, number, state)
 
     def attach(self, parent: str, number: int, task: asyncio.Task[None]) -> None:
         """Hold the way to stop one child, so that closing it is one call and not a message to a runner."""

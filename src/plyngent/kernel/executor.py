@@ -78,7 +78,7 @@ if TYPE_CHECKING:
     from plyngent.kernel.catalog import ToolCatalog, ToolTable, ToolView
     from plyngent.kernel.providing import Brought
     from plyngent.kernel.session import TurnCtx
-    from plyngent.kernel.subagents import Spawner
+    from plyngent.kernel.subagents import Spawning
     from plyngent.kernel.toolresult import Part
     from plyngent.kernel.toolspec import ToolSpec
     from plyngent.wire.event import AnyEvent
@@ -205,18 +205,18 @@ class ToolExecutor:
 
     _table: ToolTable
     _materialise: Callable[[str], Awaitable[Brought]] | None
-    _spawn: Spawner | None
+    _subagents: Spawning | None
 
     def __init__(
         self,
         table: ToolTable,
         *,
         materialise: Callable[[str], Awaitable[Brought]] | None = None,
-        spawn: Spawner | None = None,
+        subagents: Spawning | None = None,
     ) -> None:
         self._table = table
         self._materialise = materialise
-        self._spawn = spawn
+        self._subagents = subagents
 
     async def batch(self, ctx: TurnCtx, calls: Sequence[tuple[Segments, Call]]) -> tuple[ToolResult, ...]:
         """Run one answer's calls as far in parallel as the paths they hold allow.
@@ -374,7 +374,7 @@ class ToolExecutor:
             tools=view,
             materialise=self._materialise,
             dispatch=self,
-            spawn=self._spawn,
+            subagents=self._subagents,
         )
         try:
             # The lock is the host's, so this is where two turns in two conversations agree about one file

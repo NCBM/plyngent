@@ -40,7 +40,7 @@ if TYPE_CHECKING:
     from plyngent.kernel.reads import Reads
     from plyngent.kernel.session import Plan, Session, TurnCtx
     from plyngent.kernel.skills import Skills
-    from plyngent.kernel.subagents import Child, Nursery, OpenRequest, Spawner
+    from plyngent.kernel.subagents import Child, Nursery, OpenRequest, Spawning
     from plyngent.kernel.toolresult import ToolResult
     from plyngent.kernel.workspace import Workspace
     from plyngent.wire.ask import AnyAnswer, AnyAsk, AskSite
@@ -59,6 +59,29 @@ which of the four questions it has.
 
 
 @final
+class _Mine:
+    """One conversation's children, as a tool sees them: the parent filled in, so a call cannot name another.
+
+    The two verbs are the protocol's, less the identity they took: what a tool says is *what* it wants done,
+    and *whose* child it is was decided when the environment was built.
+    """
+
+    __slots__ = ("_parent", "_spawning")
+
+    def __init__(self, parent: str, spawning: Spawning) -> None:
+        self._parent = parent
+        self._spawning = spawning
+
+    async def spawn(self, request: OpenRequest) -> Child:
+        """Make one child of this conversation and start its first round."""
+        return await self._spawning.spawn(self._parent, request)
+
+    async def dismiss(self, number: int) -> Child:
+        """Stop one child of this conversation and give its place back, once it has stopped."""
+        return await self._spawning.dismiss(self._parent, number)
+
+
+@final
 class Env:
     """One call's world: its address, plus whatever its declaration granted.
 
@@ -66,7 +89,7 @@ class Env:
     the call would be a second way to reach the same resources that no declaration is checked against.
     """
 
-    __slots__ = ("_ctx", "_dispatch", "_materialise", "_segments", "_spawn", "_tool", "_tools", "_uses")
+    __slots__ = ("_ctx", "_dispatch", "_materialise", "_segments", "_subagents", "_tool", "_tools", "_uses")
 
     def __init__(
         self,
@@ -78,7 +101,7 @@ class Env:
         tools: ToolView,
         materialise: Callable[[str], Awaitable[Brought]] | None = None,
         dispatch: ToolExecutor | None = None,
-        spawn: Spawner | None = None,
+        subagents: Spawning | None = None,
     ) -> None:
         self._ctx = ctx
         self._uses = uses
@@ -99,9 +122,9 @@ class Env:
         # What runs one call for a tool that runs other calls: the executor this environment was built
         # by, so a program's step goes through the same envelope as any other call.
         self._dispatch = dispatch
-        # What makes a child exist and start it. Handed in for the reason every reach is: the kernel side
-        # of opening one is the host's, and a tool that opens a conversation says so in its declaration.
-        self._spawn = spawn
+        # What a parent does with its children. Handed in for the reason every reach is: the kernel side of
+        # making one is the host's, and a tool that opens a conversation says so in its declaration.
+        self._subagents = subagents
 
     # -- the address, which is not a resource --------------------------------------
 
@@ -261,18 +284,19 @@ class Env:
             raise AttributeError(msg)
         return await self._materialise(group)
 
-    async def spawn(self, request: OpenRequest) -> Child:
-        """Make one child of this conversation exist and start its first round. Granted by :attr:`Res.SUBAGENT`.
+    @property
+    def subagents(self) -> _Mine:
+        """What makes and stops this conversation's children. Granted by :attr:`Res.SUBAGENT`.
 
-        The task travels in the request, and the answer is the record the parent keeps: the number it will
-        call the child by, and the state it is in. Nothing here waits for the child to finish — that is what
-        a status call is for — so a parent that opens two children has two rounds running beside its own.
+        The parent's identity is filled in here, because a tool cannot be trusted with it and does not need
+        it: the environment knows which conversation it belongs to, and another parent's child is not this
+        call's to reach.
         """
-        self._granted(Res.SUBAGENT, "spawn")
-        if self._spawn is None:
-            msg = "spawn is not reachable from an environment built without a host's nursery behind it"
+        self._granted(Res.SUBAGENT, "subagents")
+        if self._subagents is None:
+            msg = "subagents is not reachable from an environment built without a host's nursery behind it"
             raise AttributeError(msg)
-        return await self._spawn.spawn(self.session, request)
+        return _Mine(self.session, self._subagents)
 
     async def dispatch(self, name: str, arguments: str, *, step: int) -> ToolResult:
         """Run one call a program asked for, named as a step under this call. Granted by :attr:`Res.TOOLS`.

@@ -179,11 +179,11 @@ def _made(nursery: Nursery, parent: str, count: int, branch: str = "task") -> li
     return [nursery.begin(parent, intention=f"task {at}", branch=branch).kept() for at in range(count)]
 
 
-def test_a_conversation_calls_its_children_by_numbers_it_never_gives_back() -> None:
+async def test_a_conversation_calls_its_children_by_numbers_it_never_gives_back() -> None:
     nursery = Nursery(Quota(quota=4))
 
     first, second = _made(nursery, "one", 2)
-    nursery.close("one", first.number)
+    await nursery.close("one", first.number)
     third = _made(nursery, "one", 1)[0]
 
     assert (first.number, second.number, third.number) == (1, 2, 3)
@@ -202,7 +202,7 @@ def test_two_conversations_count_and_number_their_own_children() -> None:
     assert _made(nursery, "two", 1)[0].number == 1, "and the numbers are per conversation too"
 
 
-def test_a_child_that_ended_keeps_its_place_until_it_is_closed() -> None:
+async def test_a_child_that_ended_keeps_its_place_until_it_is_closed() -> None:
     nursery = Nursery(Quota(quota=1))
     (child,) = _made(nursery, "one", 1)
 
@@ -210,16 +210,16 @@ def test_a_child_that_ended_keeps_its_place_until_it_is_closed() -> None:
 
     assert nursery.tally("one").open == 1, "an ended child is work nobody has read yet"
     assert nursery.tally("one").full is True
-    nursery.close("one", child.number)
+    await nursery.close("one", child.number)
     assert nursery.tally("one").open == 0
 
 
-def test_closing_a_child_twice_hands_back_one_place() -> None:
+async def test_closing_a_child_twice_hands_back_one_place() -> None:
     nursery = Nursery(Quota(quota=4))
     (first, second) = _made(nursery, "one", 2)
 
-    nursery.close("one", first.number)
-    again = nursery.close("one", first.number)
+    await nursery.close("one", first.number)
+    again = await nursery.close("one", first.number)
 
     assert again.state is State.CLOSED
     assert nursery.tally("one").open == 1, "the second close released nothing"
@@ -244,20 +244,20 @@ def test_only_close_moves_a_child_to_closed() -> None:
     assert nursery.tally("one").open == 1, "and nothing was released behind its back"
 
 
-def test_a_closed_child_has_no_state_left_to_move() -> None:
+async def test_a_closed_child_has_no_state_left_to_move() -> None:
     nursery = Nursery(Quota())
     (child,) = _made(nursery, "one", 1)
-    nursery.close("one", child.number)
+    await nursery.close("one", child.number)
 
     with pytest.raises(RuntimeError, match="closed"):
         nursery.settle("one", child.number, State.RUNNING)
 
 
-def test_a_number_no_child_of_this_conversation_has_is_a_lookup_error() -> None:
+async def test_a_number_no_child_of_this_conversation_has_is_a_lookup_error() -> None:
     nursery = Nursery(Quota())
 
     with pytest.raises(LookupError, match="no subagent 7"):
-        nursery.close("one", 7)
+        await nursery.close("one", 7)
 
 
 def test_a_listing_is_the_children_still_open_in_the_order_they_were_made() -> None:

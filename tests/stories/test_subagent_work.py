@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, override
 
 from plyngent.kernel.model import Model, Reply, Result
 from plyngent.kernel.toolresult import Status
-from plyngent_creative.model import calling, text
+from plyngent_creative.model import Held, calling, text
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -24,9 +24,9 @@ if TYPE_CHECKING:
 class _TwoSided(Model):
     """A parent and the child it opens, answered by which of the two is asking.
 
-    ``task`` is the prompt the child is started with, and the one string that tells the two apart: it is the
-    child's first message, and the parent's own history never carries it as a message — a call's arguments
-    are the call's, not the text.
+    ``task`` is the prompt the child is started with, and the one message that tells the two apart: it is the
+    child's first message, compared whole, so a person's line that happens to mention the same words is still
+    the parent's. A call's arguments are never a message's text, so the parent's history does not carry it.
     """
 
     def __init__(self, task: str, *, parent: list[Reply], child: list[Reply]) -> None:
@@ -48,7 +48,7 @@ class _TwoSided(Model):
     @override
     async def respond(self, request: Request) -> Reply:
         """Answer the next reply of whichever conversation this is, or fail loudly if it was not scripted."""
-        mine = "child" if any(self._task in one.text for one in request.messages) else "parent"
+        mine = "child" if any(one.text == self._task for one in request.messages) else "parent"
         self.asked.append((mine, request))
         steps = self._child if mine == "child" else self._parent
         if not steps:
@@ -108,6 +108,46 @@ async def test_a_child_runs_its_own_turn_with_a_table_that_only_reads(tmp_path: 
         assert "subagent 1" in model.by_parent[1].messages[-1].text, (
             "the parent was told the number it calls the child by"
         )
+    finally:
+        await story.close()
+
+
+async def test_closing_a_child_stops_its_round_and_gives_the_place_back(tmp_path: Path, transport: str) -> None:
+    """A parent that has finished with a child says so, and the place comes back at once.
+
+    The child's answer is held, so the close arrives while a round is genuinely in flight — the case where a
+    place released early would leave a number saying "closed" over a turn still writing. What the parent
+    reads next is the price of that place: the count escalation is decided on moved, and the count of what
+    stands open did not.
+    """
+    from tests.stories.driver import Story
+
+    task = "read the notes"
+    model = _TwoSided(
+        task,
+        parent=[
+            calling("subagent_open", {"intention": "read the notes", "prompt": task}),
+            calling("subagent_close", {"number": 1}),
+            calling("subagent_list", {}),
+            text("closed it"),
+        ],
+        child=[Held(text("halfway through"))],
+    )
+    story = await Story.start(
+        tmp_path / "workspace",
+        transport=transport,
+        model=model,
+        journal=tmp_path / "journal.db",
+    )
+    try:
+        await story.require("subagent")
+        await story.type("read the notes for me")
+
+        await story.until("closed it")
+        await _until_asked(model, 4)
+        answers = [request.messages[-1].text for request in model.by_parent]
+        assert "subagent 1 is closed" in answers[2], f"the close names where the child ended: {answers[2]}"
+        assert "0/4 open, 1 opened" in answers[3], f"the place came back: {answers[3]}"
     finally:
         await story.close()
 

@@ -1132,7 +1132,7 @@ class Serving:
             # The waiting a round is willing to do is the table's, and it is bound here because this is
             # where a round asks: a group still coming up must not hold one for longer than that.
             waiting = None if tools is None else partial(tools.materialise, wait=tools.wait)
-            self._made = (table, ToolExecutor(table, materialise=waiting, spawn=self))
+            self._made = (table, ToolExecutor(table, materialise=waiting, subagents=self))
             self._made_key = key
         return self._made
 
@@ -1898,6 +1898,19 @@ class Serving:
         nursery.attach(parent, child.number, task)
         return child
 
+    async def dismiss(self, parent: str, number: int) -> Child:
+        """Stop one child of *parent* and give its place back, once it has stopped.
+
+        The answer is the record, so a parent reads where the child ended: closing one that had already
+        finished is the same answer as closing one still working, and a parent that retried a call it never
+        read cannot hand one place back twice.
+        """
+        host = self._host()
+        if host is None:
+            msg = "no host is up, so no child can be stopped"
+            raise RuntimeError(msg)
+        return await host.nursery.close(parent, number)
+
     async def _child(self, turned: TurnCtx, giving: _ChildGiving, parent: str, number: int, prompt: str) -> None:
         """Run one child's first round to its end, and say where it ended.
 
@@ -1910,12 +1923,14 @@ class Serving:
         try:
             end = await TurnRunner(turned, giving=giving).run(prompt)
         except asyncio.CancelledError:
-            _ = nursery.settle(parent, number, State.FAILED)
+            nursery.ended(parent, number, State.CANCELLED)
             raise
-        except Exception:
-            _ = nursery.settle(parent, number, State.FAILED)
-            raise
-        _ = nursery.settle(parent, number, State.FAILED if end.failure is not None else State.COMPLETED)
+        except Exception:  # noqa: BLE001 — the record is the report, and a child never fails its parent's turn
+            # A task nobody awaits would otherwise lose the fault into the loop's own handler, where a parent
+            # reading the child's state would never see it.
+            nursery.ended(parent, number, State.FAILED)
+            return
+        nursery.ended(parent, number, State.FAILED if end.failure is not None else State.COMPLETED)
 
 
 @final
