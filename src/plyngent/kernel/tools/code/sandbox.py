@@ -157,7 +157,33 @@ class Result:
         return self._text
 
     def __repr__(self):
-        return "Result(%r, %r)" % (self.status, self.summary)
+        """A description of what one call came back with.
+
+        The angle brackets are what keep a reader from copying it into a program, and a field that says
+        nothing is left out, so two results never read alike.
+        """
+        said = [f"status={self.status!r}"]
+        if self.failure:
+            said.append(f"failure={self.failure!r}")
+        if self.denial:
+            said.append(f"denial={self.denial!r}")
+        summary = self.summary if len(self.summary) <= 48 else self.summary[:45] + "..."
+        said.append(f"summary={summary!r}")
+        said.append(f"parts={_many(len(self.parts))}")
+        if self.documents:
+            said.append(f"documents={_many(len(self.documents))}")
+        if self.hints:
+            said.append(f"hints={_many(len(self.hints))}")
+        return f"<Result {' '.join(said)}>"
+
+
+def _many(count):
+    """How many of something, said as a count a reader does not have to pluralise: ``(3 items)``.
+
+    The result of a call is read by a model writing the next program, so every container it may reach is
+    described the same way.
+    """
+    return f"({count} item{'' if count == 1 else 's'})"
 
 
 class ToolFailed(Exception):

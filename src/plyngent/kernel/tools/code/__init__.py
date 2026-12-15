@@ -40,8 +40,10 @@ class CodeArgs(ToolArgs, kw_only=True):
     A program is a value: it is not a file, it changes nothing about this conversation except through
     the tools it calls, and it answers only what it prints. ``print`` is the one way back — a step whose
     result is never printed is a step the conversation never reads, which is what makes a program cheaper
-    than the calls it replaces. A call answers a ``Result``: ``str(r)`` is the text a person would read,
-    ``r.ok`` and ``r.failure`` say how it went, and ``r.documents`` holds handles a later call can read.
+    than the calls it replaces. A call answers a ``Result``, and its fields are what a program reads:
+    ``r.ok`` says whether it worked, ``r.summary`` is the one line the call would leave in a conversation,
+    ``r.parts`` is the body's own structure, ``r.documents`` holds the handles a later call can read, and
+    ``r.hints`` is what a refusal suggests. ``str(r)`` renders the body as the text a person would read.
 
     A call that did not work raises ``ToolFailed``, and the program decides what to do about that; one
     nobody catches ends the program with that failure, while the steps that already ran still stand.

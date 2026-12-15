@@ -10,6 +10,7 @@ travels in ``code``, and nothing about it arrives before the round that asked.
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -66,6 +67,43 @@ async def test_a_program_calls_the_tools_in_its_plan_and_prints_what_it_found(st
     assert "notes.txt" in answered, answered
     assert "that is all" in answered, "what the program printed is what came back"
     assert any(line.startswith("run_toolscript ok: the program printed") for line in story.screen()), story.screen()
+
+
+_BOTH = """\
+try:
+    read(path="missing.txt")
+except ToolFailed as exc:
+    print([exc.result])
+print([glob_paths(pattern="*.txt")])
+"""
+"""One call that failed and one that worked, printed the way a program debugging a loop prints them."""
+
+
+async def test_a_result_printed_in_a_container_says_which_fields_it_carries(story_with: Scripted) -> None:
+    """`print(r)` is the body, and `print([r])` describes each call: the description is what a loop reads.
+
+    The description names the fields a program may read, so the shape is what it is for. A value that says
+    nothing is left out, and the angle brackets keep a reader from copying it into a program.
+    """
+    story = await story_with(
+        _GROUP,
+        calling("run_toolscript", {"code": _BOTH, "tools": ["read", "glob_paths"], "intention": "both"}),
+        text("both read"),
+    )
+    _file(story, "notes.txt")
+
+    await story.type("read one that is missing, and one that is there")
+    await story.answer("y")
+    await story.finished()
+
+    printed = re.findall(r"<Result [^>]*>", told(story.requests()[-1]))
+    assert len(printed) == 2, printed
+    failed, worked = printed
+    assert failed.startswith("<Result status='failed' failure="), failed
+    assert " summary=" in failed, "and it says what went wrong, cut to one line"
+    assert worked.startswith("<Result status='ok' summary="), worked
+    assert worked.endswith("parts=(1 item)>"), worked
+    assert "failure=" not in worked and "documents=" not in worked, "a field that says nothing is left out"
 
 
 async def test_a_result_a_program_never_prints_never_reaches_the_conversation(story_with: Scripted) -> None:
