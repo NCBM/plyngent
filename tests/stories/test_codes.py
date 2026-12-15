@@ -46,7 +46,10 @@ def _file(story: Story, name: str, said: str = "x") -> None:
 async def test_a_program_calls_the_tools_in_its_plan_and_prints_what_it_found(story_with: Scripted) -> None:
     story = await story_with(
         _GROUP,
-        calling("run_toolscript", {"code": _FINDING, "tools": ["glob_paths"], "intention": "find the notes"}),
+        calling(
+            "run_toolscript",
+            {"code": _FINDING, "tools": ["glob_paths", "write_file"], "intention": "find the notes"},
+        ),
         text("found them"),
     )
     _file(story, "notes.txt")
@@ -59,8 +62,8 @@ async def test_a_program_calls_the_tools_in_its_plan_and_prints_what_it_found(st
     assert question.executable_code == _FINDING, "the person was shown the program that ran"
     assert question.severity is Severity.DANGER
     assert question.prompt == (
-        "Run a program that calls 1 tool (glob_paths)? a static check found no dunder access in it, "
-        "and every call it makes comes back here"
+        "Run a program that calls 2 tools (glob_paths, write_file)? a static check found no dunder access "
+        "in it, and every call it makes comes back here"
     ), "and was told what it may call before being shown the text"
 
     answered = told(story.requests()[-1])
@@ -93,7 +96,6 @@ async def test_a_result_printed_in_a_container_says_which_fields_it_carries(stor
     _file(story, "notes.txt")
 
     await story.type("read one that is missing, and one that is there")
-    await story.answer("y")
     await story.finished()
 
     printed = re.findall(r"<Result [^>]*>", told(story.requests()[-1]))
@@ -104,6 +106,28 @@ async def test_a_result_printed_in_a_container_says_which_fields_it_carries(stor
     assert worked.startswith("<Result status='ok' summary="), worked
     assert worked.endswith("parts=(1 item)>"), worked
     assert "failure=" not in worked and "documents=" not in worked, "a field that says nothing is left out"
+
+
+async def test_a_program_that_can_only_read_starts_without_a_question(story_with: Scripted) -> None:
+    """The question is about what a program may change, so a plan of reads is entered the way one read is.
+
+    What bounds such a program is the plan it was given and the hook that keeps it there, and neither of
+    them is a person's to answer.
+    """
+    story = await story_with(
+        _GROUP,
+        calling("run_toolscript", {"code": _FINDING, "tools": ["glob_paths"], "intention": "find the notes"}),
+        text("found them"),
+    )
+    _file(story, "notes.txt")
+
+    await story.type("find the notes in one program")
+    await story.finished()
+
+    assert not story.questions(), "nobody was asked about a program that can only read"
+    answered = told(story.requests()[-1])
+    assert "notes.txt" in answered, answered
+    assert any(line.startswith("run_toolscript ok: the program printed") for line in story.screen()), story.screen()
 
 
 async def test_a_result_a_program_never_prints_never_reaches_the_conversation(story_with: Scripted) -> None:
@@ -117,7 +141,6 @@ async def test_a_result_a_program_never_prints_never_reaches_the_conversation(st
     _file(story, "notes.txt")
 
     await story.type("count them")
-    await story.answer("y")
     await story.finished()
 
     answered = told(story.requests()[-1])
@@ -133,7 +156,6 @@ async def test_a_program_that_prints_nothing_says_so(story_with: Scripted) -> No
     )
 
     await story.type("do something quiet")
-    await story.answer("y")
     await story.finished()
 
     assert told(story.requests()[-1]) == "the program printed nothing, so nothing came back"
@@ -181,8 +203,12 @@ async def test_a_program_is_asked_about_every_time_because_what_was_agreed_was_t
 ) -> None:
     story = await story_with(
         _GROUP,
-        calling("run_toolscript", {"code": 'print("one")', "tools": ["glob_paths"], "intention": "first"}),
-        calling("run_toolscript", {"code": 'print("two")', "tools": ["glob_paths"], "intention": "second"}),
+        calling(
+            "run_toolscript", {"code": 'print("one")', "tools": ["glob_paths", "write_file"], "intention": "first"}
+        ),
+        calling(
+            "run_toolscript", {"code": 'print("two")', "tools": ["glob_paths", "write_file"], "intention": "second"}
+        ),
         text("both"),
     )
 
@@ -205,7 +231,6 @@ async def test_a_step_that_failed_ends_the_program_and_what_it_printed_still_arr
     )
 
     await story.type("read what is not there")
-    await story.answer("y")
     await story.finished()
 
     answered = told(story.requests()[-1])
@@ -256,7 +281,6 @@ async def test_a_program_that_prints_past_its_budget_is_stopped_and_says_so(stor
     )
 
     await story.type("print more than a program may")
-    await story.answer("y")
     await story.finished()
 
     assert told(story.requests()[-1]) == "the program printed more than 1048576 characters"
@@ -274,7 +298,6 @@ async def test_a_program_that_calls_past_its_budget_is_stopped_and_says_so(story
     _file(story, "notes.txt")
 
     await story.type("walk past the wall")
-    await story.answer("y")
     await story.finished()
 
     answered = told(story.requests()[-1])
@@ -298,7 +321,6 @@ print(str(first))
     _file(story, "big.txt", "needle\n" * 20_000)
 
     await story.type("read the big file")
-    await story.answer("y")
     await story.finished()
 
     answered = told(story.requests()[-1]).splitlines()
@@ -357,7 +379,6 @@ help("nope")
     )
 
     await story.type("ask the program what it can reach")
-    await story.answer("y")
     await story.finished()
 
     answered = told(story.requests()[-1]).splitlines()

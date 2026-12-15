@@ -52,7 +52,9 @@ class CodeArgs(ToolArgs, kw_only=True):
 
     ``tools`` is the whole of what the program may call, by the names a round calls them by. A name
     outside it is refused before the program starts, and the answer names what it could call instead.
-    It is an array of names, and a list written as text is not read as one.
+    It is an array of names, and a list written as text is not read as one. A plan whose tools only read
+    — none of them writes, and none reaches another machine — starts at once, because the question a
+    person answers is about what a program may change.
     """
 
     code: Annotated[str, msgspec.Meta(min_length=1, description="the program, as Python source")]
@@ -60,11 +62,12 @@ class CodeArgs(ToolArgs, kw_only=True):
 
 
 async def run_toolscript(env: Env, args: CodeArgs) -> ToolResult:
-    """Read the plan, read the program, ask a person about it, then run it.
+    """Read the plan, read the program, ask a person about what it may write, then run it.
 
     The order is the one that costs least: a name the plan cannot have and a shape this build will not run
     are both certain before anybody is asked, and a question about a program that would be refused is a
-    question that taught somebody to say no to the next one.
+    question that taught somebody to say no to the next one. A plan that can only read is run at once,
+    because the question is about what a program may change.
     """
     plan = planned(env.tools, args.tools)
     if isinstance(plan, ToolResult):
@@ -72,6 +75,8 @@ async def run_toolscript(env: Env, args: CodeArgs) -> ToolResult:
     refused = reviewed(args.code, plan)
     if refused is not None:
         return refused
+    if only_reads(plan):
+        return await played(env, code=args.code, plan=plan)
     answer = as_agreed(
         await env.ask(
             Confirmation(
@@ -86,6 +91,16 @@ async def run_toolscript(env: Env, args: CodeArgs) -> ToolResult:
     if not answer.accepted:
         return ToolResult.unagreed(answer, about="running this program")
     return await played(env, code=args.code, plan=plan)
+
+
+def only_reads(plan: Mapping[str, ToolSpec]) -> bool:
+    """Whether this program can change nothing: no tool in its plan writes, and none reaches another machine.
+
+    A program's question is about what it may change, and the audit hook is what keeps a program inside its
+    plan either way. A plan of reads is entered the way one read is, so a loop over forty files costs the
+    round it was written in and no question beside it.
+    """
+    return all(spec.mutates == Mutation.NONE and not spec.uses & Res.NET for spec in plan.values())
 
 
 def _prompt(plan: Mapping[str, ToolSpec]) -> str:
