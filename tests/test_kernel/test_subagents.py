@@ -176,6 +176,13 @@ def test_nothing_open_cannot_be_released() -> None:
         Tally(Quota()).release()
 
 
+def _state(nursery: Nursery, parent: str, number: int) -> State:
+    """Where one child stands, read without repeating the missing check in every test."""
+    found = nursery.find(parent, number)
+    assert found is not None
+    return found.state
+
+
 def _made(nursery: Nursery, parent: str, count: int, branch: str = "task") -> list[Child]:
     """Make *count* children of *parent*, each place kept, and answer the records."""
     return [nursery.begin(parent, intention=f"task {at}", branch=branch).kept() for at in range(count)]
@@ -244,6 +251,87 @@ def test_only_close_moves_a_child_to_closed() -> None:
     with pytest.raises(RuntimeError, match="gives its place back"):
         nursery.settle("one", child.number, State.CLOSED)
     assert nursery.tally("one").open == 1, "and nothing was released behind its back"
+
+
+async def test_a_child_still_holds_its_place_while_its_round_is_stopped() -> None:
+    """A place is held until the round has stopped, and what is held is what the listing shows."""
+    nursery = Nursery(Quota(quota=1))
+    (child,) = _made(nursery, "one", 1)
+    running = asyncio.create_task(asyncio.sleep(10))
+    gate = asyncio.Event()
+
+    async def stop() -> None:
+        await gate.wait()
+
+    nursery.attach("one", child.number, running, stop)
+    closing = asyncio.create_task(nursery.close("one", child.number))
+    await asyncio.sleep(0.01)
+
+    assert _state(nursery, "one", child.number) is State.CLOSING
+    assert nursery.tally("one").open == 1, "closing is not yet closed"
+    assert [one.number for one in nursery.listing("one")] == [1], "and what holds a place is what is listed"
+
+    gate.set()
+    _ = await closing
+
+    assert _state(nursery, "one", child.number) is State.CLOSED
+    assert nursery.tally("one").open == 0
+    assert nursery.listing("one") == ()
+    assert running.cancelled()
+
+
+async def test_two_closes_at_once_share_the_one_stop_and_its_answer() -> None:
+    """A parent that asks twice gets one stop and one place back, and neither answer comes early."""
+    nursery = Nursery(Quota(quota=1))
+    (child,) = _made(nursery, "one", 1)
+    gate = asyncio.Event()
+    stops = 0
+
+    async def stop() -> None:
+        nonlocal stops
+        stops += 1
+        await gate.wait()
+
+    nursery.attach("one", child.number, asyncio.create_task(asyncio.sleep(10)), stop)
+    first = asyncio.create_task(nursery.close("one", child.number))
+    second = asyncio.create_task(nursery.close("one", child.number))
+    await asyncio.sleep(0.01)
+
+    assert not first.done() and not second.done(), "neither answers before the round has stopped"
+
+    gate.set()
+    one, two = await asyncio.gather(first, second)
+
+    assert one.state is two.state is State.CLOSED
+    assert stops == 1, "the round is stopped once, whoever asked"
+    assert nursery.tally("one").open == 0
+    assert nursery.tally("one").opened == 1, "and one place came back, not two"
+
+
+async def test_a_close_that_stops_waiting_leaves_the_reclaiming_to_finish() -> None:
+    """What the close promised still happens after the caller is gone: the place is back, the child closed."""
+    nursery = Nursery(Quota(quota=1))
+    (child,) = _made(nursery, "one", 1)
+    gate = asyncio.Event()
+
+    async def stop() -> None:
+        await gate.wait()
+
+    nursery.attach("one", child.number, asyncio.create_task(asyncio.sleep(10)), stop)
+    waiter = asyncio.create_task(nursery.close("one", child.number))
+    await asyncio.sleep(0.01)
+    _ = waiter.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await waiter
+
+    gate.set()
+    for _ in range(200):
+        if _state(nursery, "one", child.number) is State.CLOSED:
+            break
+        await asyncio.sleep(0.01)
+
+    assert _state(nursery, "one", child.number) is State.CLOSED
+    assert nursery.tally("one").open == 0, "and the place is still given back"
 
 
 async def test_a_closed_child_has_no_state_left_to_move() -> None:

@@ -222,13 +222,15 @@ class State(StrEnum):
 
     ``STARTING`` is the moment between a place taken and the first round: a session being made, a workspace
     being prepared. ``ASKING`` is a child stopped on a question its parent has to answer. The three ended
-    states are how it stopped, and ``CLOSED`` is the record after its place went back — a closed child is
-    kept because its transcript and its commits outlive the place it held.
+    states are how it stopped. ``CLOSING`` is a child whose place is still held while its round is being
+    stopped, and ``CLOSED`` is the record after the place went back — a closed child is kept because its
+    transcript and its commits outlive the place it held.
     """
 
     STARTING = "starting"
     RUNNING = "running"
     ASKING = "asking"
+    CLOSING = "closing"
     COMPLETED = "completed"
     FAILED = "failed"
     CANCELLED = "cancelled"
@@ -318,7 +320,7 @@ class Nursery:
     conversation rather than about the connection that asked.
     """
 
-    __slots__ = ("_changed", "_children", "_next", "_quota", "_tallies", "_tasks")
+    __slots__ = ("_changed", "_children", "_next", "_quota", "_reclaiming", "_tallies", "_tasks")
 
     def __init__(self, quota: Quota) -> None:
         self._quota = quota
@@ -326,6 +328,7 @@ class Nursery:
         self._children: dict[str, dict[int, Child]] = {}
         self._next: dict[str, int] = {}
         self._tasks: dict[tuple[str, int], tuple[asyncio.Task[None], Stopping | None]] = {}
+        self._reclaiming: dict[tuple[str, int], asyncio.Task[Child]] = {}
         # One event per change, replaced when it fires: a waiter takes the event it is waiting on, so two
         # waiters never take one another's wake-up, and a change that happened while nobody waited is a
         # change somebody reads instead.
@@ -379,11 +382,14 @@ class Nursery:
         child has no state at all.
         """
         found = self._required(parent, number)
-        if state is State.CLOSED:
+        if state in (State.CLOSING, State.CLOSED):
             msg = f"subagent {number} is closed by close(), which is the call that gives its place back"
             raise RuntimeError(msg)
         if found.state is State.CLOSED:
             msg = f"subagent {number} is closed, so it has no state left to move"
+            raise RuntimeError(msg)
+        if found.state is State.CLOSING:
+            msg = f"subagent {number} is closing, so it has no state left to move"
             raise RuntimeError(msg)
         if found.state in ENDED and state not in ENDED:
             msg = f"subagent {number} ended as {found.state}, so it cannot go back to {state}"
@@ -397,27 +403,42 @@ class Nursery:
         """Stop one child and give its place back, once it has actually stopped.
 
         Closing twice is the same answer twice, because a parent that retried a call whose answer it did not
-        read must not be able to hand one place back twice. The record is claimed here before anything is
-        awaited, so the second close finds it closed and returns; the place comes back after the round has
-        come to a stop, because a number that says "closed" over a turn still writing would be a lie.
+        read must not be able to hand one place back twice. One reclaiming task is made per child and the
+        calls share it, so two closes at once both answer after the round has stopped and the place is back.
+        A caller that gives up waiting leaves the reclaiming to finish on its own.
         """
         found = self._required(parent, number)
         if found.state is State.CLOSED:
             return found
-        closed = found.settled(State.CLOSED)
-        self._children[parent][number] = closed
-        # The place comes back with the record, not after the round stops: a count that lagged behind the
-        # number it counts would let a listing say "closed" over a place still held. What waits below is
-        # only this call's answer, so a parent that stops waiting finds nothing left to leak.
-        self.tally(parent).release()
-        held = self._tasks.pop((parent, number), None)
-        if held is not None:
-            task, stop = held
-            if stop is not None:
-                await stop()
-            _ = task.cancel()
-            _ = await asyncio.gather(task, return_exceptions=True)
-        return closed
+        held = self._reclaiming.get((parent, number))
+        if held is None:
+            held = asyncio.create_task(self._reclaimed(parent, number, found))
+            self._reclaiming[(parent, number)] = held
+        return await asyncio.shield(held)
+
+    async def _reclaimed(self, parent: str, number: int, found: Child) -> Child:
+        """Claim one child, stop its round, then give its place back and answer the closed record.
+
+        The claim is ``CLOSING`` and not ``CLOSED``: what stands open is decided on this record, so a child
+        still holding a place has to be one the counts and the listing still show. ``CLOSED`` arrives with
+        the place, which is the one moment the answer is about.
+        """
+        self._children[parent][number] = found.settled(State.CLOSING)
+        self._touch()
+        try:
+            held = self._tasks.pop((parent, number), None)
+            if held is not None:
+                task, stop = held
+                if stop is not None:
+                    await stop()
+                _ = task.cancel()
+                _ = await asyncio.gather(task, return_exceptions=True)
+        finally:
+            self._children[parent][number] = found.settled(State.CLOSED)
+            self.tally(parent).release()
+            _ = self._reclaiming.pop((parent, number), None)
+            self._touch()
+        return self._children[parent][number]
 
     def ended(self, parent: str, number: int, state: State, why: str = "") -> None:
         """Record where a round ended, unless the child was closed out from under it.
@@ -427,7 +448,7 @@ class Nursery:
         the record closed says nothing — it has no state left to move, and nothing is wrong with that.
         """
         found = self.find(parent, number)
-        if found is None or found.state is State.CLOSED:
+        if found is None or found.state in (State.CLOSING, State.CLOSED):
             return
         moved = found.settled(state)
         self._children[parent][number] = replace(moved, why=why)
@@ -457,7 +478,9 @@ class Nursery:
 
     def _moved(self, parent: str, numbers: tuple[int, ...]) -> bool:
         """Whether one of *numbers* is a state a parent would want to be woken for."""
-        return any(one.state is State.ASKING or one.state in ENDED for one in self._picked(parent, numbers))
+        return any(
+            one.state in (State.ASKING, State.CLOSING) or one.state in ENDED for one in self._picked(parent, numbers)
+        )
 
     def _picked(self, parent: str, numbers: tuple[int, ...]) -> tuple[Child, ...]:
         """The records *numbers* names, in the order they were made, or every open one for an empty set."""
