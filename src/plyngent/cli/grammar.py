@@ -4,7 +4,7 @@ The words are written here the way every other click command in this program is:
 options declared above it, and a body that returns the message to send. No parser is derived from a
 schema. The wire's messages are finer than a line — ``set-model`` sets, a read lists, an endpoint's own
 table is a third message — so a word chooses between them, and the choice is the body of a function
-rather than a row in a table.
+and no row in a table is what it becomes.
 
 Two lists stay, and neither of them converts anything:
 
@@ -110,7 +110,7 @@ route offers, and a new choice. One word because they are one question, and no a
 
 ROUTED = "route"
 """The word for the endpoint a conversation asks, in the two shapes a setting's word has: no argument
-reads it, one argument changes it. A noun rather than ``set-route``, because a command is a thing a
+reads it, one argument changes it. A noun, because a command is a thing a
 person names and not a phrase they utter.
 """
 
@@ -471,7 +471,7 @@ _INTENTS = (Runs, Composes, Reads, Travels, Answers, Yolos, Help, Wrong)
 """Every shape a line can come to, as classes: :data:`Intent` is a type alias, and a check needs the values.
 
 ``tests/cli/test_grammar.py`` holds this tuple to the alias, so a shape added to one and not the other is a
-test that fails rather than a message a word returns and nobody can carry.
+test that fails. A message a word returns is one nobody can carry.
 """
 
 
@@ -624,7 +624,7 @@ def _values(
     from the kernel — and one whose list is empty offers nothing at all, because a menu of no options is a
     question with no answer. Everything else is asked of the parameter itself.
 
-    A ``click.Choice`` is offered in name order rather than declaration order: its members are an enum's,
+    A ``click.Choice`` is offered in name order: its members are an enum's,
     whose order says nothing a person reading a list of them is after.
     """
     found = (
@@ -654,8 +654,8 @@ def _live_key(param: click.Parameter) -> str:
 class _Live(click.ParamType[Any]):
     """One kind of live name, as a click parameter type.
 
-    Declared at module level rather than inside :func:`_named` so it is one class with one name, and taking
-    the kind in its constructor rather than as a class attribute so two kinds cannot share one.
+    Declared at module level so it is one class with one name, and taking
+    the kind in its constructor so two kinds cannot share one.
     """
 
     name: str = "<name>"
@@ -722,7 +722,7 @@ def _given(params: Sequence[click.Parameter], settled: Sequence[str]) -> int:
 def _usage(command: click.Command) -> str:
     """What may follow a word, as the listing spells it: its arguments with their own values, then its options.
 
-    Read off the command, so a ``Choice`` argument shows the words it takes rather than the name of the
+    Read off the command, so a ``Choice`` argument shows the words it takes and not the name of the
     variable behind it. An argument whose value click already brackets — a ``Choice``, whose metavar is
     ``[off|on]`` because none of them has to be said — is not bracketed twice.
     """
@@ -1103,7 +1103,7 @@ class SlashCompleter(Completer):
     def retold(self, live: Live) -> None:
         """Take a new snapshot of the names the kernel last said.
 
-        Replaced rather than merged, and given rather than asked for: the completer is read from inside a
+        Replaced whole, and given, not asked for: the completer is read from inside a
         keypress, so the one thing it may never do is wait for an answer. Whoever folds the kernel's words
         in (:class:`~plyngent.cli.known.Known`) hands the whole thing over when it changed.
         """

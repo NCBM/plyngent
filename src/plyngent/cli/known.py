@@ -3,8 +3,8 @@
 Completion runs while a line is being typed, and a cursor cannot wait for the network: asking the kernel
 which conversations exist would hold the line still for as long as a round trip lasts, and there is no
 answer to give when it is not listening. So the names are *gathered* as the events that carry them arrive,
-and completion reads what was gathered — a snapshot, and one that admits to being empty rather than
-guessing when nothing has been heard yet.
+and completion reads what was gathered — a snapshot, and one that admits to being empty
+when nothing has been heard yet.
 
 What is here is names, and only names: which list a parameter wants is declared where the parameter is
 (:func:`plyngent.cli.grammar._named`), and this is the other end of that declaration. An id is the kernel's
@@ -37,7 +37,7 @@ class Known:
 
     Every method is a *fold* of something the kernel already said — an answer this client asked for, or an
     event on the lane — so nothing here is a second question and nothing is guessed. The dictionary is
-    replaced rather than mutated in place, so a reader that took a snapshot has a consistent one.
+    replaced whole, so a reader that took a snapshot has a consistent one.
     """
 
     __slots__ = ("_names",)
@@ -55,7 +55,7 @@ class Known:
 
         The three here are the ones that carry an id a person types back: a turn's end is where a
         conversation now stands, and a compaction or a prune is a place to continue from. A model the
-        kernel said it took is the other, and it is one word rather than a list — the list is an answer
+        kernel said it took is the other, and it is one word — the list is an answer
         this client asked for (:meth:`models`), because no event on the lane carries it.
         """
         if isinstance(event, SessionsListed):

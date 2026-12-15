@@ -157,7 +157,7 @@ class Policy:
         """This policy with the afk switch set to *mode*, and every other switch left where it is.
 
         One word for the switch means one state at a time: ``off`` takes the loudest setting with it,
-        and ``danger`` sets what it implies rather than trusting a caller to set both.
+        and ``danger`` sets what it implies.
         """
         return replace(self, afk=mode is not AfkMode.OFF, afk_danger=mode is AfkMode.DANGER)
 
@@ -167,7 +167,7 @@ class Policy:
         A run reading a pipe or sending one message has nobody to ask, so something has to answer, and the
         afk answer is the one that behaves the way this build already did for such a run — the light
         question allowed, the ordinary one as its own silence would have it, the heaviest refused. It is
-        a switch rather than an argument because the two ends have to agree: what answers and what the
+        a switch because the two ends have to agree: what answers and what the
         record names as having answered are the same fact (:data:`AFK`).
         """
         return self if self.afk else replace(self, afk=True)

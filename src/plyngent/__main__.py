@@ -724,8 +724,8 @@ def _editor(
     ``history`` is where the prompt remembers the session's lines between runs — a terminal's own
     convenience, so the plain lane is handed nothing.
 
-    ``screen`` is the one application this run draws on, and the terminal lane hands it over rather than
-    growing a second one: the prompt is a row of the same screen the answer is drawn on, and asking a
+    ``screen`` is the one application this run draws on, and the terminal lane hands it over,
+    growing no second one: the prompt is a row of the same screen the answer is drawn on, and asking a
     terminal where its cursor is can only be heard by the application that reads it.
     """
     reading = sys.stdin if stream is None else stream

@@ -163,7 +163,7 @@ class LineEditor(Protocol):
         The key that means this is not an answer to a question, so it cannot travel as one: what the
         editor does when it sees it is answer the question the way an interruption would, and remember
         that the person meant more than that. Which is why this is a question asked after the answer
-        rather than a fifth cell of :data:`Line`: the answer is still owed to the kernel, and the stop
+        and no fifth cell of :data:`Line`: the answer is still owed to the kernel, and the stop
         is owed to the turn. Only a press that answered a question is remembered — one pressed with
         nothing standing has nothing to be carried by, and the kernel was told at the time.
         """
@@ -172,7 +172,7 @@ class LineEditor(Protocol):
     def retold(self, live: Live) -> None:
         """Take a snapshot of the names the kernel last said, for completing an id.
 
-        Here rather than in the completer, because the editor owns the completer and the app owns the
+        Here, because the editor owns the completer and the app owns the
         editor: a client whose names changed hands the new ones over, and a client with no completion at
         all (a pipe) is handed a method that does nothing. A snapshot is given, never asked for — the one
         thing completion may not do is wait for a round trip inside a keypress.
@@ -595,7 +595,7 @@ class PromptEditor:
         """One choice from a menu, by moving a pointer — several of them, by checking them — and what was
         written on a row.
 
-        The answer comes back as the answer it is rather than as a line to be parsed back: what a person
+        The answer comes back as the answer it is, and not as a line to be parsed back: what a person
         typed on after an option has no line-shaped spelling, and a list of picked rows has none either.
         A menu left without a pick is a cancelled question, which is what closing any other prompt is.
         """
@@ -733,7 +733,7 @@ def _offer(question: AnyAsk, taken: str) -> tuple[str, bool]:
     A secret is never suggested, which is ordinary text the human was
     typing about something else. A text question offers back the line it interrupted, and loses nothing.
     A menu is answered by its own widget and never reaches here, but its case stays so the match is over
-    every kind a question can be rather than the ones this lane happens to see.
+    every kind a question can be.
     """
     match question:
         case Confirmation(default=default):

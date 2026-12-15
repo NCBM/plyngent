@@ -402,7 +402,7 @@ class AgentFile(Struct, forbid_unknown_fields=True, kw_only=True):
     thinking: ThinkingSpec | None = None
     """What a model inherits when neither its route nor its own table states the field. A stated field
     wins, including a thinking shape of ``off``: omission is the only way to take this one. A route
-    whose dialect has no word for the shape here asks nothing instead of refusing the file: this row is
+    whose dialect has no word for the shape here asks nothing: this row is
     a program's default, and a default one wire cannot honour is not a mistake to stop for.
     """
     max_output: Annotated[int, msgspec.Meta(ge=0)] = DEFAULT_MAX_OUTPUT
@@ -504,7 +504,7 @@ class RouteFile(Struct, forbid_unknown_fields=True, kw_only=True):
     third-party lookalike is — it needs no provider to be configured, and so it writes its own ``base``.
 
     A route that names a provider may leave ``base`` out: the implementation knows where its own model
-    endpoints are, and that address is a complete one rather than a prefix this program finishes. One
+    endpoints are, and that address is a complete one. One
     vendor's model API is one address per wire, so which address a route gets is a fact about the dialect
     it speaks. A base the file did write wins, which is how a lookalike gateway or another region is
     reached.

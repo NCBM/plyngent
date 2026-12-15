@@ -152,7 +152,7 @@ person is offered the whole text in a pager, and nothing is shortened.
 THOUGHT_ROWS = 5
 """The most rows a thought is drawn in: the room a region gives it, and the whole of it, however much is said.
 
-A thought that outgrows the room keeps its *end*, which is where it was going rather than where it began.
+A thought that outgrows the room keeps its *end*, which is where it was going.
 The room is not held open for a thought that does not fill it: what a region does not use is a row of the
 conversation under it, and a thought one row long has nothing to put in the other four.
 """
@@ -452,7 +452,7 @@ class Fold:
         A ``Batch`` is unfolded first, for the reason the renderer unfolds one: coalescing is a transport
         fact, and a fragment inside a batch is a fragment all the same. What it is unfolded into is the
         *runs* of fragments it holds (:func:`_runs`), so a message carrying a hundred pieces costs one block
-        laid out rather than a hundred.
+        laid out, and a hundred pieces cost one block.
 
         ``draw`` is whether this frame is one a screen is going to show. A fragment that arrives between two
         frames is still *gathered* — the text is the block's, and nothing may be dropped — but the block is
@@ -1715,7 +1715,7 @@ def code_spans(text: str, language: str) -> tuple[tuple[tuple[str, str], ...], .
 def _token_style(token: TokenKind) -> str:
     """One lexer token as the attributes a terminal writes it with, read off the style `pygments` ships.
 
-    Read off rather than written down: a palette of this program's own would be a second opinion about
+    Read off, not written down: a palette of this program's own would be a second opinion about
     what a shell comment looks like, and the two would drift. Cached per token type because a token is
     asked about once a line and the table answers the same way every time.
     """
@@ -1867,8 +1867,8 @@ STYLING = Style(
 
 It lives here, beside :data:`STYLES`, because it is the same question asked of the other half of the
 screen — a person reading a turn and a person reading their own prompt are looking at one terminal, and
-the two tables sharing a palette is how that stays true. ``prompt_toolkit`` needs a ``Style`` rather than a
-role table, so the shape differs; the color names do not.
+the two tables sharing a palette is how that stays true. ``prompt_toolkit`` needs a ``Style``, and the
+other side needs a role table, so the shape differs; the color names do not.
 """
 
 

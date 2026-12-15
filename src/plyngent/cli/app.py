@@ -248,7 +248,7 @@ class App:
         self.editor = editor
         # What the kernel said about a paused question's clock: how long one word buys, and which
         # question it was for. Zero is "the kernel has not said anything", which is an older kernel and
-        # also the reason a client stops talking about presence instead of pacing itself from a guess.
+        # also the reason a client stops talking about presence, and paces itself from no guess.
         self._held_up: asyncio.Event = asyncio.Event()
         self._held_id: int = 0
         self._held_seconds: float = 0.0
@@ -368,8 +368,8 @@ class App:
         )
         # The screen's two answers, both of them this loop's. A prompt standing on the row an answer was
         # growing in means those rows have been read, so the stage may not draw them again afterwards; and
-        # the key that stops the work is the loop's own command, which it now hears as a *key* rather than
-        # as a signal — one application holds the terminal in raw mode, so Ctrl+C is a keystroke everywhere
+        # the key that stops the work is the loop's own command, which it now hears as a *key*:
+        # one application holds the terminal in raw mode, so Ctrl+C is a keystroke everywhere
         # and no longer an interruption.
         self._terminal.on_prompt = self._stage.disown
         self._terminal.on_stop = self._stopped_by_person
@@ -408,12 +408,12 @@ class App:
         if opened is None:
             return GONE
         # The opening is what this conversation is placed by: until it is answered, where it stands is
-        # unknown, and the first message waits for that answer rather than guessing.
+        # unknown, and the first message waits for that answer.
         self._awaiting.add(opened)
         if self._send(ListSessions(), asked=_Asked.SEED) is None:
             return GONE
         # The terminal is the first task and the last thing let go: it owns the cursor, so a row written
-        # before it is running would be written beside the region rather than through it. ``strays`` takes
+        # before it is running would be written beside the region. ``strays`` takes
         # in the rest of the run, because a line written by something that is not this client — a banner, a
         # plugin, a library's own ``print`` — has the same problem and the same answer.
         drawing = asyncio.create_task(self._terminal.run())
@@ -444,7 +444,7 @@ class App:
             for task in background:
                 _ = task.cancel()
             # The lines this client said for itself (:meth:`_say_later`) are not background work: they are
-            # what the person pressed a key to find out, so they are waited for rather than cancelled.
+            # what the person pressed a key to find out, so they are waited for.
             if self._saying:
                 _ = await asyncio.gather(*tuple(self._saying), return_exceptions=True)
             _ = await asyncio.gather(*background, return_exceptions=True)
@@ -934,8 +934,8 @@ class App:
     def _notified(self, answer: AnyAnswer) -> str:
         """The line an answer from elsewhere leaves: where it came from, and what it was.
 
-        This is the writer's own row— a policy answers *instead of* the
-        person, and this is the person, somewhere else. It says which question is settled and with what,
+        This is the writer's own row: a policy answers where the person would have,
+        and this is the person, somewhere else. It says which question is settled and with what,
         on one row, because the notices stream is one row per thing that happened.
         """
         match answer:
@@ -1446,7 +1446,7 @@ class App:
         """Which ids the conversation's endpoint says it has, or nothing when it did not say.
 
         A read that leaves this program's machine, and the reason it is asked here and only when somebody
-        is in front of the run: what it buys is a choice instead of a prompt to type an id.
+        is in front of the run: what it buys is a choice, where the other way is a prompt to type an id.
         """
         try:
             answer = await self.client.query(Listed(session=self.session))
@@ -1563,7 +1563,7 @@ class App:
         """One line, or ``None`` when the kernel left while the human was still typing.
 
         The line is drawn by the same application the events are, so a row arriving while this waits is
-        handed over the line rather than written into it, and nothing has to be taken down first.
+        handed over the line, and nothing has to be taken down first.
         """
         reading = asyncio.create_task(self.editor.read_line())
         left = asyncio.create_task(self._leaving.wait())

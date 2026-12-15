@@ -168,8 +168,8 @@ class Configured(NamedTuple):
     What is *not* here is what no file can say — the transport this kernel is reached over, who reaches
     it, and what a launcher brought beside it.
 
-    Every field is a fact about how the program was started rather than something a kernel could guess,
-    which is why each arrives as a value: the routes it may ask, the web engines it has, the skill
+    Every field is a fact about how the program was started,
+    which is why each arrives as a value and none is guessed: the routes it may ask, the web engines it has, the skill
     directories it reads, the prompt every request begins with, where conversations are kept, and the
     numbers a host runs on. ``None`` keeps the one reading it has always had — nobody said — and each is
     answered here as the value this tree ships with.
@@ -332,7 +332,7 @@ class _Kernel:
 
         A member is not a tree a client may address, and it is in the table anyway: a frontend that has to
         ask a person which tree to work in must be able to show what a space reaches, and ``root`` is what
-        says a row is reached through another rather than served on its own.
+        says a row is reached through another.
         """
         rows = [WorkspaceRow(path=str(tree.path), label=tree.path.name) for tree in self.trees.values()]
         for tree in self.trees.values():
@@ -775,8 +775,8 @@ async def install(
     where conversations are kept, the terminal budgets, the turn's numbers and the workspace's refusals.
     It is one parameter because a file is read once and states all of it, so the two ways a program
     starts cannot disagree about what it means; what a file cannot say is a parameter of its own below.
-    Each of those is a fact about how the program was started rather than something this line could
-    guess, which is why none is defaulted here beyond "nobody said": a program given no routes and no
+    Each of those is a fact about how the program was started,
+    which is why none is defaulted here beyond "nobody said": a program given no routes and no
     model has nothing to ask, one given routes but no model asks the route its session names, and no
     engine is neither net tool. Which of those routes answers a conversation that never chose is not
     decided here or anywhere in the kernel: the client picks one and says so (``SetRoute``).
@@ -1239,7 +1239,7 @@ def _opened(
 def _connected(kernel: _Kernel, link: Link) -> tuple[Connection, asyncio.Task[None]]:
     """The loop for one connection: the server that routes it among trees, and the task that runs it.
 
-    Registering it here is what keeps "every connection" a fact rather than a hope: the two places a
+    Registering it here is what keeps "every connection" a fact: the two places a
     connection is made — a kernel's own client and a daemon's accepted one — both come through this.
     """
     connection = Connection(link=link, assembly=kernel.assembly, foundry=kernel, specs=kernel.specs)

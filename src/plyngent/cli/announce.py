@@ -123,7 +123,7 @@ class Announcements:
         client's grace would be over before the announcement arrived, so announcing it would only be
         saying "too late" sooner — and that is why a routine question, which waits five seconds, never
         reaches a desktop. And one announcement per interval: a burst of questions is answered by the one
-        the person is already looking at, and the rest are suppressed rather than queued, since a queue
+        the person is already looking at, and the rest are suppressed, since a queue
         would be a list of questions that had stopped being asked.
         """
         if ask.timeout is not None and ask.timeout <= self.grace_seconds:
@@ -215,7 +215,7 @@ class Desktop:
 
     The library is imported, and its backend brought up, on the *first* announcement: a machine with no
     notification service is a machine whose client answers at the prompt, and a surface that cannot be
-    built says nothing rather than failing a turn somebody was waiting on.
+    built says nothing, and fails no turn somebody was waiting on.
     """
 
     _notifier: DesktopNotifier | None

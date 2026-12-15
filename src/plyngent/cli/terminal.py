@@ -26,7 +26,7 @@ measurement lives:
   knows how to read, and it can only be it that owns the keys of a screen it fills;
 * **a prompt and a menu are rows of that same layout**, so the region goes when one of them stands and comes
   back afterwards, and the two never interleave. A write of this client's own goes through the same
-  hand-over, which is how a row said while somebody is typing lands above the prompt instead of inside it.
+  hand-over, which is how a row said while somebody is typing lands above the prompt.
 
 Why a region at all, and not just rows: an answer arrives in pieces, and a piece is not a row. A row written
 the moment its first fragment arrived would be a poem whose breaks are wherever the network split it. So the
@@ -150,7 +150,7 @@ class Took(StrEnum):
     ENDED = "ended"
     STEERED = "steered"
     """Enter was pressed with the key that says a line to the turn in flight — the line is a message, and
-    it was handed over to go now instead of waiting for that turn to end.
+    it was handed over to go now.
     """
 
 
@@ -658,7 +658,7 @@ class Terminal:
         A line is a row of this application like the region is, so it is drawn where the region stood and
         the region comes back when it is done. What a question needs is one thing more than a line: the text
         an answer may be suggested from, which is the caller's, and the caller is handed the truth about how
-        the read ended rather than an exception.
+        the read ended.
 
         A line that was sent becomes a row of the terminal's own history in the same breath, so what a
         person said is not a row that disappears once it has been read.
@@ -1081,7 +1081,7 @@ class Terminal:
         The library fills this in from its own render callback, which is one turn of the loop too late
         here — the keys of a read are already queued when the prompt opens, so a person's first ``up``
         would find an empty working set and recall nothing. The task it starts is the library's own; this
-        waits for it to have run rather than taking the loading over.
+        waits for it to have run.
         """
         self._line.load_history_if_not_yet_loaded()
         for _ in range(3):
