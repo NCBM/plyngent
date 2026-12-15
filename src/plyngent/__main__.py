@@ -41,7 +41,9 @@ from plyngent.cli.app import App
 from plyngent.cli.grammar import build
 from plyngent.cli.line import PlainEditor, PromptEditor, history_path, mark_path
 from plyngent.cli.policy import Policy
+from plyngent.cli.profile import Notify, Profile, ProfileError
 from plyngent.cli.profile import default_path as profile_path
+from plyngent.cli.profile import load as load_profile
 from plyngent.cli.render import Thoughts, workspace_label
 from plyngent.cli.terminal import Terminal
 from plyngent.kernel import space
@@ -219,7 +221,7 @@ def main(
         )
     except plugins.UnknownPluginError as exc:
         raise click.UsageError(str(exc)) from exc
-    except (config.ConfigError, plugins.BrokenPluginError, boot.StartupError) as exc:
+    except (config.ConfigError, ProfileError, plugins.BrokenPluginError, boot.StartupError) as exc:
         # A file this program will not run with, or a component it needs and cannot bring up, is a sentence
         # and exit code 1: saying it is the command line's job, and how
         # much of it to say is this flag's.
@@ -302,6 +304,9 @@ async def run(
     # Read before anything is started, and before a terminal is taken: a file this program will not run
     # with is a sentence and an exit code.
     settings = config.load(config_path)
+    # The client's own file, read in the same breath and for the same reason: its two tables decide how
+    # this screen behaves for the whole session, and a word it does not know is a sentence at the start.
+    frontend = load_profile(profile_path())
     # What this client answers by itself is a flag: a policy is about *this* run,
     # while the file says how the program starts.
     policy = Policy(yolo=yolo, afk=afk or afk_danger, afk_danger=afk_danger)
@@ -309,6 +314,7 @@ async def run(
         session=session,
         root=workspace,
         settings=settings,
+        frontend=frontend,
         no_color=no_color,
         no_diff=no_diff,
         policy=policy,
@@ -325,6 +331,7 @@ async def _serve(
     session: str,
     root: Path | None,
     settings: config.Settings,
+    frontend: Profile,
     no_color: bool,
     no_diff: bool,
     policy: Policy,
@@ -358,8 +365,8 @@ async def _serve(
             no_color=no_color,
             no_diff=no_diff,
             policy=policy,
-            notify=settings.notify,
-            thoughts=settings.display.thoughts,
+            notify=frontend.notify,
+            thoughts=frontend.thoughts,
             once=once,
             debug=debug,
         )
@@ -377,8 +384,8 @@ async def _serve(
             no_color=no_color,
             no_diff=no_diff,
             policy=policy,
-            notify=settings.notify,
-            thoughts=settings.display.thoughts,
+            notify=frontend.notify,
+            thoughts=frontend.thoughts,
             once=once,
             debug=debug,
         )
@@ -394,7 +401,7 @@ async def _connected(
     no_color: bool,
     no_diff: bool,
     policy: Policy,
-    notify: config.Notify,
+    notify: Notify,
     thoughts: Thoughts,
     once: str | None,
     debug: bool,
@@ -529,7 +536,7 @@ async def _talk(
     no_color: bool,
     no_diff: bool,
     policy: Policy,
-    notify: config.Notify,
+    notify: Notify,
     thoughts: Thoughts,
     once: str | None = None,
     debug: bool = False,
@@ -543,12 +550,12 @@ async def _talk(
     because only the caller knows them: a run that reached a kernel at an address files its mark by that
     address and the tree it chose, and a run that *is* the kernel has neither.
 
-    ``notify`` is the ``[notify]`` table, and it is read here because this is where a frontend is built:
-    a question nobody answers at the prompt is put where the person may be, when this run has a terminal
-    in front of it to have lost them from. ``thoughts`` is the ``[display]`` table, read here for the same
-    reason: how much of what a model thought a screen draws is a fact about the screen in front of the
-    person. ``debug`` is this run's whole answer to "say more about yourself", and it goes to the client
-    for the same reason: what there is to say is a fact about this frontend.
+    ``notify`` and ``thoughts`` are the two tables of this client's own file, and they are read here because
+    this is where a frontend is built: a question nobody answers at the prompt is put where the person may
+    be, when this run has a terminal in front of it to have lost them from, and how much of what a model
+    thought a screen draws is a fact about the screen in front of the person. ``debug`` is this run's whole
+    answer to "say more about yourself", and it goes to the client for the same reason: what there is to
+    say is a fact about this frontend.
     """
     catalog = build(client.manifest)
     # A pipe has nobody to ask, and ``-p`` asked for one message and no questions: both are a run that
@@ -591,7 +598,7 @@ async def _talk(
     return await app.run()
 
 
-def _announcements(notify: config.Notify) -> Announcements | None:
+def _announcements(notify: Notify) -> Announcements | None:
     """Where this client puts a question nobody answered, or ``None`` when it has nowhere to put one.
 
     The table's third answer is resolved here, where the surface is: a key left out is "whatever this

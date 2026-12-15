@@ -386,11 +386,9 @@ class Story:
             also = ", ".join(name for name, given in settled.items() if given)
             msg = f"a settings value decides {also} as well; say it in the file, or pass no settings"
             raise TypeError(msg)
-        # How much of a thought the screen shows: this story's own answer, or the file's when it handed
-        # one over, or this build's default.
+        # How much of a thought the screen shows: this story's own answer, or this build's default. A
+        # settings value has nothing to say about it — that table is the client's own file's.
         shown = thoughts if thoughts is not None else DEFAULT_THOUGHTS
-        if config is not None and thoughts is None:
-            shown = config.display.thoughts
         kernel = (
             await configured.install(root, config, model=model, transport=transport, components=components)
             if config is not None

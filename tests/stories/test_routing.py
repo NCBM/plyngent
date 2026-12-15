@@ -552,7 +552,7 @@ async def test_a_client_asks_for_the_model_its_profile_remembers(tmp_path: Path)
         ),
     )
     profile = tmp_path / "profile.toml"
-    write(profile, Profile(route="local", model="big"))
+    write(profile, route="local", model="big")
 
     story = await Story.start(
         tmp_path / "ws",

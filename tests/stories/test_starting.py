@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, cast
 
-from plyngent.cli.profile import Profile, write
+from plyngent.cli.profile import write
 from plyngent.config import load
 from plyngent.kernel.failure import Failure
 from plyngent_creative.model import Failing, text
@@ -110,7 +110,7 @@ def _configured(tmp_path: Path, base: str) -> tuple[Path, Path]:
         encoding="utf-8",
     )
     profile = tmp_path / "profile.toml"
-    write(profile, Profile(route="one", model="m"))
+    write(profile, route="one", model="m")
     return config, profile
 
 

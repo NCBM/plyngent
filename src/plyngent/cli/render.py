@@ -181,7 +181,7 @@ and the reason to choose it is watching a slow model work. ``full`` draws every 
 the way an answer is kept.
 
 The words are declared here because they are three branches of :class:`Fold`; the file that sets one
-names this type and never spells it again (:class:`plyngent.config.DisplayFile`).
+names this type and never spells it again (:attr:`plyngent.cli.profile.THOUGHTS_WORDS`).
 """
 
 DEFAULT_THOUGHTS: Thoughts = "last5"

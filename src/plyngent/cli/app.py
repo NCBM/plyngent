@@ -1502,7 +1502,7 @@ class App:
         self._awaiting.add(number)
         self._pointed.clear()
         if self.profile is not None:
-            write_profile(self.profile, Profile(route=route, model=model))
+            write_profile(self.profile, route=route, model=model)
 
     async def _travel(self, entry: str) -> int | None:
         """Stand somewhere else in this conversation: what the next message will continue.

@@ -16,7 +16,6 @@ import click
 import pytest
 from click.testing import CliRunner
 
-from plyngent import config
 from plyngent.__main__ import (
     _address,
     _announcements,
@@ -31,6 +30,7 @@ from plyngent.boot import endpoint_for
 from plyngent.cli.announce import Desktop
 from plyngent.cli.grammar import Catalog
 from plyngent.cli.line import PlainEditor, PromptEditor
+from plyngent.cli.profile import Notify
 from plyngent.kernel import space
 from plyngent.kernel.net import web
 from plyngent.kernel.providing import ToolSet
@@ -215,13 +215,13 @@ def test_a_run_with_a_terminal_is_asked_which_tree_it_means(tmp_path: Path, monk
 def test_a_question_is_put_elsewhere_only_where_this_run_has_somewhere_else(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """``[notify]`` has three answers and the third is read here, where the surface is.
+    """The profile's ``[notify]`` has three answers and the third is read here, where the surface is.
 
     A key left out is "whatever this build can do": a desktop when the extra is installed, and nothing at
     all otherwise. A person who wrote ``false`` gets nothing even where the extra is there, and the numbers
     the rules were given are the file's own.
     """
-    said = config.Notify(grace_seconds=2.0, min_interval_seconds=7.0)
+    said = Notify(grace_seconds=2.0, min_interval_seconds=7.0)
     monkeypatch.setattr("plyngent.__main__.available", lambda: True)
 
     chosen = _announcements(said)
@@ -229,11 +229,29 @@ def test_a_question_is_put_elsewhere_only_where_this_run_has_somewhere_else(
     assert chosen is not None
     assert (chosen.grace_seconds, chosen.min_interval_seconds) == (2.0, 7.0)
     assert isinstance(chosen.surface, Desktop)
-    assert _announcements(config.Notify(enabled=False)) is None, "a person who said no is answered with nothing"
+    assert _announcements(Notify(enabled=False)) is None, "a person who said no is answered with nothing"
 
     monkeypatch.setattr("plyngent.__main__.available", lambda: False)
 
     assert _announcements(said) is None, "and a build with no extra has nowhere to put a question either"
+
+
+def test_a_profile_this_build_cannot_read_is_a_sentence_and_an_exit_code(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The client's own file is read before anything starts, and a table it cannot use is said at the start.
+
+    A screen that went on working while drawing nothing a person asked for is the typo nothing shows, so a
+    run refuses the word it does not know and says which file it is in.
+    """
+    written = tmp_path / "profile.toml"
+    _ = written.write_text('[display]\nthoughts = "las5"\n', encoding="utf-8")
+    monkeypatch.setattr("plyngent.__main__.profile_path", lambda: written)
+
+    result = CliRunner().invoke(main, ["-p", "hi"])
+
+    assert result.exit_code == 1
+    assert "las5" in result.output, "the word is what the person has to go and look at"
 
 
 def test_an_address_a_run_named_is_the_one_it_serves_on() -> None:

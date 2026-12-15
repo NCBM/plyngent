@@ -28,7 +28,6 @@ import ipaddress
 import os
 import tempfile
 from dataclasses import dataclass, field, replace
-from importlib.util import find_spec
 from pathlib import Path
 from typing import TYPE_CHECKING, Annotated, Any, cast
 
@@ -44,7 +43,6 @@ from plyngent import plugins
 from plyngent.boot import Configured, engines_for
 from plyngent.boot import install as install_kernel
 from plyngent.boot import serve as serve_kernel
-from plyngent.cli.render import DEFAULT_THOUGHTS, Thoughts
 from plyngent.kernel.command import DEFAULT_COMMAND_DENYLIST, Nudge
 from plyngent.kernel.deferral import DeferralSwitch
 from plyngent.kernel.documents import KEEP_CHARS
@@ -95,18 +93,11 @@ if TYPE_CHECKING:
     from plyngent.kernel.model import Model
 
 CONFIG_FILE = "config.toml"
-"""What the file is called under the user's data directory — the same root the journals live in."""
+"""What the file is called under the user's data directory — the same root the journals live in.
 
-NOTIFY_MODULE = "desktop_notifier"
-"""The module the ``notify`` extra installs, checked by name because it is a fact about this machine and
-not about the file: a person who wrote ``enabled = true`` asked for something this build may not have.
+Every table in it is read by the kernel: a client's own answers about its screen live in its own file
+(:mod:`plyngent.cli.profile`), because a line the program ignores is a typo nobody can see.
 """
-
-DEFAULT_NOTIFY_GRACE = 10.0
-"""How long a question waits at the prompt before it is also said out loud, and how soon a second one may
-follow. Both are seconds, and both are what a program nobody configured gets.
-"""
-DEFAULT_NOTIFY_INTERVAL = 30.0
 
 DEFAULT_MCP_WAIT = DEFAULT_WAIT
 """How long a round waits for a group that is still coming up before it goes on without it, which is the
@@ -293,52 +284,6 @@ class TurnFile(Struct, forbid_unknown_fields=True, kw_only=True):
             retry_depth=self.retry_depth,
             trim_old_thinking=self.trim_old_thinking,
         )
-
-
-class NotifyFile(Struct, forbid_unknown_fields=True, kw_only=True):
-    """``[notify]``: whether a question is worth saying out loud, and how often.
-
-    ``enabled`` holds three answers because two of them are not the same fact: ``true`` is a person
-    asking for notifications, ``false`` is a person refusing them, and the key left out is "whatever
-    this build can do" — a machine with the extra installed announces, and one without never learns
-    that it was an option. Asking for it where the extra is absent is refused where the file is read:
-    a program that was told to announce and cannot would be lying about itself at the start.
-
-    ``grace_seconds`` is how long a question stands at the prompt before it is also said elsewhere, and
-    ``min_interval_seconds`` is how soon a second one may follow. A burst of questions is answered by
-    the one the person is already looking at: the rest are suppressed while it is fresh, and never
-    queued for later.
-    """
-
-    enabled: bool | None = None
-    grace_seconds: Annotated[float, msgspec.Meta(gt=0)] = DEFAULT_NOTIFY_GRACE
-    min_interval_seconds: Annotated[float, msgspec.Meta(ge=0)] = DEFAULT_NOTIFY_INTERVAL
-
-    def into_kernel(self) -> Notify:
-        """These three answers as the value a frontend reads, with the tri-state kept."""
-        return Notify(
-            enabled=self.enabled,
-            grace_seconds=self.grace_seconds,
-            min_interval_seconds=self.min_interval_seconds,
-        )
-
-
-class DisplayFile(Struct, forbid_unknown_fields=True, kw_only=True):
-    """``[display]``: how much of what a model thought this frontend draws while it is thinking.
-
-    One key, because there is one thing about a thought a person can decide: whether to watch it, and how
-    much of it to keep. The three words are the renderer's own
-    (:data:`plyngent.cli.render.Thoughts`), named here and never spelled again — a name in a file and a
-    branch on the screen cannot drift apart — and the default is that module's too. It is read by the
-    client and nowhere in the kernel: a thought is a field of an answer, and how much of one a screen
-    shows is nobody else's business.
-    """
-
-    thoughts: Thoughts = DEFAULT_THOUGHTS
-
-    def into_kernel(self) -> Display:
-        """This answer as the value a frontend reads."""
-        return Display(thoughts=self.thoughts)
 
 
 class JournalFile(Struct, forbid_unknown_fields=True, kw_only=True):
@@ -671,8 +616,6 @@ class ConfigFile(Struct, forbid_unknown_fields=True, kw_only=True):
     skills: SkillsFile | None = None
     pty: PtyFile | None = None
     turn: TurnFile | None = None
-    notify: NotifyFile | None = None
-    display: DisplayFile | None = None
     sandbox: SandboxFile | None = None
     tools: ToolsFile | None = None
     trash: TrashFile | None = None
@@ -681,27 +624,6 @@ class ConfigFile(Struct, forbid_unknown_fields=True, kw_only=True):
     mcp: McpFile | None = None
     web: WebFile | None = None
     net: NetFile | None = None
-
-
-@dataclass(frozen=True, slots=True)
-class Notify:
-    """``[notify]`` as the three answers a frontend needs, with the tri-state kept.
-
-    ``enabled`` is not resolved here, because "whatever this build can do" is a fact about the surface a
-    client puts a question on, and the client is the half that has one. A kernel that has no frontend in
-    front of it reads this value and does nothing with it.
-    """
-
-    enabled: bool | None = None
-    grace_seconds: float = DEFAULT_NOTIFY_GRACE
-    min_interval_seconds: float = DEFAULT_NOTIFY_INTERVAL
-
-
-@dataclass(frozen=True, slots=True)
-class Display:
-    """``[display]`` as the one answer a frontend reads: how much of a thought this run draws."""
-
-    thoughts: Thoughts = DEFAULT_THOUGHTS
 
 
 @dataclass(frozen=True, slots=True)
@@ -751,14 +673,6 @@ class Settings:
     turn: Turn = field(default_factory=Turn)
     """How far one turn may go, and how many of them this program runs at once — one value, because they
     are six answers to the same question and only ever travel together.
-    """
-    notify: Notify = field(default_factory=Notify)
-    """What this program says out loud about a question nobody is sitting in front of, and how often — a
-    frontend's own table, read there and nowhere in the kernel.
-    """
-    display: Display = field(default_factory=Display)
-    """How much of a model's thinking this program's frontend draws, and how — the other frontend's own
-    table, read there and nowhere in the kernel.
     """
     sandbox: WorkspaceConfig = field(default_factory=WorkspaceConfig)
     trash: bool = True
@@ -1038,8 +952,6 @@ def _settings(
         discover_skills=skills.discover,
         pty=(parsed.pty or PtyFile()).into_kernel(),
         turn=(parsed.turn or TurnFile()).into_kernel(),
-        notify=(parsed.notify or NotifyFile()).into_kernel(),
-        display=(parsed.display or DisplayFile()).into_kernel(),
         sandbox=(parsed.sandbox or SandboxFile()).into_kernel(parsed.tools),
         trash=(parsed.trash or TrashFile()).enabled,
         journal=_resolved(journal.path, path) if journal.path else None,
@@ -1088,12 +1000,6 @@ def _refused(parsed: ConfigFile, environment: Mapping[str, str]) -> None:
         _room_refused(one, codec, AgentFile() if parsed.agent is None else parsed.agent)
     for name in parsed.web.engines if parsed.web is not None else ():
         _engine_refused(name)
-    if parsed.notify is not None and parsed.notify.enabled is True and find_spec(NOTIFY_MODULE) is None:
-        msg = (
-            "[notify].enabled asks for desktop notifications, which this install does not have; "
-            "install the notify extra: plyngent[notify]"
-        )
-        raise ConfigError(msg)
     servers: set[str] = set()
     for server in parsed.mcp.server if parsed.mcp is not None else ():
         name = server.name.strip()

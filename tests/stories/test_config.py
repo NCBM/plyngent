@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from plyngent.cli.profile import load as load_profile
 from plyngent.config import load
 from plyngent.kernel.model import Reply, Thought
 from plyngent.kernel.prompt import CORE, PERSONA
@@ -567,26 +568,27 @@ async def test_defer_chat_lets_chat_join_by_rewriting_the_list(tmp_path: Path, t
     assert "is not available yet" not in story.screen(), "the group it asked for is callable from the next round"
 
 
-async def test_the_file_says_how_much_of_a_thought_the_screen_draws(tmp_path: Path, transport: str) -> None:
-    """``[display].thoughts`` is a frontend's key, carried from the file to the screen a person reads.
+async def test_the_profile_says_how_much_of_a_thought_the_screen_draws(tmp_path: Path, transport: str) -> None:
+    """``[display].thoughts`` is a client's own key, carried from its own file to the screen a person reads.
 
-    The two halves meet in one value: the file is read before a kernel exists, the frontend is built after a
-    connection, and what the run was told travels between them as the setting's own word. ``hide`` is the
+    The two halves meet in one value: the file is read before a connection is opened, the frontend is built
+    after one, and what the run was told travels between them as the setting's own word. ``hide`` is the
     answer a story can read here, because it is the one that writes nothing at all.
     """
-    settings = _settings(tmp_path, '[display]\nthoughts = "hide"\n')
+    written = tmp_path / "profile.toml"
+    _ = written.write_text('[display]\nthoughts = "hide"\n', encoding="utf-8")
 
     story = await Story.start(
         tmp_path / "workspace",
         transport=transport,
         model=ScriptedModel([Reply(text="the answer", thoughts=(Thought(text="looking first"),))]),
-        config=settings,
+        thoughts=load_profile(written).thoughts,
         markdown=True,
     )
     try:
         await story.type("a thought")
         await story.finished()
 
-        assert "looking first" not in "\n".join(story.screen()), "the file said a thought is drawn nowhere"
+        assert "looking first" not in "\n".join(story.screen()), "the profile said a thought is drawn nowhere"
     finally:
         await story.close()

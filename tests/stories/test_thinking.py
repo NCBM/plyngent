@@ -6,7 +6,7 @@ the request. So the story that matters asserts the *second* request, and the one
 that a thought is readable as what it is.
 
 What a thought is: a field of the answer the model gave, so it belongs to that round, and the journal keeps
-it whatever a screen was told to draw. How much of it is *drawn* is the ``[display]`` table's one key, and
+it whatever a screen was told to draw. How much of it is *drawn* is the client's own ``[display]`` table, and
 how far back it *travels* into a later request is `[turn] trim_old_thinking`. The stories below are the
 display's three answers — nothing at all, a viewport that scrolls and is taken down, and the block that
 stays where it was written — and the trim's, which is about a request and never about the log.
