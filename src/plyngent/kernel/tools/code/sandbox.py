@@ -100,7 +100,7 @@ class _Buffer(io.StringIO):
 
     def write(self, text):
         if _MAX_CHARS and self.tell() + len(text) > _MAX_CHARS:
-            _over.append("the program printed more than %d characters" % _MAX_CHARS)
+            _over.append(f"the program printed more than {_MAX_CHARS} characters")
             raise Exhausted(_over[-1])
         return io.StringIO.write(self, text)
 
@@ -191,7 +191,7 @@ class ToolFailed(Exception):
 
     def __init__(self, result, name=""):
         self.result = result
-        told = "%s (call it as: %s)" % (result.summary, _spelled(name)) if name else result.summary
+        told = f"{result.summary} (call it as: {_spelled(name)})" if name else result.summary
         super().__init__(told)
 
 
@@ -223,8 +223,8 @@ def _spelled(name):
     required = _required(schema)
     said = []
     for field in _ordered(schema):
-        said.append(field if field in required else "%s=%r" % (field, properties[field].get("default")))
-    return "%s(%s)" % (name, ", ".join(said))
+        said.append(field if field in required else f"{field}={properties[field].get('default')!r}")
+    return f"{name}({', '.join(said)})"
 
 
 def _source(name):
@@ -234,17 +234,17 @@ def _source(name):
     required = _required(schema)
     said = []
     for field in _ordered(schema):
-        said.append(field if field in required else "%s=%r" % (field, properties[field].get("default")))
-    given = ", ".join("%s=%s" % (field, field) for field in _ordered(schema))
+        said.append(field if field in required else f"{field}={properties[field].get('default')!r}")
+    given = ", ".join(f"{field}={field}" for field in _ordered(schema))
     docs = schema.get("description") or ""
     notes = [
-        "%s: %s" % (field, properties[field]["description"])
+        f"{field}: {properties[field]['description']}"
         for field in properties
         if properties[field].get("description")
     ]
     if notes:
         docs = docs + "\n\n" + "\n".join(notes)
-    return "def %s(%s):\n %r\n return call(%r, %s)\n" % (name, ", ".join(said), docs, name, given)
+    return f"def {name}({', '.join(said)}):\n {docs!r}\n return call({name!r}, {given})\n"
 
 
 def _callable(name):
@@ -256,7 +256,7 @@ def call(name, **kwargs):
     """Call one tool of this program's plan, and answer what it came back with."""
     _calls[0] += 1
     if _MAX_CALLS and _calls[0] > _MAX_CALLS:
-        _over.append("this program made more than %d calls" % _MAX_CALLS)
+        _over.append(f"this program made more than {_MAX_CALLS} calls")
         raise Exhausted(_over[-1])
     result = Result(_ask("call", {"name": name, "kwargs": kwargs}))
     if not result.ok:
@@ -282,7 +282,7 @@ def help(*what):
             if docs:
                 print(docs)
     if unknown:
-        print("not here: %s. this program may call: %s" % (", ".join(unknown), ", ".join(_tools)))
+        print(f"not here: {', '.join(unknown)}. this program may call: {', '.join(_tools)}")
 
 
 def _safe():
@@ -315,7 +315,7 @@ def _import(name, globals=None, locals=None, fromlist=(), level=0):
     """
     if level == 0 and name.partition(".")[0] in _IMPORTABLE:
         return _real_import(name, globals, locals, fromlist, level)
-    raise Objection("import %s" % name)
+    raise Objection(f"import {name}")
 
 
 _BANNED = (
@@ -380,7 +380,7 @@ _program = None
 try:
     _program = compile(_params.get("code") or "", "<program>", "exec")
 except SyntaxError as _exc:
-    _failure, _summary = "args", "this program is not Python: %s" % _exc.msg
+    _failure, _summary = "args", f"this program is not Python: {_exc.msg}"
 sys.addaudithook(_watch)
 if _program is not None:
     sys.stdout = _printed
@@ -396,19 +396,19 @@ if _program is not None:
         _summary = str(_exc)
     except Objection as _exc:
         _failure, _denial = "denied", "rule"
-        _summary = "this program tried to %s, which it is not given" % _exc
+        _summary = f"this program tried to {_exc}, which it is not given"
     except Exhausted as _exc:
         _failure, _summary = "budget", str(_exc)
     except Broken as _exc:
         _failure, _summary = "protocol", str(_exc)
     except BaseException as _exc:
         _failure = "args"
-        _summary = "the program stopped: %s: %s" % (type(_exc).__name__, _exc)
+        _summary = f"the program stopped: {type(_exc).__name__}: {_exc}"
     finally:
         sys.stdout = _real_out
 if _stopped and not _failure:
     _failure, _denial = "denied", "rule"
-    _summary = "this program tried to %s, which it is not given" % _stopped[0]
+    _summary = f"this program tried to {_stopped[0]}, which it is not given"
 if _over:
     _failure, _summary = "budget", _over[0]
 _say(
