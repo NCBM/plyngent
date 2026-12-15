@@ -15,7 +15,7 @@ import sys
 from typing import TYPE_CHECKING
 
 import pytest
-from composat import ComponentKey, Declaration
+from composat import ComponentKey, Declaration, ServiceNotUpError
 
 from plyngent.boot import BROKER_WATCH_SECONDS, DEFAULT_HOST, install
 from plyngent.kernel.failure import Failure
@@ -65,7 +65,14 @@ async def test_a_broker_that_dies_is_replaced_and_its_sessions_go_with_it(tmp_pa
         assert pid is not None
         os.kill(pid, signal.SIGKILL)
 
-        await _until(lambda: installed.assembly.instance(_broker_key()) is not dead)
+        def replaced() -> bool:
+            try:
+                return _broker(installed.assembly) is not dead
+            except ServiceNotUpError:
+                # The new generation is visible at LOADED before it can serve a call.
+                return False
+
+        await _until(replaced)
         replacement = _broker(installed.assembly)
         assert replacement.epoch != dead.epoch, "a new generation is a new epoch, which is what an id is scoped to"
 
@@ -79,8 +86,11 @@ async def test_a_broker_that_dies_is_replaced_and_its_sessions_go_with_it(tmp_pa
             _ = await host.pty.read(session.session_id)
         assert unknown.value.failure is Failure.MISSING, "said once, and afterwards it is just an unknown id"
 
-        again = await host.pty.open(_SHELL, cwd=tmp_path)
+        again = await host.pty.open(["/bin/sh", "-c", "read line; exit 7"], cwd=tmp_path)
         assert again.epoch == replacement.epoch, "the host opens terminals on the generation that is there now"
+        _ = await host.pty.write(again.session_id, "done\n")
+        await _until(lambda: not again.alive)
+        assert again.exit_code == 7, "the new generation reports exits before the client reads"
     finally:
         await installed.close()
 

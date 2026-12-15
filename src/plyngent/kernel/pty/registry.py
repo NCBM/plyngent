@@ -201,12 +201,12 @@ class PtyRegistry(Component):
         # Per owner: the sentence a model needs is "those three are gone", and the
         # ids are dead either way.
         self._lost: dict[str, int] = {}
+        self._watching: bool = False
 
     @override
     async def load(self) -> None:
-        """Claim the loop that owns every field this registry holds, and listen for exits."""
+        """Claim the loop that owns every field this registry holds."""
         self._loop = asyncio.get_running_loop()
-        self.broker.watch(self._on_exit)
 
     @override
     async def unload(self) -> None:
@@ -221,7 +221,7 @@ class PtyRegistry(Component):
         Two things, in this order. What each conversation was holding is counted first, because that count
         is what a turn says to a model that is about to reach for an id nobody has any more
         (:meth:`take_lost`); the refusal is still the one that stops such a call, but it no longer costs a
-        call to discover it. Then the new generation's exits are the ones to listen for.
+        call to discover it. The next open subscribes to the new generation.
 
         The rows stay in the table, marked closed, so that a call still holding one of those ids is told
         *which generation took it*, where a host that never heard of it is a different answer
@@ -234,7 +234,7 @@ class PtyRegistry(Component):
         if requirement.name != "broker":
             return
         self._mark_lost()
-        self.broker.watch(self._on_exit)
+        self._watching = False
 
     # -- reads that need no waiting ------------------------------------------------
 
@@ -312,7 +312,12 @@ class PtyRegistry(Component):
 
         self._reserved += 1
         try:
-            made = await self.broker.spawn(command, cwd=cwd, keep_bytes=self.session_output_budget)
+            broker = self.broker
+            if not self._watching:
+                epoch = broker.epoch
+                broker.watch(lambda pid, code: self._on_exit(epoch, pid, code))
+                self._watching = True
+            made = await broker.spawn(command, cwd=cwd, keep_bytes=self.session_output_budget)
         finally:
             self._reserved -= 1
 
@@ -596,10 +601,10 @@ class PtyRegistry(Component):
         session.alive = False
         session.exit_code = exit_code
 
-    def _on_exit(self, pty_id: int, exit_code: int | None) -> None:
+    def _on_exit(self, epoch: str, pty_id: int, exit_code: int | None) -> None:
         """A child ended and the broker said so before anybody asked about it."""
         for session in self.sessions.values():
-            if session.pty_id == pty_id:
+            if session.epoch == epoch and session.pty_id == pty_id:
                 session.alive = False
                 session.exit_code = exit_code
                 return
