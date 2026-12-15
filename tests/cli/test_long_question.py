@@ -19,7 +19,7 @@ import pytest
 
 from plyngent.cli.line import PromptEditor
 from plyngent.cli.menu import POINTER
-from plyngent.cli.terminal import Terminal
+from plyngent.cli.terminal import Terminal, Took
 from plyngent.wire.ask import Agreed, By, Confirmation
 from tests.cli.screenbox import SUPPORTED, Screenbox
 
@@ -156,6 +156,30 @@ async def test_a_reading_taken_away_does_not_ask_the_question_again(monkeypatch:
             "the question stands once: the one that was answered with View"
         )
         await _done(terminal, drawing)
+
+
+async def test_the_stop_key_at_a_reading_tells_the_kernel_and_ends_the_reading(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A block being read is not a question, so there is nothing to answer before the turn may stop.
+
+    The press is the whole of what it says: the kernel is told at once and the screen comes back. What it
+    may not be is a stop left behind for the next question, which is a turn stopped later by nobody.
+    """
+    holding = _held(monkeypatch)
+    told: list[str] = []
+    with Screenbox(width=WIDTH, height=HEIGHT) as box:
+        terminal, drawing = await _terminal(box)
+        terminal.on_stop = lambda: told.append("now")
+
+        reading = asyncio.create_task(terminal.view(text=SCRIPT))
+        await _reading(terminal, holding)
+        box.type("\x07")
+        took = await asyncio.wait_for(reading, timeout=PATIENCE)
+
+    assert took is Took.CANCELLED, "the reading came down with the rest of what the press ended"
+    assert told == ["now"], "and the kernel heard it at the press, with no question to wait behind"
+    await _done(terminal, drawing)
 
 
 async def test_a_line_wanting_the_cursor_ends_the_reading_the_same_way(monkeypatch: pytest.MonkeyPatch) -> None:

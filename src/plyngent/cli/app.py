@@ -772,19 +772,22 @@ class App:
 
         The stop key is not an answer and is asked about here, after the answer: a person who pressed it
         while a question was up refused that call, and what they asked for beyond that was the whole turn
-        (:meth:`_stopped_by_person`).
+        (:meth:`_stopped_by_person`). It is asked on every way out of this method, because the press
+        belongs to the question it answered: a stop left behind is spent on the next question somebody
+        answers, which is a turn stopped by a key pressed over an earlier one.
         """
         answered = self.policy.answers(question)
         if answered is not None:
             await self._terminal.tell(notice(self.policy.said(answered)))
-            return answered.reply(question)
-        _ = self.client.ready(question.id)
-        attending = await self._attending(question)
-        try:
-            reply = await self._for_an_answer(question)
-        finally:
-            _ = attending.cancel()
-            _ = await asyncio.gather(attending, return_exceptions=True)
+            reply = answered.reply(question)
+        else:
+            _ = self.client.ready(question.id)
+            attending = await self._attending(question)
+            try:
+                reply = await self._for_an_answer(question)
+            finally:
+                _ = attending.cancel()
+                _ = await asyncio.gather(attending, return_exceptions=True)
         if self.editor.stopped():
             self._stopped_by_person()
         return reply

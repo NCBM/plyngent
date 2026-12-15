@@ -817,7 +817,11 @@ class Terminal:
         return self._reading
 
     def stopped(self) -> bool:
-        """Whether somebody asked for the whole turn to stop since this was last asked, and forget it."""
+        """Whether a stop key answered a question since this was last asked, and forget it.
+
+        Only a press that was *itself* the answer to a question is remembered (:meth:`_stop_asked`),
+        so a caller reads this on the way out of the question it answered and nowhere later than that.
+        """
         asked, self._stopped = self._stopped, False
         return asked
 
@@ -867,11 +871,16 @@ class Terminal:
         @keys.add("c-g")
         def _stop(event: KeyPressEvent) -> None:
             del event
-            self._stopped = True
-            if self._asking:
+            if self._stop_asked():
+                # A question, so this press is what answers it: the stop travels with that answer.
                 self._finish((Took.CANCELLED, ""))
+                return
             if self.on_stop is not None:
                 self.on_stop()
+            if self._asking:
+                # A line, a draft or a block being read: the press takes it down and the kernel has
+                # already been told, because nothing here is a question to answer first.
+                self._finish((Took.CANCELLED, ""))
 
         @keys.add("c-c")
         def _interrupt(event: KeyPressEvent) -> None:
@@ -883,6 +892,22 @@ class Terminal:
                 return
             if self.on_stop is not None:
                 self.on_stop()
+
+    def _stop_asked(self) -> bool:
+        """Take a stop key as it is pressed, and say whether a question is what it answers.
+
+        A question is the only standing thing that has to be answered before the turn may stop: the
+        press is remembered there and the answer carries it out (:meth:`stopped`), so the question is
+        answered as an interruption and the stop follows it. Nothing else has a wait to be remembered
+        for — a line is finished by the press itself and the loop that read it tells the kernel, and
+        with nothing standing the kernel is told now. What outlived the question it was pressed at
+        would be spent on whatever question is answered next, which is a turn stopped by a key nobody
+        pressed.
+        """
+        if self._menu is not None or self._answerable:
+            self._stopped = True
+            return True
+        return False
 
     def _line_keys(self, keys: KeyBindings, *, asking: Condition) -> None:
         """The keys of a line being typed: enter sends it, and alt-enter starts another row.
@@ -962,9 +987,9 @@ class Terminal:
         """
         if key not in (Keys.ControlC, Keys.ControlG):
             return False
-        self._stopped = True
-        if self._asking:
+        if self._asking and self._stop_asked():
             self._finish((Took.CANCELLED, Choice()))
+            return True
         if self.on_stop is not None:
             self.on_stop()
         return True
@@ -992,7 +1017,8 @@ class Terminal:
         def _kept(event: KeyPressEvent) -> None:
             press = event.key_sequence[0]
             if press.key in (Keys.ControlC, Keys.ControlG):
-                self._stopped = True
+                # Nothing stands here, so nothing is answered and nothing is remembered for later: the
+                # kernel is told now, and the next question a person answers is not a turn they stopped.
                 if self.on_stop is not None:
                     self.on_stop()
                 return

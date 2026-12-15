@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING
 from prompt_toolkit.input import create_pipe_input
 
 from plyngent.cli.line import PromptEditor, Steered, Typed
+from plyngent.cli.terminal import Took
 from plyngent.wire.ask import Agreed, By, Confirmation, FreeText, Picked, Selection
 from tests.cli.console import console
 
@@ -222,3 +223,45 @@ async def test_the_row_with_no_label_answers_what_nobody_offered() -> None:
     assert answer == Picked(wrote="local-one", by=By.HUMAN), (
         "two rows were offered, so the third is the slot, and what is written there is the whole answer"
     )
+
+
+async def test_a_stop_key_with_nothing_standing_is_told_now_and_kept_for_nothing() -> None:
+    """Between two questions a stop key stops the turn there and then, and leaves nothing behind it.
+
+    What is kept for later is spent on the next question somebody answers, so a press kept here is a
+    turn stopped several questions after the key that asked for it — by nobody.
+    """
+    screen = io.StringIO()
+    told: list[str] = []
+    with create_pipe_input() as keys:
+        terminal = console(keys, screen)
+        terminal.on_stop = lambda: told.append("now")
+        reading = asyncio.create_task(terminal.read(message="say something"))
+        await _until(lambda: "say something" in screen.getvalue())
+        keys.send_text("hello\r")
+        assert await asyncio.wait_for(reading, timeout=PATIENCE) == (Took.SAID, "hello")
+
+        keys.send_text("\x07")
+        await asyncio.sleep(0.05)
+
+    assert told == ["now"], "nothing is standing, so the kernel is the one told, at the press"
+    assert terminal.stopped() is False, "and the next question has no stop to inherit from this one"
+
+
+async def test_a_stop_key_at_a_question_is_carried_by_that_answer_and_taken_once() -> None:
+    """A question is the one thing that has to be answered before a turn may stop, so the press waits."""
+    screen = io.StringIO()
+    told: list[str] = []
+    with create_pipe_input() as keys:
+        terminal = console(keys, screen)
+        terminal.on_stop = lambda: told.append("now")
+        asking = asyncio.create_task(terminal.read(message="write it?", answering=True))
+        await _until(lambda: "write it?" in screen.getvalue())
+
+        keys.send_text("\x07")
+        took, _ = await asyncio.wait_for(asking, timeout=PATIENCE)
+
+    assert took is Took.CANCELLED, "the press answers the question the way an interruption would"
+    assert told == [], "and the stop travels with that answer rather than ahead of it"
+    assert terminal.stopped() is True, "what the caller reads on the way out of the question it answered"
+    assert terminal.stopped() is False, "and one answer takes it once"

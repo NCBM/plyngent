@@ -434,6 +434,39 @@ async def test_ctrl_c_stops_the_request_and_the_session_is_usable_again(story_wi
     ), "the request was stopped, the turn said why, and the session took the next message"
 
 
+async def test_ctrl_g_at_a_question_refuses_that_call_and_stops_only_the_turn_it_belongs_to(
+    story_with: Scripted,
+) -> None:
+    """The abort key at a question is an answer *and* a stop: the refusal, then the turn, and no more.
+
+    What it may not be is a stop for later. The press is carried by the answer it gave, so the kernel
+    reads a refused call and then a stopped turn — and the turn after it, which is a turn of its own, is
+    left alone instead of being stopped by a key somebody pressed over an earlier one.
+    """
+    story = await story_with(
+        calling("delete_path", {"path": "notes.txt", "permanent": True, "intention": "take it back"}),
+        text("the next one"),
+    )
+    (story.workspace / "notes.txt").write_text("hi", encoding="utf-8")
+    await story.require("fs")
+
+    await story.type("take the note back")
+    await story.asked()
+    await story.press("ctrl-g")
+    await story.until("Turn 1 finished: you stopped it")
+    await story.type("never mind")
+    await story.finished(2)
+
+    rows = await story.host.trail.entries(story.session)
+    asked = [entry.payload for entry in rows if isinstance(entry.payload, Consent)]
+    assert [(row.tool, row.by, row.accepted) for row in asked] == [("delete_path", "human", False)], (
+        "the call that was up was refused by the person, which is the answer the key gave"
+    )
+    assert story.screen()[-3:] == ("Turn 2 started (chat)", "the next one", "Turn 2 finished"), (
+        "and the turn after it is a turn of its own, stopped by nothing"
+    )
+
+
 async def test_a_denylisted_program_is_put_to_the_person_before_it_runs(story_with: Scripted) -> None:
     story = await story_with(
         calling("execute", {"steps": [{"argv": ["rm", "notes.txt"]}], "intention": "clear the note"}),

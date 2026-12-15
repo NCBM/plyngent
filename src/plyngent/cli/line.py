@@ -158,13 +158,14 @@ class LineEditor(Protocol):
         ...
 
     def stopped(self) -> bool:
-        """Whether somebody asked for the whole turn to stop since this was last asked — and forget it.
+        """Whether the press that answered a question also asked for the turn to stop — and forget it.
 
         The key that means this is not an answer to a question, so it cannot travel as one: what the
         editor does when it sees it is answer the question the way an interruption would, and remember
-        that the person meant more than that (:class:`Stopped`). Which is why this is a question asked
-        after the answer rather than a fifth cell of :data:`Line`: the answer is still owed to the
-        kernel, and the stop is owed to the turn.
+        that the person meant more than that. Which is why this is a question asked after the answer
+        rather than a fifth cell of :data:`Line`: the answer is still owed to the kernel, and the stop
+        is owed to the turn. Only a press that answered a question is remembered — one pressed with
+        nothing standing has nothing to be carried by, and the kernel was told at the time.
         """
         ...
 
@@ -509,7 +510,7 @@ class PromptEditor:
         await self._screen.settled()
 
     def stopped(self) -> bool:
-        """Whether somebody pressed the stop key since this was last asked, and forget it."""
+        """Whether the press that answered this question also asked for the turn to stop, and forget it."""
         return self._screen.stopped()
 
     def retold(self, live: Live) -> None:
