@@ -115,10 +115,9 @@ def _rows(mine: Mine, children: tuple[Child, ...]) -> list[str]:
     is a number it will pass to another call, so the two answers have to agree about what a row looks like.
     """
     tally = mine.tally()
-    held = f"{tally.open}/{tally.quota.quota} open, {tally.opened} opened"
-    if not children:
-        return [f"no subagents: this conversation has {held} and has made none"]
-    lines = [f"Subagents: {held}", ""]
+    lines = [f"Subagents: {tally.open}/{tally.quota.quota} open, {tally.opened} used"]
+    if children:
+        lines.append("")
     for one in children:
         branch = one.branch or "no branch"
         why = f"  {one.why}" if one.why else ""

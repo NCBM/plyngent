@@ -184,7 +184,7 @@ async def test_closing_a_child_stops_its_round_and_gives_the_place_back(tmp_path
         answers = [request.messages[-1].text for request in model.by_parent]
         assert "subagent 1 is closed" in answers[2], f"the close names where the child ended: {answers[2]}"
         assert model.cancelled == 1, "the child's model call was still waiting when the close reached it"
-        assert "0/4 open, 1 opened" in answers[3], f"the place came back: {answers[3]}"
+        assert answers[3] == "Subagents: 0/4 open, 1 used", f"the place came back: {answers[3]}"
     finally:
         await story.close()
 
@@ -385,7 +385,7 @@ async def test_a_parent_keeps_reading_the_other_child_after_one_of_them_answers(
         assert "quartz" in answers[7]
         assert "there is one file" in answers[10] and notes not in answers[10]
         assert counting in answers[11] and "there is one file" not in answers[11]
-        assert "0/4 open, 2 opened" in answers[13]
+        assert answers[13] == "Subagents: 0/4 open, 2 used"
         assert "quartz" in answers[14] and "there is one file" in answers[14]
     finally:
         await story.close()
@@ -454,7 +454,7 @@ async def test_send_joins_a_busy_child_and_resumes_it_afterwards(tmp_path: Path,
         await story.until("received")
         answers = [r.messages[-1].text for r in model.by_parent]
         assert "accepted" in answers[2] and "accepted" in answers[4]
-        assert "1/4 open, 1 opened" in answers[5]
+        assert "1/4 open, 1 used" in answers[5]
         assert "final report" in answers[6]
         history = [m.text for m in model.by_child[-1].messages]
         assert history.count("check again") == history.count("summarize") == 1

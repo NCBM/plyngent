@@ -38,8 +38,7 @@ async def test_a_conversation_that_has_made_no_subagent_is_told_so(story_with: S
     await story.type("who is helping me?")
 
     told = await _told(story)
-    assert "no subagents" in told, told
-    assert "0/4 open, 0 opened" in told, "four held and none made, which is what a program nobody configured says"
+    assert told == "Subagents: 0/4 open, 0 used"
     assert story.questions() == (), "a listing changes nothing, so nothing is asked"
 
 
