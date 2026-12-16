@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import asyncio
 import codecs
+import contextlib
 import io
 import os
 from typing import TYPE_CHECKING
@@ -278,6 +279,7 @@ class Screenbox:
     height: int
     answers: int
     _grid: Grid | None
+    _opened: list[io.TextIOWrapper]
     _master: int
     _slave: int
     _sent: list[str]
@@ -300,9 +302,11 @@ class Screenbox:
             _resize(self._master, width=width, height=height)
             os.set_blocking(self._master, False)
             self.stream = _writer(os.dup(self._slave))
+            self._opened = [self.stream]
             self._grid = Grid(width, height)
         else:
             self.stream = io.StringIO()
+            self._opened = [self.stream]
             self._grid = None
         self._decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
 
@@ -318,13 +322,15 @@ class Screenbox:
 
     def output(self) -> Vt100_Output:
         """The output the display draws through: the size it reads is the size the grid has."""
-        return Vt100_Output(
-            _writer(os.dup(self._slave)), lambda: Size(rows=self.height, columns=self.width), term="xterm"
-        )
+        written = _writer(os.dup(self._slave))
+        self._opened.append(written)
+        return Vt100_Output(written, lambda: Size(rows=self.height, columns=self.width), term="xterm")
 
     def keys(self) -> Vt100Input:
         """The input a prompt reads keys from: the same device, another descriptor."""
-        return Vt100Input(_reader(os.dup(self._slave)))
+        read = _reader(os.dup(self._slave))
+        self._opened.append(read)
+        return Vt100Input(read)
 
     def standing(self) -> list[str]:
         """The rows on the screen now, with trailing blank rows dropped."""
@@ -403,7 +409,10 @@ class Screenbox:
             self._reading.cancel()
             self._reading = None
         if self._master >= 0:
-            self.stream.close()
+            # A pager killed while it held the device leaves the master closed, and flushing into it raises.
+            for opened in self._opened:
+                with contextlib.suppress(OSError):
+                    opened.close()
             os.close(self._master)
             os.close(self._slave)
             self._master = self._slave = -1
