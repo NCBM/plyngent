@@ -359,6 +359,10 @@ class Spawning(Protocol):
         """The count *group* is held against."""
         ...
 
+    def hears(self, sender: str, reply_to: str, text: str) -> None:
+        """Route a reply through a delivery received by *sender*."""
+        ...
+
 
 @final
 class Nursery:
@@ -425,6 +429,14 @@ class Nursery:
         for parent, children in self._children.items():
             if any(one.session == session for one in children.values()):
                 return parent
+        return None
+
+    def number_of(self, session: str) -> int | None:
+        """The number a conversation is known by in its owner's group, or ``None`` when it is not a child."""
+        for children in self._children.values():
+            for number, one in children.items():
+                if one.session == session:
+                    return number
         return None
 
     def find(self, parent: str, number: int) -> Child | None:

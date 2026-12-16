@@ -32,8 +32,8 @@ def test_the_table_a_child_is_given_holds_what_only_reads() -> None:
     assert not kept & {"write_file", "edit_replace", "execute", "open_pty", "client_fetch"}, (
         "a tool that writes, runs or reaches out is not handed to a child"
     )
-    assert not kept & {"subagent_open", "subagent_close"}, "a child does not spend its owner's places"
-    assert {"subagent_send", "subagent_read", "subagent_status"} <= kept, "a child asks, watches and reads"
+    assert not kept & {"subagent_open", "subagent_close", "subagent_read"}, "a child does not spend its owner's places"
+    assert {"subagent_send", "subagent_notice", "subagent_status"} <= kept, "a child asks, watches and reads"
     assert kept <= set(parent.catalog.names()), "a child reaches nothing its parent could not"
 
 

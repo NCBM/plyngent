@@ -92,9 +92,13 @@ class Mine:
         """Hand one message to a child of this group, and let the kernel see it delivered."""
         self._spawning.send(self._parent, number, prompt)
 
+    def notice(self, reply_to: str, text: str) -> None:
+        """Say something to a member of this group without starting its turn."""
+        self._spawning.hears(self._parent, reply_to, text)
+
     async def dismiss(self, number: int) -> Child:
         """Stop one child of this conversation and give its place back, once it has stopped."""
-        return await self._spawning.dismiss(self._group, number)
+        return await self._spawning.dismiss(self._parent, number)
 
     def listing(self) -> tuple[Child, ...]:
         """Every child of this group that is still open, oldest first."""
@@ -106,7 +110,7 @@ class Mine:
 
     async def snapshot(self, number: int) -> tuple[Child, tuple[AnyMessage, ...]] | None:
         """One child of this group, and its visible history pinned to one head."""
-        return await self._spawning.snapshot(self._group, number)
+        return await self._spawning.snapshot(self._parent, number)
 
     def tally(self) -> Tally:
         """The count this group is held against: the owner's, wherever the question came from."""

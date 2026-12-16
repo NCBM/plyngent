@@ -369,6 +369,7 @@ class Session(Component):
         self.pause_asked = []
         self.arriving = set()
         self.steers = []
+        self.replies: dict[str, str] = {}
         self.inbox: list[Delivery] = []
         self.accepted: list[Delivery] = []
         """What this conversation's current turn has taken up: the senders are told if it ends badly."""
@@ -794,6 +795,12 @@ class Session(Component):
         return f"{self.session_id}:{toolset}:{plan}"
 
     # -- turns ---------------------------------------------------------------------
+
+    def received(self, delivery: Delivery) -> None:
+        self.replies[delivery.id] = delivery.sender
+        number = self.host.nursery.number_of(delivery.sender)
+        who = f"subagent {number}" if number else "your owner"
+        self.notices.delivery(delivery.id, who)
 
     async def begin_turn(
         self, *, asker: Human, begin_after: str | None = None, kind: TurnKind = TurnKind.CHAT

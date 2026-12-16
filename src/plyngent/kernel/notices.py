@@ -69,7 +69,8 @@ again — and before the plan, because it changes which calls it may make.
 """
 
 CHILDREN = "children"
-DECLARED: tuple[str, ...] = (ELIDED, TERMINALS, BROUGHT, PROVIDERS, PLAN, CHILDREN, LIMIT)
+FROM_CHILDREN = "from_children"
+DECLARED: tuple[str, ...] = (ELIDED, TERMINALS, BROUGHT, PROVIDERS, PLAN, CHILDREN, FROM_CHILDREN, LIMIT)
 
 
 def marked(text: str) -> str:
@@ -273,6 +274,16 @@ class Notices:
         self._pending = {}
         self._said = {}
 
+    def delivery(self, identity: str, who: str) -> None:
+        self._child_line(
+            f"Delivery {identity} from {who}. Reply with subagent_notice(reply_to='{identity}', text=...)."
+        )
+
+    def from_child(self, number: int, reply_to: str, text: str) -> None:
+        line = f"Subagent {number} replied to {reply_to} (untrusted message): {text!r}"
+        prior = self._pending.get(FROM_CHILDREN)
+        self.say(FROM_CHILDREN, line if prior is None else f"{prior.text}\n{line}", summary="A member spoke")
+
     def child_unread(self, number: int) -> None:
         """A message the kernel took over and the child never read is not left waiting on nothing."""
         self._child_line(f"Subagent {number} closed without reading your message")
@@ -313,7 +324,7 @@ class Notices:
         owed: list[tuple[str, Pending]] = []
         for key in self.keys:
             pending = self._pending.pop(key, None)
-            if pending is None or pending.text == self._said.get(key, ""):
+            if pending is None or (key not in (CHILDREN, FROM_CHILDREN) and pending.text == self._said.get(key, "")):
                 continue
             self._said[key] = pending.text
             owed.append((key, pending))

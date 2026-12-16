@@ -799,6 +799,8 @@ class TurnRunner:
         taken = state.ctx.session.inbox
         state.ctx.session.inbox = []
         state.ctx.session.accepted.extend(taken)
+        for delivery in taken:
+            state.ctx.session.received(delivery)
         said = [*said, *(one.prompt for one in taken)]
         for text in said:
             state = await self._append(state, User(text=text))

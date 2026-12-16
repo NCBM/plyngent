@@ -144,12 +144,19 @@ async def tool_status(env: Env, args: StatusArgs) -> ToolResult:
     because a parent coordinating two of them is reading the set and not the one that woke it.
     """
     nursery = env.nursery
-    missing = [one for one in args.numbers if nursery.find(env.session, one) is None]
+    missing = [one for one in args.numbers if nursery.find(env.subagents.group, one) is None]
     if missing:
         named = ", ".join(str(one) for one in missing)
         return ToolResult.of(Failure.MISSING, f"no subagent {named} belongs to this conversation")
     mine = env.subagents
-    children = await mine.watching(args.numbers, wait=args.wait)
+    wait = args.wait
+    if mine.group != mine.session and wait:
+        peers = tuple(c.number for c in mine.listing() if c.session != mine.session)
+        selected = tuple(n for n in peers if not args.numbers or n in args.numbers)
+        if selected:
+            _ = await mine.watching(selected, wait=wait)
+        wait = 0
+    children = await mine.watching(args.numbers, wait=wait)
     return ToolResult.ok("\n".join(_rows(mine, children)))
 
 
@@ -220,6 +227,39 @@ async def tool_send(env: Env, args: SendArgs) -> ToolResult:
     return ToolResult.ok(f"message accepted for subagent {args.number}")
 
 
+class NoticeArgs(ToolArgs, kw_only=True):
+    """Say something to a member of the group without starting a turn of its own.
+
+    The words arrive in that member's next request, so a chain of answers cannot wake itself:
+    an answer is read when the one who asked is next asked, not before.
+    """
+
+    reply_to: str
+    text: str
+
+
+async def tool_notice(env: Env, args: NoticeArgs) -> ToolResult:
+    if not args.text.strip():
+        return ToolResult.of(Failure.ARGS, "a notice needs something to say")
+    try:
+        env.subagents.notice(args.reply_to, env.redaction.text(args.text))
+    except LookupError as error:
+        return ToolResult.of(Failure.MISSING, str(error))
+    except RuntimeError as error:
+        return ToolResult.of(Failure.BUSY, str(error))
+    return ToolResult.ok(f"notice left for the sender of {args.reply_to}")
+
+
+SUBAGENT_NOTICE = ToolSpec(
+    name="subagent_notice",
+    group=Group.SUBAGENT,
+    args=NoticeArgs,
+    run=tool_notice,
+    uses=Res.SUBAGENT | Res.DOCUMENT,
+    mutates=Mutation.SESSION,
+)
+
+
 SUBAGENT_SEND = ToolSpec(
     name="subagent_send",
     group=Group.SUBAGENT,
@@ -284,6 +324,7 @@ SUBAGENT_LIST = ToolSpec(
 SPECS: tuple[ToolSpec, ...] = (
     SUBAGENT_OPEN,
     SUBAGENT_SEND,
+    SUBAGENT_NOTICE,
     SUBAGENT_READ,
     SUBAGENT_STATUS,
     SUBAGENT_CLOSE,

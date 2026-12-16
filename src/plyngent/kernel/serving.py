@@ -1959,6 +1959,25 @@ class Serving:
             raise RuntimeError(msg)
         return host.nursery.tally(group)
 
+    def hears(self, sender: str, reply_to: str, text: str) -> None:
+        host = self._host()
+        source = self._session(sender)
+        target = source.replies.get(reply_to) if source else None
+        heard = self._session(target) if target else None
+        if host is None or heard is None:
+            msg = f"no live sender for {reply_to}"
+            raise LookupError(msg)
+        nursery = host.nursery
+        number = nursery.number_of(sender)
+        group = nursery.owner_of(sender)
+        if number is None or group is None:
+            msg = "only a member can reply to a delivery"
+            raise RuntimeError(msg)
+        if target != group and all(c.session != target or c.state in SHUT for c in nursery.listing(group)):
+            msg = "the sender has closed"
+            raise RuntimeError(msg)
+        heard.notices.from_child(number, reply_to, text)
+
     def listing(self, group: str) -> tuple[Child, ...]:
         """Every child of *group* that is still open, oldest first."""
         host = self._host()
@@ -2020,6 +2039,7 @@ class Serving:
         nursery = turned.host.nursery
         session = turned.session
         saying = session.inbox.pop(0)
+        session.received(saying)
         try:
             end = await TurnRunner(turned, giving=giving).run(saying.prompt)
         except asyncio.CancelledError:
@@ -2128,7 +2148,7 @@ def _reading_table(parent: ToolTable) -> ToolTable:
     return ToolTable(catalog=ToolCatalog(kept, resident=[spec.name for spec in kept]), available=(), gone=())
 
 
-CONSULTS = frozenset({"subagent_send", "subagent_status", "subagent_read", "subagent_list"})
+CONSULTS = frozenset({"subagent_send", "subagent_notice", "subagent_status", "subagent_list"})
 """What a child keeps of its owner's subagent tools: it may ask, watch and read, and may not open or close.
 
 Named, because the difference is a decision about who manages the group and not a property a tool carries:

@@ -448,42 +448,48 @@ async def test_send_joins_a_busy_child_and_resumes_it_afterwards(tmp_path: Path,
         await story.close()
 
 
-async def test_a_child_asks_a_sibling_and_gets_an_answer(tmp_path: Path, transport: str) -> None:
-    """A child speaks to its siblings by the numbers its owner gave them."""
+async def test_a_member_replies_to_a_delivery_without_waking_the_sender(tmp_path: Path, transport: str) -> None:
     from tests.stories.driver import Story
 
-    asking = "check the notes"
-    counting = "count the files in the workspace root"
+    asking = "ask about the notes"
+    working = "inspect the notes"
     model = _TwoSided(
-        (asking, counting),
+        (asking, working),
         parent=[
-            calling("subagent_open", {"intention": "count", "prompt": counting}),
-            calling("subagent_open", {"intention": "check", "prompt": asking}),
+            calling("subagent_open", {"intention": "inspect", "prompt": working}),
+            calling("subagent_status", {"numbers": [1], "wait": 3}),
+            calling("subagent_open", {"intention": "ask", "prompt": asking}),
             calling("subagent_status", {"numbers": [2], "wait": 3}),
-            calling("subagent_read", {"number": 2}),
+            calling("subagent_status", {"numbers": [1], "wait": 3}),
+            calling("subagent_send", {"number": 2, "prompt": "report", "intention": "collect"}),
+            calling("subagent_status", {"numbers": [2], "wait": 3}),
             text("both answered"),
         ],
         child={
-            counting: [
-                calling("subagent_send", {"number": 2, "prompt": "does the note exist?", "intention": "ask"}),
-                text("asked my sibling"),
+            asking: [
+                calling("subagent_send", {"number": 1, "prompt": "check again", "intention": "ask"}),
+                text("asked"),
+                text("reported"),
             ],
-            asking: [text("the notes say hello"), text("yes, the note exists")],
+            working: [
+                text("ready"),
+                calling("subagent_notice", {"reply_to": "m2", "text": "wrong"}),
+                calling("subagent_notice", {"reply_to": "m3", "text": "quartz"}),
+                text("answered"),
+            ],
         },
     )
     story = await Story.start(tmp_path / "workspace", transport=transport, model=model, journal=tmp_path / "journal.db")
     try:
         await story.require("subagent")
-        await story.type("have a look at the notes")
+        await story.type("look at the workspace")
         await story.until("both answered")
-        asked: list[Request] = []
-        for _ in range(300):
-            asked = [r for r in model.by_child if any(m.text == "does the note exist?" for m in r.messages)]
-            if asked:
-                break
-            await asyncio.sleep(0.01)
-        assert len(asked) == 1, f"the sibling was asked once: {asked}"
-        assert "yes, the note exists" in model.by_parent[-1].messages[-1].text
+        requests = [r for who, r in model.asked if who == asking]
+        assert len(requests) == 3
+        history = [m.text for m in requests[-1].messages]
+        assert "report" in history and any("replied to m3" in line and "quartz" in line for line in history)
+        assert not any("wrong" in line for line in history)
+        assert any("Delivery m3 from subagent 2" in m.text for r in model.by_child for m in r.messages)
     finally:
         await story.close()
 
@@ -535,14 +541,13 @@ async def test_a_failure_answers_everyone_whose_message_the_child_took_up(tmp_pa
     def crash(_request: Request) -> Reply:
         raise RuntimeError("private detail")
 
-    async def release(request: Request) -> Reply:
-        _ = request
-        for _ in range(600):
-            if any("message accepted" in r.messages[-1].text for r in _box["model"].by_child):
-                break
-            await asyncio.sleep(0.01)
+    async def ask(_request: Request) -> Reply:
+        _ = await waiting.wait()
+        return calling("subagent_send", {"number": 2, "prompt": "check the logs too", "intention": "ask"})
+
+    def release(_request: Request) -> Reply:
         held.ready.set()
-        return calling("subagent_status", {"numbers": [2], "wait": 5})
+        return calling("subagent_status", {"numbers": [2], "wait": 3})
 
     model = _TwoSided(
         (asking, working),
@@ -550,38 +555,32 @@ async def test_a_failure_answers_everyone_whose_message_the_child_took_up(tmp_pa
         parent=[
             calling("subagent_open", {"intention": "count", "prompt": asking}),
             calling("subagent_open", {"intention": "inspect", "prompt": working}),
+            calling("subagent_status", {"numbers": [1], "wait": 3}),
             release,
             calling("subagent_send", {"number": 1, "prompt": "what happened?", "intention": "ask"}),
+            calling("subagent_status", {"numbers": [1], "wait": 3}),
             text("received"),
         ],
         child={
             asking: [
-                calling("subagent_send", {"number": 2, "prompt": "check the logs too", "intention": "ask"}),
+                ask,
                 text("asked my sibling"),
                 text("the child failed"),
             ],
             working: [held, crash],
         },
     )
-    _box["model"] = model
     story = await Story.start(tmp_path / "workspace", transport=transport, model=model, journal=tmp_path / "journal.db")
     try:
         await story.require("subagent")
         await story.type("have a look")
         await story.until("received")
-        asked: list[Request] = []
-        for _ in range(600):
-            asked = [r for r in model.by_child if any(m.text == "what happened?" for m in r.messages)]
-            if asked:
-                break
-            await asyncio.sleep(0.01)
+        asked = [r for who, r in model.asked if who == asking]
+        assert len(asked) == 3
         notes = [m.text for m in asked[-1].messages if isinstance(m, Note)]
         assert any("Subagent 2 failed while handling your message" in line for line in notes), notes
     finally:
         await story.close()
-
-
-_box: dict[str, _TwoSided] = {}
 
 
 async def test_a_child_sees_the_group_it_belongs_to_and_marks_itself(tmp_path: Path, transport: str) -> None:
