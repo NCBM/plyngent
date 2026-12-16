@@ -1894,16 +1894,21 @@ class Serving:
                 route, model = owner.route, owner.model
                 _ = await found.set_route(route)
                 _ = await found.set_model(model)
+            initial = nursery.delivery(parent, request.prompt)
+            if owner is not None:
+                await owner.remember_said(nursery.said)
+                await owner.remember_delivery(initial, session_id)
             turned = await found.begin_turn(asker=NoSink())
         except BaseException:
             placement.drop()
             raise
         child = nursery.settle(parent, placement.kept().number, State.RUNNING, session=session_id)
-        found.inbox.append(nursery.delivery(parent, request.prompt))
-        await self._remembered(owner, child, nursery.said)
+        found.inbox.append(initial)
         giving = _ChildGiving(_reading_table(self.table()[0]), self)
         task = asyncio.create_task(self._child(turned, giving, parent, child.number))
         nursery.attach(parent, child.number, task, partial(self._stopping, turned))
+        if owner is not None:
+            await owner.remember_child(child.number, child)
         return child
 
     @staticmethod
@@ -1917,14 +1922,11 @@ class Serving:
             placement.drop()
             raise
 
-    @staticmethod
-    async def _remembered(owner: Session | None, child: Child | None, said: int) -> None:
-        """Write what a delivery and a child really are, once the child is there to be read again."""
-        if owner is None:
-            return
-        await owner.remember_said(said)
-        if child is not None:
-            await owner.remember_child(child.number, child)
+    async def _settle_messages(self, session: Session) -> None:
+        for item in session.accepted:
+            sender = self._session(item.sender)
+            if sender is not None:
+                await sender.forget_deliveries((item,))
 
     @staticmethod
     async def _stopping(turned: TurnCtx) -> None:
@@ -1957,8 +1959,20 @@ class Serving:
         if session is None or child.state in SHUT:
             msg = f"subagent {number} is {child.state}"
             raise RuntimeError(msg)
-        session.inbox.append(nursery.delivery(parent, prompt))
-        await self._remembered(self._session(group), None, nursery.said)
+        owner = self._session(group)
+        source = self._session(parent)
+        if owner is None or source is None:
+            msg = "the sending group has closed"
+            raise RuntimeError(msg)
+        delivery = nursery.delivery(parent, prompt)
+        await owner.remember_said(nursery.said)
+        await source.remember_delivery(delivery, child.session)
+        current = nursery.find(group, number)
+        if current is None or current.state in SHUT:
+            await source.forget_deliveries((delivery,))
+            msg = f"subagent {number} has closed"
+            raise RuntimeError(msg)
+        session.inbox.append(delivery)
         self._continue_child(group, number)
 
     async def _stop_follow(self, session: Session) -> None:
@@ -2078,6 +2092,7 @@ class Serving:
         nursery = turned.host.nursery
         session = turned.session
         saying = session.inbox.pop(0)
+        session.accepted.append(saying)
         session.received(saying)
         try:
             end = await TurnRunner(turned, giving=giving).run(saying.prompt)
@@ -2088,14 +2103,14 @@ class Serving:
             why = type(error).__name__
         else:
             if end.failure is None:
-                await session.forget_deliveries(session.accepted)
+                await self._settle_messages(session)
                 nursery.ended(parent, number, State.COMPLETED)
                 self._continue_child(parent, number)
                 return
             why = str(end.failure)
         taken = [one.sender for one in session.accepted]
-        await session.forget_deliveries(session.accepted)
-        self._failed(parent, number, why, (saying.sender, *taken))
+        await self._settle_messages(session)
+        self._failed(parent, number, why, tuple(taken))
         nursery.ended(parent, number, State.FAILED, why)
         self._continue_child(parent, number)
 

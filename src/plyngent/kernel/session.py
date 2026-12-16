@@ -37,7 +37,7 @@ from plyngent.kernel.reads import Reads
 from plyngent.kernel.redact import Redaction
 from plyngent.kernel.subagents import Child
 from plyngent.kernel.todos import Todos
-from plyngent.kernel.trail import Consent, Effect, Notice, StateChange
+from plyngent.kernel.trail import Consent, Effect, Notice, StateChange, TurnEnded
 from plyngent.kernel.turn import DEFAULT_PLAN_WAIT_EDIT_SECONDS
 from plyngent.wire.ask import Agreed, AskSite, Confirmation
 from plyngent.wire.event import GoalMode, PlanMode, TurnKind
@@ -416,9 +416,9 @@ class Session(Component):
 
         _ = await self.change(SAID_KEY, mutate)
 
-    async def remember_delivery(self, delivery: Delivery) -> None:
+    async def remember_delivery(self, delivery: Delivery, target: str) -> None:
         """A message already promised gets a row, so a kernel that dies in the middle is not silent about it."""
-        value = msgspec.json.encode(delivery.sender).decode()
+        value = msgspec.json.encode(target).decode()
         _ = await self.change(f"{DELIVERY_KEY}{delivery.id}", lambda _: (value, None))
 
     async def forget_deliveries(self, deliveries: Iterable[Delivery]) -> None:
@@ -971,8 +971,14 @@ class Session(Component):
             reported = {
                 ident for row in entries if isinstance(row.payload, Notice) for ident in row.payload.interrupted
             }
-            if missing := sorted(set(owed) - reported):
-                self.notices.interrupted(missing)
+            pending: list[str] = []
+            for ident in sorted(set(owed) - reported):
+                target = msgspec.json.decode(stored[f"{DELIVERY_KEY}{ident}"], type=str)
+                history = await self.host.trail.entries(target)
+                if not any(isinstance(row.payload, TurnEnded) and ident in row.payload.deliveries for row in history):
+                    pending.append(ident)
+            if pending:
+                self.notices.interrupted(pending)
         if SAID_KEY in stored:
             self.host.nursery.reserve_deliveries(msgspec.json.decode(stored[SAID_KEY]))
         for key, value in stored.items():

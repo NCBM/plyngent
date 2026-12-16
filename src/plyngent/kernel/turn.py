@@ -801,7 +801,6 @@ class TurnRunner:
         state.ctx.session.accepted.extend(taken)
         for delivery in taken:
             state.ctx.session.received(delivery)
-            await state.ctx.session.remember_delivery(delivery)
         said = [*said, *(one.prompt for one in taken)]
         for text in said:
             state = await self._append(state, User(text=text))
@@ -874,6 +873,7 @@ class TurnRunner:
             ctx.session.session_id,
             TurnEnded(
                 turn=ctx.turn_id,
+                deliveries=tuple(one.id for one in ctx.session.accepted),
                 reason=reason,
                 failure="" if failure is None else str(failure),
                 kind=str(ctx.kind),

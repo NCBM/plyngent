@@ -269,6 +269,7 @@ class TurnEnded(Struct, tag=TURN_ENDED_TAG, frozen=True, kw_only=True):
     """
 
     turn: int = 0
+    deliveries: tuple[str, ...] = ()
     reason: str = ""
     failure: str = ""
     """Which kind of trouble ended it, when a model could not be asked — empty otherwise."""
