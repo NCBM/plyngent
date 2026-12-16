@@ -72,7 +72,7 @@ from plyngent.kernel.retry import again, waiting
 from plyngent.kernel.running import TooManyTurns
 from plyngent.kernel.session import Session
 from plyngent.kernel.space import point, unpoint
-from plyngent.kernel.subagents import ENDED, Child, Escalation, OpenRequest, Room, State
+from plyngent.kernel.subagents import ENDED, SHUT, Child, Escalation, OpenRequest, Room, State
 from plyngent.kernel.toolspec import Mutation, Res
 from plyngent.kernel.trail import (
     BY_PERSON,
@@ -186,6 +186,7 @@ if TYPE_CHECKING:
     from composat import Assembly
 
     from plyngent.kernel.session import TurnCtx
+    from plyngent.kernel.subagents import Spawning
     from plyngent.kernel.toolspec import ToolSpec
     from plyngent.kernel.trail import Trail
     from plyngent.wire.command import OfferedTool, TreeCommand
@@ -1894,7 +1895,7 @@ class Serving:
             raise
         child = nursery.settle(parent, placement.kept().number, State.RUNNING, session=session_id)
         found.inbox.append(nursery.delivery(parent, request.prompt))
-        giving = _ChildGiving(_reading_table(self.table()[0]))
+        giving = _ChildGiving(_reading_table(self.table()[0]), self)
         task = asyncio.create_task(self._child(turned, giving, parent, child.number))
         nursery.attach(parent, child.number, task, partial(self._stopping, turned))
         return child
@@ -1918,16 +1919,20 @@ class Serving:
             msg = "host unavailable"
             raise RuntimeError(msg)
         nursery = host.nursery
-        child = nursery.find(parent, number)
+        group = nursery.owner_of(parent) or parent
+        child = nursery.find(group, number)
         if child is None:
             msg = f"no subagent {number} belongs to this conversation"
             raise LookupError(msg)
+        if child.session == parent:
+            msg = "a child cannot send a message to itself"
+            raise RuntimeError(msg)
         session = self._session(child.session) if child.session else None
-        if session is None or (child.state not in ENDED and child.state is not State.RUNNING):
+        if session is None or child.state in SHUT:
             msg = f"subagent {number} is {child.state}"
             raise RuntimeError(msg)
         session.inbox.append(nursery.delivery(parent, prompt))
-        self._continue_child(parent, number)
+        self._continue_child(group, number)
 
     async def _stop_follow(self, session: Session) -> None:
         for turn in session.turns():
@@ -1936,7 +1941,7 @@ class Serving:
     async def _follow(self, session: Session, parent: str, number: int) -> None:
         try:
             head = await session.host.trail.head(session.session_id)
-            giving = _ChildGiving(_reading_table(self.table()[0]))
+            giving = _ChildGiving(_reading_table(self.table()[0]), self)
             turned = await session.begin_turn(asker=NoSink(), begin_after=head.id if head else None)
         except Exception as error:  # noqa: BLE001 — report startup failure to the owner
             session.inbox.clear()
@@ -1984,8 +1989,8 @@ class Serving:
                 self._continue_child(parent, number)
                 return
             why = str(end.failure)
-        nursery.ended(parent, number, State.FAILED, why)
         self._failed(parent, number, why, saying.sender)
+        nursery.ended(parent, number, State.FAILED, why)
         self._continue_child(parent, number)
 
     def _failed(self, parent: str, number: int, why: str, sender: str) -> None:
@@ -2026,9 +2031,9 @@ class _ChildGiving:
 
     __slots__ = ("_executor", "_table")
 
-    def __init__(self, table: ToolTable) -> None:
+    def __init__(self, table: ToolTable, subagents: Spawning) -> None:
         self._table = table
-        self._executor = ToolExecutor(table)
+        self._executor = ToolExecutor(table, subagents=subagents)
 
     def table(self) -> tuple[ToolTable, ToolExecutor]:
         """The one table this child is asked with, and the executor behind it."""
@@ -2065,8 +2070,18 @@ def _reading_table(parent: ToolTable) -> ToolTable:
     return ToolTable(catalog=ToolCatalog(kept, resident=[spec.name for spec in kept]), available=(), gone=())
 
 
+CONSULTS = frozenset({"subagent_send", "subagent_status", "subagent_read", "subagent_list"})
+"""What a child keeps of its owner's subagent tools: it may ask, watch and read, and may not open or close.
+
+Named, because the difference is a decision about who manages the group and not a property a tool carries:
+opening and closing spend the owner's places, and a place is the owner's to spend.
+"""
+
+
 def _child_may(spec: ToolSpec) -> bool:
     """Whether one tool may be handed to a child: it changes nothing and reaches nobody but this machine."""
+    if spec.name in CONSULTS:
+        return True
     if spec.mutates != Mutation.NONE:
         return False
     if spec.uses & (Res.EXEC | Res.PTY | Res.NET | Res.HUMAN | Res.CLIENT):

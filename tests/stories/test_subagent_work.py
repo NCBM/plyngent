@@ -448,6 +448,92 @@ async def test_send_joins_a_busy_child_and_resumes_it_afterwards(tmp_path: Path,
         await story.close()
 
 
+async def test_a_child_asks_a_sibling_and_gets_an_answer(tmp_path: Path, transport: str) -> None:
+    """A child speaks to its siblings by the numbers its owner gave them."""
+    from tests.stories.driver import Story
+
+    asking = "check the notes"
+    counting = "count the files in the workspace root"
+    model = _TwoSided(
+        (asking, counting),
+        parent=[
+            calling("subagent_open", {"intention": "count", "prompt": counting}),
+            calling("subagent_open", {"intention": "check", "prompt": asking}),
+            calling("subagent_status", {"numbers": [2], "wait": 3}),
+            calling("subagent_read", {"number": 2}),
+            text("both answered"),
+        ],
+        child={
+            counting: [
+                calling("subagent_send", {"number": 2, "prompt": "does the note exist?", "intention": "ask"}),
+                text("asked my sibling"),
+            ],
+            asking: [text("the notes say hello"), text("yes, the note exists")],
+        },
+    )
+    story = await Story.start(tmp_path / "workspace", transport=transport, model=model, journal=tmp_path / "journal.db")
+    try:
+        await story.require("subagent")
+        await story.type("have a look at the notes")
+        await story.until("both answered")
+        asked: list[Request] = []
+        for _ in range(300):
+            asked = [r for r in model.by_child if any(m.text == "does the note exist?" for m in r.messages)]
+            if asked:
+                break
+            await asyncio.sleep(0.01)
+        assert len(asked) == 1, f"the sibling was asked once: {asked}"
+        assert "yes, the note exists" in model.by_parent[-1].messages[-1].text
+    finally:
+        await story.close()
+
+
+async def test_a_sibling_failure_reaches_the_one_who_asked(tmp_path: Path, transport: str) -> None:
+    """The sender is told its task did not finish, in words that are about its task."""
+    from plyngent.kernel.model import Note
+    from tests.stories.driver import Story
+
+    asking = "check the notes"
+    counting = "count the files in the workspace root"
+
+    def crash(_request: Request) -> Reply:
+        raise RuntimeError("private detail")
+
+    model = _TwoSided(
+        (asking, counting),
+        parent=[
+            calling("subagent_open", {"intention": "count", "prompt": counting}),
+            calling("subagent_open", {"intention": "check", "prompt": asking}),
+            calling("subagent_status", {"numbers": [2], "wait": 3}),
+            calling("subagent_send", {"number": 1, "prompt": "what did it say?", "intention": "ask"}),
+            text("received"),
+        ],
+        child={
+            counting: [
+                calling("subagent_send", {"number": 2, "prompt": "does the note exist?", "intention": "ask"}),
+                text("asked my sibling"),
+            ],
+            asking: [crash],
+        },
+    )
+    story = await Story.start(tmp_path / "workspace", transport=transport, model=model, journal=tmp_path / "journal.db")
+    try:
+        await story.require("subagent")
+        await story.type("have a look at the notes")
+        await story.until("received")
+        asked: list[Request] = []
+        for _ in range(300):
+            asked = [r for r in model.by_child if any(m.text == "what did it say?" for m in r.messages)]
+            if asked:
+                break
+            await asyncio.sleep(0.01)
+        notes = [m.text for m in asked[-1].messages if isinstance(m, Note)]
+        assert any("Subagent 2 failed while handling your message" in line for line in notes), notes
+        assert not any("private detail" in line for line in notes), notes
+    finally:
+        await story.close()
+
+
 def _read_snapshot(request: Request) -> Reply:
     result = request.messages[-1]
     assert isinstance(result, Result)

@@ -237,6 +237,9 @@ class State(StrEnum):
     CLOSED = "closed"
 
 
+SHUT = frozenset({State.CLOSING, State.CLOSED})
+"""The states a child takes no more work in: a message would outlive the place it was sent to."""
+
 ENDED = frozenset({State.COMPLETED, State.FAILED, State.CANCELLED})
 """The states a child does not work in any more. Its place stays held until somebody closes it, because a
 child whose changes were never read is still a child somebody has to deal with.
@@ -393,6 +396,17 @@ class Nursery:
         """One message for a child, with the identity the kernel gives it and the sender it came from."""
         self._said += 1
         return Delivery(id=f"m{self._said}", sender=sender, prompt=prompt)
+
+    def owner_of(self, session: str) -> str | None:
+        """The conversation that owns *session*, when that session is somebody's child.
+
+        A child speaks to its siblings by the numbers its owner gave them, so a message from a child is
+        resolved in its owner's group. An owner is found by the session it owns and never by its name.
+        """
+        for parent, children in self._children.items():
+            if any(one.session == session for one in children.values()):
+                return parent
+        return None
 
     def find(self, parent: str, number: int) -> Child | None:
         """One child of *parent*, or ``None`` when this conversation has no child by that number."""
