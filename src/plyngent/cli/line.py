@@ -65,7 +65,6 @@ from plyngent.cli.render import (
     YES,
     Shown,
     code_block,
-    code_lines,
     code_spans,
     question_line,
     read_on_its_own,
@@ -547,13 +546,14 @@ class PromptEditor:
         """
         if isinstance(question, Selection):
             return await self._menu(question)
-        if isinstance(question, Confirmation) and read_on_its_own(question):
+        width, height = self._screen.width, max(1, self._screen.cap - 1)
+        if isinstance(question, Confirmation) and read_on_its_own(question, width=width, height=height):
             return await self._viewable(question)
         default, secret = _offer(question, taken)
         await self._said(code_block(question), language=question.language if isinstance(question, Confirmation) else "")
         with self._not_remembered():
             took, text = await self._screen.read(
-                message=question_line(question, focus=self._focus),
+                message=question_line(question, focus=self._focus, width=width, height=height),
                 default=default,
                 secret=secret,
                 answering=True,
@@ -569,8 +569,10 @@ class PromptEditor:
         back, and asks the same question again — so the pointer lands on the suggested answer every time and
         a person who closes the pager without choosing has lost nothing.
         """
-        line = question_line(question, focus=self._focus)
         while True:
+            line = question_line(
+                question, focus=self._focus, width=self._screen.width, height=max(1, self._screen.cap - 1)
+            )
             took, picked = await self._screen.choose(
                 question=line,
                 options=READ_OPTIONS,
@@ -579,7 +581,7 @@ class PromptEditor:
             )
             match took:
                 case Took.SAID | Took.STEERED if picked.value == VIEW:
-                    reading = await self._screen.view(text="\n".join(code_lines(question)), language=question.language)
+                    reading = await self._screen.view(text=question.executable_code, language=question.language)
                     if reading is not Took.SAID:
                         return EndOfInput()
                 case Took.SAID | Took.STEERED:

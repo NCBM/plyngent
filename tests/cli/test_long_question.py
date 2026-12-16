@@ -131,6 +131,19 @@ async def test_a_block_past_the_screen_is_a_sentence_and_three_answers_and_no_te
         await _done(terminal, drawing)
 
 
+async def test_a_narrow_screen_pages_a_single_wide_line() -> None:
+    with Screenbox(width=40, height=14) as box:
+        terminal, drawing = await _terminal(box)
+        editor = PromptEditor(session="main", screen=terminal)
+        question = Confirmation(prompt="run?", executable_code="界" * 300, severity=None, default=None)
+        asking = asyncio.create_task(editor.ask(question))
+        await box.settle()
+        assert "run? it takes 16 rows [y/n]" in _stood(box)
+        box.type(ENTER)
+        assert await asyncio.wait_for(asking, timeout=PATIENCE) == Agreed(accepted=False, by=By.HUMAN)
+        await _done(terminal, drawing)
+
+
 async def test_one_command_line_past_the_screen_is_read_on_its_own_too() -> None:
     """The block is rows a person scrolls past, so one line wider than the screen is a screenful."""
     long_line = "echo " + " ".join(f"argument{number:03d}" for number in range(200))

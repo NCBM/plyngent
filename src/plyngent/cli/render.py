@@ -1659,7 +1659,9 @@ def question(ask: AnyAsk, *, focus: str = DEFAULT_FOCUS) -> str:
     return line if not code else f"{line}\n{code}"
 
 
-def question_line(ask: AnyAsk, *, focus: str = DEFAULT_FOCUS) -> str:
+def question_line(
+    ask: AnyAsk, *, focus: str = DEFAULT_FOCUS, width: int = DEFAULT_WIDTH, height: int = LONG_BLOCK
+) -> str:
     """The sentence a question asks, and none of the code it is about.
 
     For a frontend that has somewhere else to put the code: a prompt that draws only the sentence and
@@ -1667,7 +1669,7 @@ def question_line(ask: AnyAsk, *, focus: str = DEFAULT_FOCUS) -> str:
     """
     match ask:
         case Confirmation(prompt=prompt, default=default):
-            counted = _how_long(ask)
+            counted = _how_long(ask, width, height)
             return _joined(ask.session, focus, f"{prompt}{counted} [{_offered(default=default)}]{_weighed(ask)}")
         case Selection(prompt=prompt, options=options, default=default):
             choices = "/".join(options)
@@ -1758,14 +1760,14 @@ def code_lines(ask: AnyAsk) -> tuple[str, ...]:
     return tuple(code.splitlines())
 
 
-def read_on_its_own(ask: AnyAsk) -> bool:
+def read_on_its_own(ask: AnyAsk, *, width: int = DEFAULT_WIDTH, height: int = LONG_BLOCK) -> bool:
     """Whether this question's code is too long to stand under its sentence.
 
     A block longer than the screen cannot be read where the question stands: it pushes the sentence off the
     top and leaves the terminal's scrollback holding what nobody asked for. Past the threshold the sentence
     goes up alone, with the block's length in it and a way to read the whole of it.
     """
-    return screen_rows(ask) > LONG_BLOCK
+    return screen_rows(ask, width=width) > height
 
 
 def screen_rows(ask: AnyAsk, *, width: int = DEFAULT_WIDTH) -> int:
@@ -1774,16 +1776,30 @@ def screen_rows(ask: AnyAsk, *, width: int = DEFAULT_WIDTH) -> int:
     A single line longer than the screen is a screenful of rows however few lines it is, so counting lines
     would let one long command push the sentence off the top.
     """
-    return sum(max(1, -(-sum(get_cwidth(one) for one in line) // max(1, width))) for line in code_lines(ask))
+    width = max(1, width)
+    rows = 0
+    for line in code_lines(ask):
+        rows += 1
+        column = 0
+        for char in CODE_INDENT + line:
+            cells = 8 - column % 8 if char == "\t" else get_cwidth(char)
+            if column and cells and column + cells > width:
+                rows += 1
+                column = 0
+            column += cells
+    return rows
 
 
-def _how_long(ask: Confirmation) -> str:
+def _how_long(ask: Confirmation, width: int, height: int) -> str:
     """How long the block is, when the block is being read somewhere other than under this sentence.
 
     The number is what tells a person whether opening the whole text is worth a keystroke. A block that
     fits under the sentence says nothing here: its rows are the count.
     """
-    return f" it is {screen_rows(ask)} lines" if read_on_its_own(ask) else ""
+    rows = screen_rows(ask, width=width)
+    if rows <= height:
+        return ""
+    return f" it is {rows} lines" if rows == len(code_lines(ask)) else f" it takes {rows} rows"
 
 
 def _many(ask: Selection) -> str:
