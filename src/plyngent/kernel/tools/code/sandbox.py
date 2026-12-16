@@ -46,6 +46,7 @@ from plyngent.kernel.rpc.peer import PeerGone, ProtocolBroken, RpcError
 from plyngent.kernel.rpc.serving import Serving
 from plyngent.kernel.toolresult import DenialKind, Meta, ToolResult
 from plyngent.kernel.tools.bodies import kept
+from plyngent.kernel.toolspec import ExternalArgs
 from plyngent.kernel.words import counted
 
 if TYPE_CHECKING:
@@ -258,6 +259,8 @@ def call(name, **kwargs):
     if _MAX_CALLS and _calls[0] > _MAX_CALLS:
         _over.append(f"this program made more than {_MAX_CALLS} calls")
         raise Exhausted(_over[-1])
+    if name in _inheriting:
+        kwargs.setdefault("intention", _params["intention"])
     result = Result(_ask("call", {"name": name, "kwargs": kwargs}))
     if not result.ok:
         raise ToolFailed(result, name)
@@ -337,6 +340,10 @@ def _watch(event, args):
 _run = _hear()
 _params = _run.get("params") or {}
 _tools = _params.get("tools") or {}
+_inheriting = _params.get("inheriting", ())
+# Generated functions pass every default explicitly. Set it before generating signatures and help.
+for _name in _inheriting:
+    _fields(_tools[_name])["intention"]["default"] = _params["intention"]
 _limits = _params.get("limits") or {}
 _MAX_CALLS = int(_limits.get("calls") or 0)
 _MAX_CHARS = int(_limits.get("chars") or 0)
@@ -425,11 +432,8 @@ module the model's program could name out of its path, so everything it needs is
 """
 
 
-async def played(env: Env, *, code: str, plan: Mapping[str, ToolSpec]) -> ToolResult:
+async def played(env: Env, *, code: str, plan: Mapping[str, ToolSpec], intention: str) -> ToolResult:
     """Run one program in a process of its own, and answer what it printed.
-
-    The question that allowed the program was asked by the caller, so nothing here asks again: a program
-    whose every step were put to a person is a wall of prompts in place of the one the plan is.
 
     Three budgets are enforced and none of them is a number a caller passes: the wall clock is a deadline on
     this call, and the other two are the child's own, because the child is what knows how many steps it has
@@ -456,6 +460,8 @@ async def played(env: Env, *, code: str, plan: Mapping[str, ToolSpec]) -> ToolRe
             "run",
             {
                 "code": code,
+                "intention": intention,
+                "inheriting": [name for name, spec in plan.items() if not isinstance(spec.args, ExternalArgs)],
                 "tools": {name: spec.schema() for name, spec in plan.items()},
                 "limits": {"calls": MAX_CALLS, "chars": MAX_CHARS},
             },

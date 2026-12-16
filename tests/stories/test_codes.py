@@ -43,6 +43,23 @@ def _file(story: Story, name: str, said: str = "x") -> None:
     _ = (story.workspace / name).write_text(said, encoding="utf-8")
 
 
+async def test_a_step_inherits_the_programs_intention_unless_it_gives_its_own(story_with: Scripted) -> None:
+    code = 'print(read(path="a"))\nprint(read(path="b", intention="check the index"))'
+    story = await story_with(
+        _GROUP,
+        calling("run_toolscript", {"code": code, "tools": ["read"], "intention": "compare notes"}),
+        text("done"),
+    )
+    _file(story, "a")
+    _file(story, "b")
+    await story.type("compare")
+    await story.finished()
+    assert [line for line in story.screen() if line.startswith("Calling read")] == [
+        "Calling read: compare notes",
+        "Calling read: check the index",
+    ]
+
+
 async def test_a_program_calls_the_tools_in_its_plan_and_prints_what_it_found(story_with: Scripted) -> None:
     story = await story_with(
         _GROUP,

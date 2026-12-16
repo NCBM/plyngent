@@ -45,6 +45,7 @@ class CodeArgs(ToolArgs, kw_only=True):
     ``r.parts`` is the body's own structure, ``r.documents`` holds the handles a later call can read, and
     ``r.hints`` is what a refusal suggests. ``str(r)`` renders the body as the text a person would read.
 
+    A built-in call inherits the program's ``intention`` unless it supplies its own.
     A call that did not work raises ``ToolFailed``, and the program decides what to do about that; one
     nobody catches ends the program with that failure, while the steps that already ran still stand.
     ``help()`` prints every tool this program may call, and ``help("read")`` prints one: its signature,
@@ -76,7 +77,7 @@ async def run_toolscript(env: Env, args: CodeArgs) -> ToolResult:
     if refused is not None:
         return refused
     if only_reads(plan):
-        return await played(env, code=args.code, plan=plan)
+        return await played(env, code=args.code, plan=plan, intention=args.intention)
     answer = as_agreed(
         await env.ask(
             Confirmation(
@@ -90,7 +91,7 @@ async def run_toolscript(env: Env, args: CodeArgs) -> ToolResult:
     )
     if not answer.accepted:
         return ToolResult.unagreed(answer, about="running this program")
-    return await played(env, code=args.code, plan=plan)
+    return await played(env, code=args.code, plan=plan, intention=args.intention)
 
 
 def only_reads(plan: Mapping[str, ToolSpec]) -> bool:
