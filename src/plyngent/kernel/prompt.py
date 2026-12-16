@@ -154,10 +154,10 @@ else can unlock it. `wait` is the other call here:
 it hands the turn over to a person for a while and answers what they did — wrote a line, pressed enter, or
 said nothing at all.""",
     Group.SUBAGENT: """\
-Other conversations doing work of their own: `subagent_list` shows the children this conversation has
-made, what each one is doing, and which branch it works on. A child has its own context and its own
-place in the log, and the listing is all one child may know about a sibling. Numbers are per parent and
-never reused, so a number you read here keeps meaning the child it named.""",
+Use `subagent_list` to find members by number and `subagent_status` to wait for progress. Send work
+with `subagent_send`, which can start another turn. Reply to a delivery with `subagent_notice` and its
+`reply_to` ID. The sender sees the reply on its next request. Only the owner can open or close members
+and retrieve their conversation snapshots with `subagent_read`.""",
     Group.SKILLS: """\
 Skills are instruction directories somebody installed for this machine. Read the one you mean with
 `skill_read` before following it, and reach for `skill_list` or `skill_search` when the catalog above is
