@@ -7,9 +7,9 @@ import pytest
 from plyngent.kernel.running import DEFAULT_RUNNING, Running, TooManyTurns
 
 
-def test_four_turns_run_at_once_unless_the_file_says_otherwise() -> None:
-    assert DEFAULT_RUNNING == 4
-    assert Running().limit == 4
+def test_eight_turns_run_at_once_unless_the_file_says_otherwise() -> None:
+    assert DEFAULT_RUNNING == 8
+    assert Running().limit == DEFAULT_RUNNING
 
 
 def test_the_one_past_the_ceiling_is_refused_and_not_queued() -> None:

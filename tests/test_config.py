@@ -1085,7 +1085,7 @@ def test_the_pty_table_is_the_three_a_terminal_spends(tmp_path: Path) -> None:
 def test_how_many_turns_run_at_once_is_one_number(tmp_path: Path) -> None:
     """`[turn] running` is the process's budget, and a number a kernel could not run one with is refused."""
     assert config.load(_written(tmp_path, "", "none.toml")).turn.running == DEFAULT_RUNNING
-    assert DEFAULT_RUNNING == 4
+    assert DEFAULT_RUNNING == 8
     assert config.load(_written(tmp_path, "[turn]\nrunning = 2\n", "two.toml")).turn.running == 2
 
     with pytest.raises(config.ConfigError, match="running"):

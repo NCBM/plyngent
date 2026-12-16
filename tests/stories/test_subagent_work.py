@@ -629,6 +629,77 @@ async def test_a_child_sees_the_group_it_belongs_to_and_marks_itself(tmp_path: P
         await story.close()
 
 
+async def test_a_full_host_returns_the_place_and_allows_a_retry(tmp_path: Path, transport: str) -> None:
+    from plyngent.kernel.turn import Turn
+    from tests.stories.driver import Story
+
+    held = Held(text("ready"))
+
+    def release(_request: Request) -> Reply:
+        held.ready.set()
+        return calling("subagent_status", {"numbers": [1], "wait": 3})
+
+    retry = calling("subagent_open", {"intention": "second", "prompt": "second task"})
+    model = _TwoSided(
+        ("first task", "second task"),
+        parent=[
+            calling("subagent_open", {"intention": "first", "prompt": "first task"}),
+            retry,
+            release,
+            retry,
+            calling("subagent_status", {"numbers": [3], "wait": 3}),
+            text("retried"),
+        ],
+        child={"first task": [held], "second task": [text("finished")]},
+    )
+    story = await Story.start(
+        tmp_path / "workspace", transport=transport, model=model, turn=Turn(running=2), journal=tmp_path / "journal.db"
+    )
+    try:
+        await story.require("subagent")
+        await story.type("try twice")
+        await story.until("retried")
+        answers = [r.messages[-1].text for r in model.by_parent]
+        assert "Wait for a running turn" in answers[2]
+        assert "1/4 open, 1 used" in answers[3]
+        assert "2/4 open, 2 used" in answers[5] and "3  completed" in answers[5]
+    finally:
+        await story.close()
+
+
+async def test_four_members_can_work_while_the_owner_is_running(tmp_path: Path, transport: str) -> None:
+    from tests.stories.driver import Story
+
+    tasks = tuple(f"task {n}" for n in range(4))
+    barrier = asyncio.Barrier(5)
+
+    async def arrive(_request: Request) -> Reply:
+        _ = await barrier.wait()
+        return text("finished")
+
+    async def check(_request: Request) -> Reply:
+        _ = await barrier.wait()
+        return calling("subagent_list", {})
+
+    model = _TwoSided(
+        tasks,
+        parent=[
+            *(calling("subagent_open", {"intention": task, "prompt": task}) for task in tasks),
+            check,
+            text("all arrived"),
+        ],
+        child={task: [arrive] for task in tasks},
+    )
+    story = await Story.start(tmp_path / "workspace", transport=transport, model=model, journal=tmp_path / "journal.db")
+    try:
+        await story.require("subagent")
+        await story.type("work together")
+        await story.until("all arrived")
+        assert "4/4 open, 4 used" in model.by_parent[-1].messages[-1].text
+    finally:
+        await story.close()
+
+
 def _read_snapshot(request: Request) -> Reply:
     result = request.messages[-1]
     assert isinstance(result, Result)

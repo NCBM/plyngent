@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 from plyngent.kernel.documents import refuses
 from plyngent.kernel.failure import Failure
 from plyngent.kernel.model import Assistant
+from plyngent.kernel.running import TooManyTurns
 from plyngent.kernel.subagents import Escalation, NoRoom, OpenRequest
 from plyngent.kernel.toolresult import Document, ToolResult
 from plyngent.kernel.toolspec import Group, Intention, Mutation, Res, ToolArgs, ToolSpec
@@ -89,6 +90,8 @@ async def tool_open(env: Env, args: OpenArgs) -> ToolResult:
     """
     try:
         child = await env.subagents.spawn(OpenRequest(intention=args.intention, prompt=args.prompt, branch=args.branch))
+    except TooManyTurns as exc:
+        return ToolResult.of(Failure.BUSY, f"{exc}. Wait for a running turn to finish, then try again.")
     except NoRoom as exc:
         return ToolResult.of(Failure.LIMIT, str(exc))
     except Escalation as exc:
