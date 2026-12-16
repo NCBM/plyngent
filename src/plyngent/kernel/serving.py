@@ -2088,11 +2088,13 @@ class Serving:
             why = type(error).__name__
         else:
             if end.failure is None:
+                await session.forget_deliveries(session.accepted)
                 nursery.ended(parent, number, State.COMPLETED)
                 self._continue_child(parent, number)
                 return
             why = str(end.failure)
         taken = [one.sender for one in session.accepted]
+        await session.forget_deliveries(session.accepted)
         self._failed(parent, number, why, (saying.sender, *taken))
         nursery.ended(parent, number, State.FAILED, why)
         self._continue_child(parent, number)

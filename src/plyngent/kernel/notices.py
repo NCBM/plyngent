@@ -70,7 +70,8 @@ again — and before the plan, because it changes which calls it may make.
 
 CHILDREN = "children"
 FROM_CHILDREN = "from_children"
-DECLARED: tuple[str, ...] = (ELIDED, TERMINALS, BROUGHT, PROVIDERS, PLAN, CHILDREN, FROM_CHILDREN, LIMIT)
+INTERRUPTED = "interrupted"
+DECLARED: tuple[str, ...] = (ELIDED, TERMINALS, BROUGHT, PROVIDERS, PLAN, CHILDREN, FROM_CHILDREN, INTERRUPTED, LIMIT)
 
 
 def marked(text: str) -> str:
@@ -247,6 +248,7 @@ class Pending:
 
     text: str
     summary: str = ""
+    interrupted: tuple[str, ...] = ()
 
     @property
     def body(self) -> str:
@@ -291,6 +293,10 @@ class Notices:
     def _child_line(self, line: str) -> None:
         prior = self._pending.get(CHILDREN)
         self.say(CHILDREN, line if prior is None else f"{prior.text}\n{line}", summary="Subagent news")
+
+    def interrupted(self, idents: list[str]) -> None:
+        lines = "\n".join(f"Delivery {ident} was interrupted. Check the work before retrying." for ident in idents)
+        self._pending[INTERRUPTED] = Pending(lines, "A message was interrupted", tuple(idents))
 
     def child_failed(self, number: int, why: str, *, mine: bool = True) -> None:
         """Several children can fail between two rounds, and each line is about one of them.

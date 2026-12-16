@@ -779,6 +779,8 @@ async def test_restart_continues_delivery_ids_instead_of_repeating_them(tmp_path
         assert any("Delivery m3 from" in line for line in notes), notes
         assert any("Delivery m4 from" in line for line in notes), notes
         assert not any("Delivery m1 from" in line or "Delivery m2 from" in line for line in notes), notes
+        said = [m.text for request in second.by_parent for m in request.messages if isinstance(m, Note)]
+        assert not any("was taken up by a kernel" in line for line in said), "an answered message is not owed"
         listing = next(
             r.messages[-1].text for r in reversed(second.by_parent) if r.messages[-1].text.startswith("Subagents:")
         )
@@ -830,6 +832,35 @@ async def test_two_sends_in_one_round_leave_the_higher_delivery_count(tmp_path: 
         assert not any("Delivery m4 from" in line for line in notes), notes
     finally:
         await story.close()
+
+
+async def test_a_message_a_dead_kernel_took_up_is_reported_once(tmp_path: Path, transport: str) -> None:
+    """A message the kernel promised to deliver is owed an outcome, even when the process died holding it."""
+    from plyngent.kernel.journal import SqliteTrail
+    from plyngent.kernel.model import Note
+    from plyngent.kernel.trail import StateChange
+    from tests.stories.driver import Story
+
+    trail = SqliteTrail(tmp_path / "journal.db")
+    await trail.open()
+    try:
+        _ = await trail.append("main", StateChange(key="delivery:m9", value='"someone"'))
+    finally:
+        await trail.close()
+
+    for round_number in (1, 2):
+        model = _TwoSided("look", parent=[text(f"read {round_number}")], child={})
+        story = await Story.start(
+            tmp_path / "workspace", transport=transport, model=model, journal=tmp_path / "journal.db"
+        )
+        try:
+            await story.require("subagent")
+            await story.type("what happened")
+            await story.until(f"read {round_number}")
+            notes = [m.text for m in model.by_parent[0].messages if isinstance(m, Note)]
+            assert sum(line.count("Delivery m9 was interrupted") for line in notes) == 1, notes
+        finally:
+            await story.close()
 
 
 def _read_snapshot(request: Request) -> Reply:

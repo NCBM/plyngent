@@ -801,6 +801,7 @@ class TurnRunner:
         state.ctx.session.accepted.extend(taken)
         for delivery in taken:
             state.ctx.session.received(delivery)
+            await state.ctx.session.remember_delivery(delivery)
         said = [*said, *(one.prompt for one in taken)]
         for text in said:
             state = await self._append(state, User(text=text))
@@ -847,7 +848,7 @@ class TurnRunner:
         ctx = state.ctx
         entry = await ctx.host.trail.append(
             ctx.session.session_id,
-            Notice(text=pending.body, summary=pending.summary),
+            Notice(text=pending.body, summary=pending.summary, interrupted=pending.interrupted),
             begin_after=state.cursor,
             turn=ctx.turn_id,
         )

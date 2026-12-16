@@ -37,7 +37,7 @@ from plyngent.kernel.reads import Reads
 from plyngent.kernel.redact import Redaction
 from plyngent.kernel.subagents import Child
 from plyngent.kernel.todos import Todos
-from plyngent.kernel.trail import Consent, Effect, StateChange
+from plyngent.kernel.trail import Consent, Effect, Notice, StateChange
 from plyngent.kernel.turn import DEFAULT_PLAN_WAIT_EDIT_SECONDS
 from plyngent.wire.ask import Agreed, AskSite, Confirmation
 from plyngent.wire.event import GoalMode, PlanMode, TurnKind
@@ -90,6 +90,8 @@ setting of its own because it moves alone: a person moves the floor without touc
 
 CHILD_KEY = "child:"
 SAID_KEY = "children:said"
+DELIVERY_KEY = "delivery:"
+SETTLED_DELIVERY = frozenset({'""'})
 
 ROUTE = "route"
 """The key the session's route is written under: which of the host's endpoints answers it, and the epoch
@@ -413,6 +415,16 @@ class Session(Component):
             return msgspec.json.encode(max(known, said)).decode(), None
 
         _ = await self.change(SAID_KEY, mutate)
+
+    async def remember_delivery(self, delivery: Delivery) -> None:
+        """A message already promised gets a row, so a kernel that dies in the middle is not silent about it."""
+        value = msgspec.json.encode(delivery.sender).decode()
+        _ = await self.change(f"{DELIVERY_KEY}{delivery.id}", lambda _: (value, None))
+
+    async def forget_deliveries(self, deliveries: Iterable[Delivery]) -> None:
+        """Each answered message stops being owed: the row stays and says it is settled."""
+        for one in deliveries:
+            _ = await self.change(f"{DELIVERY_KEY}{one.id}", lambda _: ('""', None))
 
     async def change[T](self, key: str, mutate: Callable[[str | None], tuple[str | None, T]]) -> T:
         """Read one setting, change it, write it back, and answer what *mutate* answered.
@@ -949,6 +961,18 @@ class Session(Component):
         """
         stored = await self.host.trail.state_of(self.session_id)
         self._state.update(stored)
+        owed = [
+            key.removeprefix(DELIVERY_KEY)
+            for key, value in stored.items()
+            if key.startswith(DELIVERY_KEY) and value not in SETTLED_DELIVERY
+        ]
+        if owed:
+            entries = await self.host.trail.entries(self.session_id)
+            reported = {
+                ident for row in entries if isinstance(row.payload, Notice) for ident in row.payload.interrupted
+            }
+            if missing := sorted(set(owed) - reported):
+                self.notices.interrupted(missing)
         if SAID_KEY in stored:
             self.host.nursery.reserve_deliveries(msgspec.json.decode(stored[SAID_KEY]))
         for key, value in stored.items():

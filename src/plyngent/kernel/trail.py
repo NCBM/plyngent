@@ -163,6 +163,7 @@ class Notice(Struct, tag=NOTICE_TAG, frozen=True, kw_only=True):
 
     text: str = ""
     summary: str = ""
+    interrupted: tuple[str, ...] = ()
 
 
 ATTEMPT_TAG = "attempt"
