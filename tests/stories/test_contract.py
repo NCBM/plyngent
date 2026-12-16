@@ -46,7 +46,7 @@ from plyngent.wire.manifest import (
     command_specs,
     query_specs,
 )
-from plyngent.wire.query import LiveTurns, Turns
+from plyngent.wire.query import LiveTurns, Models, ModelTable, Routes, RouteTable, Turns
 from tests.stories.driver import Story
 
 if TYPE_CHECKING:
@@ -242,10 +242,14 @@ class StandIn:
                     raise AssertionError(msg)
 
     async def _reading(self, near: local.SocketChannel) -> None:
-        """Answer the one read a frontend makes: which turns are running in this conversation."""
+        """Answer the opening catalog reads and the final check for running turns."""
         async for query in cast("AsyncIterator[AnyQuery]", near.read(Wire.QUERY)):
             self.queries.append(_word(query))
-            if isinstance(query, Turns):
+            if isinstance(query, Routes):
+                _ = near.send(Wire.REPLY, RouteTable(id=query.id))
+            elif isinstance(query, Models):
+                _ = near.send(Wire.REPLY, ModelTable(id=query.id, route="stand-in", current="stand-in"))
+            elif isinstance(query, Turns):
                 _ = near.send(Wire.REPLY, LiveTurns(id=query.id))
 
     async def _acking(self, near: local.SocketChannel) -> None:
@@ -293,6 +297,6 @@ async def test_the_program_runs_against_a_kernel_that_is_not_this_one(tmp_path: 
         await stand_in.concluded()
         assert stand_in.commands[:4] == ["open", "list-sessions", "offer", "submit"], "what a frontend says first"
         assert "cancel" in stand_in.commands, "and it says why it is leaving"
-        assert stand_in.queries == ["turns"], "and makes exactly one read on its way out"
+        assert stand_in.queries == ["routes", "models", "turns"]
     finally:
         await stand_in.stop()

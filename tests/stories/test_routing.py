@@ -312,7 +312,18 @@ async def test_the_route_a_session_chose_outlives_a_restart(tmp_path: Path) -> N
     """
     journal = tmp_path / "journal.db"
     root = tmp_path / "workspace"
-    routes = [_route("one"), _route("two")]
+    routes = [
+        _route("one"),
+        Route(
+            name="two",
+            dialect="messages",
+            base="http://two.invalid/v1",
+            models=(
+                ModelEntry(name="small", caps=Caps(max_output=64)),
+                ModelEntry(name="big", caps=Caps(max_output=64)),
+            ),
+        ),
+    ]
 
     first = await Story.start(root, model=ScriptedModel([text("first")]), routes=routes, route="one", journal=journal)
     try:
@@ -320,11 +331,18 @@ async def test_the_route_a_session_chose_outlives_a_restart(tmp_path: Path) -> N
         await first.finished()
         await first.type("/route two")
         await first.until("Route: two")
+        await first.type("/model use small")
+        await first.chose("small")
     finally:
         await first.close()
 
-    second = await Story.start(root, model=ScriptedModel([text("second")]), routes=routes, route="one", journal=journal)
+    second = await Story.start(
+        root, model=ScriptedModel([text("second")]), routes=routes, route="one", journal=journal, choosing=True
+    )
     try:
+        await second.opened()
+        assert set(second.editor.known["route"]) == {"one", "two"}
+        assert set(second.editor.known["model"]) == {"small", "big"}
         await second.type("another thought")
         await second.finished(2)
 

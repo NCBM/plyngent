@@ -79,6 +79,7 @@ from plyngent.wire.event import (
     Batch,
     Compacted,
     ModelSet,
+    Persisted,
     Pruned,
     Routed,
     SessionsListed,
@@ -197,6 +198,7 @@ class App:
     policy: Policy
     announce: Announcements | None
     _known: Known
+    _active_route: str = ""
     _terminal: Terminal
     _spoken: float | None
     _leaving: asyncio.Event
@@ -563,13 +565,7 @@ class App:
             for one in event.items:
                 await self._arriving(one)
             return
-        if isinstance(event, Routed) and event.session == self.session:
-            if event.opening and not event.route:
-                await self._choosing_route()
-        elif isinstance(event, ModelSet) and event.session == self.session and not event.model:
-            # The opening one arrives before the route is chosen, so this answers that one too once
-            # ``SetRoute`` has moved the conversation.
-            _ = await self._choosing_model(event)
+        await self._candidates(event)
         # Which turns of this conversation are running, as this client last heard: the answer to "was
         # there anything to stop", which cannot be asked after the stop has gone out.
         if isinstance(event, TurnStarted) and event.session == self.session:
@@ -1322,7 +1318,23 @@ class App:
         except Unanswered:
             return ()
 
-    async def _choosing_route(self) -> None:
+    async def _candidates(self, event: AnyEvent) -> None:
+        """Load completion names even when a restored selection needs no prompt."""
+        if isinstance(event, Routed) and event.session == self.session:
+            self._active_route = event.route
+            self._known.clear_models()
+            if event.opening:
+                table = await self._routes()
+                if not event.route:
+                    await self._choosing_route(table)
+        elif isinstance(event, ModelSet) and event.session == self.session and self._active_route:
+            offered = await self._offered()
+            if self.choosing and not event.model and offered is not None:
+                _ = await self._choosing_model(offered)
+        elif isinstance(event, Persisted) and event.route == self._active_route:
+            _ = await self._offered()
+
+    async def _choosing_route(self, table: RouteTable | None) -> None:
         """Point this conversation at one of the program's endpoints, when nobody has already.
 
         The kernel has no default route, so the half that knows who is sitting in front of it picks: this
@@ -1342,7 +1354,6 @@ class App:
         This is not ``choosing``: that flag is about the *model*, which a kernel can ask somebody about at
         the moment a turn needs one. A route is needed before a prompt exists at all.
         """
-        table = await self._routes()
         names = [] if table is None else [one.name for one in table.routes]
         if not names or self._chosen:
             return
@@ -1402,7 +1413,7 @@ class App:
         self._awaiting.add(number)
         self._pointed.clear()
 
-    async def _choosing_model(self, event: ModelSet) -> int | None:
+    async def _choosing_model(self, table: ModelTable) -> int | None:
         """Choose a model for the conversation that just attached without one.
 
         Three ways, in this order: the pair this frontend remembers, when it is the same route and that
@@ -1416,11 +1427,6 @@ class App:
         when there is nobody the read is skipped — a script does not wait five seconds for candidates it
         cannot be shown — and the line says the word to type.
         """
-        if not self.choosing or event.session != self.session or event.model:
-            return None
-        table = await self._offered()
-        if table is None or not table.route:
-            return None
         names = [one.name for one in table.models]
         remembered = read_profile(self.profile) if self.profile is not None else Profile()
         if names and remembered.route == table.route and remembered.model in names:
@@ -1460,7 +1466,7 @@ class App:
             answer = await self.client.query(Models(session=self.session))
         except Unanswered:
             return None
-        if isinstance(answer, ModelTable):
+        if isinstance(answer, ModelTable) and answer.route == self._active_route:
             self._known.models(answer)
             self._retold()
             return answer

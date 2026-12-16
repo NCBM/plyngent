@@ -19,7 +19,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, final
 
-from plyngent.wire.event import Compacted, ModelSet, Pruned, SessionsListed, TurnFinished
+from plyngent.wire.event import Compacted, Pruned, SessionsListed, TurnFinished
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
@@ -54,9 +54,8 @@ class Known:
         """Take whatever one event says about the names this client can spell.
 
         The three here are the ones that carry an id a person types back: a turn's end is where a
-        conversation now stands, and a compaction or a prune is a place to continue from. A model the
-        kernel said it took is the other, and it is one word — the list is an answer
-        this client asked for (:meth:`models`), because no event on the lane carries it.
+        conversation now stands, and a compaction or a prune is a place to continue from. Model ids belong to a route,
+        so only the table that names that route supplies them.
         """
         if isinstance(event, SessionsListed):
             self.listed(event)
@@ -64,8 +63,6 @@ class Known:
             self._keep("entry", (event.ends_at,))
         elif isinstance(event, (Compacted, Pruned)):
             self._keep("entry", (event.entry,))
-        elif isinstance(event, ModelSet) and event.model:
-            self._keep("model", (event.model,))
 
     def listed(self, answer: SessionsListed) -> None:
         """Take one answer to ``ListSessions``: every conversation this journal holds."""
@@ -75,8 +72,13 @@ class Known:
         """Take one answer to ``Routes``: every endpoint this program may post to."""
         self._keep("route", (row.name for row in answer.routes))
 
+    def clear_models(self) -> None:
+        """Forget ids from the previous route even if the next query goes unanswered."""
+        _ = self._names.pop("model", None)
+
     def models(self, answer: ModelTable) -> None:
         """Take one answer to ``Models``: the ids this conversation's route offers, and the one it asks."""
+        self.clear_models()
         self._keep("model", (row.name for row in answer.models))
         self._keep("model", (answer.current,) if answer.current else ())
 
