@@ -796,7 +796,7 @@ class TurnRunner:
         """
         said = state.ctx.session.steers
         state.ctx.session.steers = []
-        said.extend(state.ctx.session.inbox)
+        said = [*said, *(one.prompt for one in state.ctx.session.inbox)]
         state.ctx.session.inbox.clear()
         for text in said:
             state = await self._append(state, User(text=text))

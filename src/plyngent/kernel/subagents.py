@@ -278,6 +278,20 @@ class Child:
 
 @final
 @dataclass(frozen=True, slots=True)
+class Delivery:
+    """One message handed to a child, and the conversation that handed it.
+
+    ``sender`` is filled in by the kernel and never by a caller: a tool is told which conversation it is
+    running in, so a message that named its own sender could name somebody else's.
+    """
+
+    id: str
+    sender: str
+    prompt: str
+
+
+@final
+@dataclass(frozen=True, slots=True)
 class OpenRequest:
     """What a conversation asks for when it opens a child: the task, and the words it is given.
 
@@ -333,7 +347,7 @@ class Nursery:
     conversation rather than about the connection that asked.
     """
 
-    __slots__ = ("_changed", "_children", "_next", "_quota", "_reclaiming", "_tallies", "_tasks")
+    __slots__ = ("_changed", "_children", "_next", "_quota", "_reclaiming", "_said", "_tallies", "_tasks")
 
     def __init__(self, quota: Quota) -> None:
         self._quota = quota
@@ -345,6 +359,7 @@ class Nursery:
         # One event per change, replaced when it fires: a waiter takes the event it is waiting on, so two
         # waiters never take one another's wake-up, and a change that happened while nobody waited is a
         # change somebody reads instead.
+        self._said = 0
         self._changed = asyncio.Event()
 
     @property
@@ -373,6 +388,11 @@ class Nursery:
         self._children.setdefault(parent, {})[number] = child
         self._touch()
         return Placement(self, parent, slot, child)
+
+    def delivery(self, sender: str, prompt: str) -> Delivery:
+        """One message for a child, with the identity the kernel gives it and the sender it came from."""
+        self._said += 1
+        return Delivery(id=f"m{self._said}", sender=sender, prompt=prompt)
 
     def find(self, parent: str, number: int) -> Child | None:
         """One child of *parent*, or ``None`` when this conversation has no child by that number."""

@@ -46,6 +46,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Mapping
 
     from plyngent.kernel.events import Human
+    from plyngent.kernel.subagents import Delivery
     from plyngent.kernel.toolresult import Effects
     from plyngent.wire.ask import AnyAnswer, AnyAsk
 
@@ -368,7 +369,7 @@ class Session(Component):
         self.pause_asked = []
         self.arriving = set()
         self.steers = []
-        self.inbox: list[str] = []
+        self.inbox: list[Delivery] = []
         """Parent messages survive the last steer boundary and start the next turn."""
         self._turns = {}
         self._state = {}

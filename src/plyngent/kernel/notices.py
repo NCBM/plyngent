@@ -273,9 +273,17 @@ class Notices:
         self._pending = {}
         self._said = {}
 
-    def child_failed(self, number: int, why: str) -> None:
-        """Several children can fail between two rounds of the parent."""
-        line = f"Subagent {number} failed: {why}"
+    def child_failed(self, number: int, why: str, *, mine: bool = True) -> None:
+        """Several children can fail between two rounds, and each line is about one of them.
+
+        ``mine`` is the difference between "your child failed" and "the task you handed over did not
+        finish": a conversation that sent work to a child it does not own is not held to its count.
+        """
+        line = (
+            f"Subagent {number} failed: {why}"
+            if mine
+            else f"Subagent {number} failed while handling your message: {why}"
+        )
         prior = self._pending.get(CHILDREN)
         self.say(CHILDREN, line if prior is None else f"{prior.text}\n{line}", summary="Subagent failure")
 

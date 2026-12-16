@@ -1893,8 +1893,9 @@ class Serving:
             placement.drop()
             raise
         child = nursery.settle(parent, placement.kept().number, State.RUNNING, session=session_id)
+        found.inbox.append(nursery.delivery(parent, request.prompt))
         giving = _ChildGiving(_reading_table(self.table()[0]))
-        task = asyncio.create_task(self._child(turned, giving, parent, child.number, request.prompt))
+        task = asyncio.create_task(self._child(turned, giving, parent, child.number))
         nursery.attach(parent, child.number, task, partial(self._stopping, turned))
         return child
 
@@ -1925,7 +1926,7 @@ class Serving:
         if session is None or (child.state not in ENDED and child.state is not State.RUNNING):
             msg = f"subagent {number} is {child.state}"
             raise RuntimeError(msg)
-        session.inbox.append(prompt)
+        session.inbox.append(nursery.delivery(parent, prompt))
         self._continue_child(parent, number)
 
     async def _stop_follow(self, session: Session) -> None:
@@ -1944,7 +1945,7 @@ class Serving:
             if owner is not None:
                 owner.notices.child_failed(number, type(error).__name__)
             return
-        await self._child(turned, giving, parent, number, session.inbox.pop(0))
+        await self._child(turned, giving, parent, number)
 
     async def dismiss(self, parent: str, number: int) -> Child:
         """Stop one child of *parent* and give its place back, once it has stopped.
@@ -1959,7 +1960,7 @@ class Serving:
             raise RuntimeError(msg)
         return await host.nursery.close(parent, number)
 
-    async def _child(self, turned: TurnCtx, giving: _ChildGiving, parent: str, number: int, prompt: str) -> None:
+    async def _child(self, turned: TurnCtx, giving: _ChildGiving, parent: str, number: int) -> None:
         """Run one child's first round to its end, and say where it ended.
 
         The state is moved here rather than by whoever reads the record, because a child that ends has
@@ -1968,8 +1969,10 @@ class Serving:
         child's work.
         """
         nursery = turned.host.nursery
+        session = turned.session
+        saying = session.inbox.pop(0)
         try:
-            end = await TurnRunner(turned, giving=giving).run(prompt)
+            end = await TurnRunner(turned, giving=giving).run(saying.prompt)
         except asyncio.CancelledError:
             nursery.ended(parent, number, State.CANCELLED)
             raise
@@ -1982,11 +1985,20 @@ class Serving:
                 return
             why = str(end.failure)
         nursery.ended(parent, number, State.FAILED, why)
-        child = nursery.find(parent, number)
-        owner = self._session(parent)
-        if owner is not None and child is not None and child.state is State.FAILED:
-            owner.notices.child_failed(number, why)
-            self._continue_child(parent, number)
+        self._failed(parent, number, why, saying.sender)
+        self._continue_child(parent, number)
+
+    def _failed(self, parent: str, number: int, why: str, sender: str) -> None:
+        """Tell the owner it failed and tell whoever handed it the work, once each.
+
+        A parent coordinating the count and a conversation waiting on its own task need different words: the
+        owner is told which child failed, and a sender that is not the owner is told that what it handed over
+        did not finish.
+        """
+        for who in dict.fromkeys((parent, sender)):
+            session = self._session(who)
+            if session is not None:
+                session.notices.child_failed(number, why, mine=who == parent)
 
     def _continue_child(self, parent: str, number: int) -> None:
         host = self._host()
