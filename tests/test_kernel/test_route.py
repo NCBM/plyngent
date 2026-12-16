@@ -17,12 +17,15 @@ arrives as it is written by *when* each frame was read, so the wait has to outla
 from __future__ import annotations
 
 import json
+import sqlite3
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 from typing import override
 
 import pytest
 
+from plyngent.kernel.diagnostics import Location, location
 from plyngent.kernel.failure import Failure, Retry
 from plyngent.kernel.lm import Caps, Route, Routes
 from plyngent.kernel.lm.caps import PromptUpdate, ToolUpdate
@@ -487,3 +490,33 @@ class _Held:
     def close(self) -> None:
         self._server.shutdown()
         self._server.server_close()
+
+
+async def test_debug_keeps_each_http_attempt_without_the_conversation(serve, tmp_path: Path) -> None:
+    site = serve()
+    base = site.says(Answer(status=429, body=b"{}"), _answered({}))
+    route = _route(base, attempts=(0.0,), secret="secret-credential")
+    path = tmp_path / "debug.db"
+    with location.set(Location(path, "main", 435, "e7")):
+        reply = await Posted(Routes([route])).respond(_request())
+    assert reply.text == "hello"
+    db = sqlite3.connect(path)
+    try:
+        rows = db.execute("SELECT status,http_status,sha256 FROM request ORDER BY rowid").fetchall()
+        assert [row[:2] for row in rows] == [("rate", 429), ("ok", 200)]
+        assert rows[0][2] == rows[1][2]
+        dump = "".join(db.iterdump())
+        assert "secret-credential" not in dump and "hello" not in dump
+    finally:
+        db.close()
+
+
+async def test_a_damaged_debug_database_leaves_the_answer_intact(serve, tmp_path: Path) -> None:
+    path = tmp_path / "debug.db"
+    _ = path.write_bytes(b"broken")
+    site = serve()
+    route = _route(site.says(_answered({})))
+    with location.set(Location(path, "main", 1, None)):
+        reply = await Posted(Routes([route])).respond(_request())
+    assert reply.text == "hello"
+    assert path.read_bytes() == b"broken"

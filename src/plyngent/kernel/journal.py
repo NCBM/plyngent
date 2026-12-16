@@ -971,9 +971,10 @@ class Journal(Component, Trail):
 
     _backend: Trail
 
-    def __init__(self, backend: Trail) -> None:
+    def __init__(self, backend: Trail, *, debug_path: Path | None = None) -> None:
         super().__init__()
         self._backend = backend
+        self.debug_path: Path | None = debug_path
 
     @override
     async def load(self) -> None:

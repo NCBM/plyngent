@@ -36,6 +36,7 @@ from msgspec.structs import replace as replaced
 from plyngent.kernel.budget import calibrated, estimate
 from plyngent.kernel.cancel import Cancelled
 from plyngent.kernel.deferral import Block, Deferral, decide
+from plyngent.kernel.diagnostics import Location, location
 from plyngent.kernel.documents import picture_media
 from plyngent.kernel.failure import Failure
 from plyngent.kernel.model import (
@@ -1265,7 +1266,10 @@ class TurnRunner:
         writes down. A model that cannot stream says one thing and no fragments, so this is
         one loop.
         """
-        reply = await state.ctx.round_scope().guard(self._answered(state, request))
+        ctx = state.ctx
+        path = ctx.host.trail.debug_path
+        with location.set(Location(path, ctx.session.session_id, ctx.turn_id, state.cursor) if path else None):
+            reply = await ctx.round_scope().guard(self._answered(state, request))
         if reply.usage.reported:
             await self._cost(state, reply, request)
         if reply.stop not in (Stop.DONE, Stop.CALLS):

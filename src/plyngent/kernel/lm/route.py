@@ -36,6 +36,7 @@ import niquests
 from msgspec import Struct
 from msgspec.structs import replace
 
+from plyngent.kernel.diagnostics import Attempt
 from plyngent.kernel.failure import Failure, Retry
 from plyngent.kernel.lm.caps import Caps, PromptUpdate, ToolUpdate
 from plyngent.kernel.lm.codec import FAILURE_STATUS, as_dict, as_list, as_text, decoded, of_status, refused
@@ -432,7 +433,7 @@ class Posted(Model):
         method is called at.
         """
         route, codec, body = self._prepared(request, streaming=False)
-        return await self._tried(route, codec, body)
+        return await self._tried(route, codec, body, request.model)
 
     @override
     def stream(self, request: Request) -> AsyncIterator[Delta | Reply]:
@@ -474,7 +475,7 @@ class Posted(Model):
             msgspec.json.encode(codec.encode(request, model=ask.model, caps=caps, cache=route.prefix_cache)),
         )
 
-    async def _tried(self, route: Route, codec: Codec, body: bytes) -> Reply:
+    async def _tried(self, route: Route, codec: Codec, body: bytes, model: str) -> Reply:
         """One attempt, and another while the kind of trouble is one the world can fix.
 
         The delays are the route's and the *decision* is the outcome table's: a timeout and a busy server
@@ -485,12 +486,18 @@ class Posted(Model):
         for wait in (0.0, *route.attempts):
             if wait:
                 await asyncio.sleep(wait)
+            attempt = Attempt()
             try:
-                return await self._once(route, codec, body)
+                await attempt.begin(body, route=route.name, model=model, dialect=route.dialect, streaming=False)
+                answer = await self._once(route, codec, body, attempt)
             except ModelFailed as failed:
+                await attempt.finish(str(failed.failure))
                 failure = failed
                 if OUTCOMES[failed.failure][1] is not Retry.SAME_CALL:
                     raise
+            else:
+                await attempt.finish("ok")
+                return answer
         assert failure is not None, "a loop with at least one attempt either answered or failed"
         raise failure
 
@@ -507,19 +514,24 @@ class Posted(Model):
         # all. Read twice, because the body is bytes by then.
         ask = route.asking(request.model)
         if ask is None or not ask.caps.stream or not codec.sse:
-            yield await self._tried(route, codec, body)
+            yield await self._tried(route, codec, body, request.model)
             return
         failure: ModelFailed | None = None
         for wait in (0.0, *route.attempts):
             if wait:
                 await asyncio.sleep(wait)
             shown = False
+            attempt = Attempt()
+            await attempt.begin(body, route=route.name, model=request.model, dialect=route.dialect, streaming=True)
             try:
-                async for piece in self._once_streamed(route, codec, body):
+                async for piece in self._once_streamed(route, codec, body, attempt):
+                    if not isinstance(piece, Delta):
+                        await attempt.finish("ok")
                     if isinstance(piece, Delta):
                         shown = True
                     yield piece
             except ModelFailed as failed:
+                await attempt.finish(str(failed.failure))
                 failure = failed
                 if shown or OUTCOMES[failed.failure][1] is not Retry.SAME_CALL:
                     raise
@@ -528,7 +540,7 @@ class Posted(Model):
         assert failure is not None, "a loop with at least one attempt either answered or failed"
         raise failure
 
-    async def _once(self, route: Route, codec: Codec, body: bytes) -> Reply:
+    async def _once(self, route: Route, codec: Codec, body: bytes, attempt: Attempt) -> Reply:
         """One request to one endpoint, as the answer or as the kind of trouble it met."""
         url = route.base.rstrip("/") + codec.endpoint
         async with niquests.AsyncSession() as session:
@@ -544,13 +556,16 @@ class Posted(Model):
             except niquests.RequestException as exc:
                 raise _trouble(exc, url=url, seconds=route.timeout) from exc
             status = int(getattr(response, "status_code", 0) or 0)
+            attempt.status = status
             if status >= FAILURE_STATUS:
                 raise refused(
                     codec, await _content(response), status=status, where=route.name, headers=response.headers
                 )
             return codec.decode(await _content(response))
 
-    async def _once_streamed(self, route: Route, codec: Codec, body: bytes) -> AsyncIterator[Delta | Reply]:
+    async def _once_streamed(
+        self, route: Route, codec: Codec, body: bytes, attempt: Attempt
+    ) -> AsyncIterator[Delta | Reply]:
         """One request, read as it arrives — the fragments first, and then the reply they make.
 
         A streamed answer's *refusal* is still a whole body: an endpoint that would not answer says so in
@@ -572,6 +587,7 @@ class Posted(Model):
             except niquests.RequestException as exc:
                 raise _trouble(exc, url=url, seconds=route.timeout) from exc
             status = int(getattr(response, "status_code", 0) or 0)
+            attempt.status = status
             if status >= FAILURE_STATUS:
                 raise refused(
                     codec, await _content(response), status=status, where=route.name, headers=response.headers

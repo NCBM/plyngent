@@ -375,6 +375,11 @@ class _Kernel:
                     Journal,
                     instance=qualifier,
                     args=(SqliteTrail(kept, checkpoint_rows=program.checkpoint_rows),),
+                    kwargs={
+                        "debug_path": kept.with_name("debug.db")
+                        if isinstance(kept, Path) and kept.name != "debug.db"
+                        else None
+                    },
                 ),
                 Declaration(
                     Documents,
