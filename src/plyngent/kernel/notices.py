@@ -68,7 +68,8 @@ terminals, because a terminal is a thing the model was holding and a group is a 
 again — and before the plan, because it changes which calls it may make.
 """
 
-DECLARED: tuple[str, ...] = (ELIDED, TERMINALS, BROUGHT, PROVIDERS, PLAN, LIMIT)
+CHILDREN = "children"
+DECLARED: tuple[str, ...] = (ELIDED, TERMINALS, BROUGHT, PROVIDERS, PLAN, CHILDREN, LIMIT)
 
 
 def marked(text: str) -> str:
@@ -271,6 +272,12 @@ class Notices:
         self.keys = tuple(keys)
         self._pending = {}
         self._said = {}
+
+    def child_failed(self, number: int, why: str) -> None:
+        """Several children can fail between two rounds of the parent."""
+        line = f"Subagent {number} failed: {why}"
+        prior = self._pending.get(CHILDREN)
+        self.say(CHILDREN, line if prior is None else f"{prior.text}\n{line}", summary="Subagent failure")
 
     def say(self, key: str, text: str, summary: str = "") -> None:
         """Note what *key* has to tell the model now, replacing whatever it last owed.

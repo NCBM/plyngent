@@ -377,6 +377,34 @@ async def test_a_parent_keeps_reading_the_other_child_after_one_of_them_answers(
         await story.close()
 
 
+async def test_a_child_failure_reaches_the_parent_as_a_notice(tmp_path: Path, transport: str) -> None:
+    from plyngent.kernel.model import Note
+    from tests.stories.driver import Story
+
+    def crash(_request: Request) -> Reply:
+        raise RuntimeError("private detail")
+
+    model = _TwoSided(
+        "inspect notes",
+        parent=[
+            calling("subagent_open", {"intention": "inspect", "prompt": "inspect notes"}),
+            calling("subagent_status", {"wait": 3}),
+            text("received"),
+        ],
+        child=[crash],
+    )
+    story = await Story.start(tmp_path / "workspace", transport=transport, model=model, journal=tmp_path / "journal.db")
+    try:
+        await story.require("subagent")
+        await story.type("investigate")
+        await story.until("received")
+        notes = [m.text for m in model.by_parent[-1].messages if isinstance(m, Note)]
+        assert any("Subagent 1 failed: RuntimeError" in line for line in notes)
+        assert "private detail" not in str(notes)
+    finally:
+        await story.close()
+
+
 def _read_snapshot(request: Request) -> Reply:
     result = request.messages[-1]
     assert isinstance(result, Result)

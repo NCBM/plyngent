@@ -1938,13 +1938,17 @@ class Serving:
             nursery.ended(parent, number, State.CANCELLED)
             raise
         except Exception as error:  # noqa: BLE001 — the record is the report, and a child never fails its parent's turn
-            # A task nobody awaits would otherwise lose the fault into the loop's own handler, where a parent
-            # reading the child's state would never see it. The failure's own name is what a parent can act on:
-            # one that is told only "failed" cannot tell a broken build from a task it wrote badly.
-            nursery.ended(parent, number, State.FAILED, type(error).__name__)
-            return
-        why = "" if end.failure is None else str(end.failure)
-        nursery.ended(parent, number, State.FAILED if end.failure is not None else State.COMPLETED, why)
+            why = type(error).__name__
+        else:
+            if end.failure is None:
+                nursery.ended(parent, number, State.COMPLETED)
+                return
+            why = str(end.failure)
+        nursery.ended(parent, number, State.FAILED, why)
+        child = nursery.find(parent, number)
+        owner = self._session(parent)
+        if owner is not None and child is not None and child.state is State.FAILED:
+            owner.notices.child_failed(number, why)
 
 
 @final
