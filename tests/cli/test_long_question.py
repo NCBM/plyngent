@@ -190,7 +190,7 @@ async def test_a_pager_that_cannot_start_still_shows_the_block(monkeypatch: pyte
         told = _stood(box)
         assert "echo line 40" in told, f"the block is on the screen either way: {told}"
         assert told.count("run this script? it is 40 lines [y/n]") == 1, "and the question stands once"
-        box.type(ENTER)
+        box.type(DOWN + ENTER)
         assert await asyncio.wait_for(asking, timeout=PATIENCE) == Agreed(accepted=False, by=By.HUMAN)
         await _done(terminal, drawing)
 
@@ -306,9 +306,11 @@ async def test_view_reads_the_text_and_gives_the_same_question_back(monkeypatch:
 
         assert "run this script? it is 40 lines [y/n]" in told, f"the question came back: {told}"
         assert told.count("run this script? it is 40 lines [y/n]") == 1, "and it stands once, not once per visit"
-        assert told[-3:] == ["  Yes", "  View", f"{POINTER} No"], "with every answer it had, the pointer where it stood"
-
+        assert told[-3:] == ["  Yes", f"{POINTER} View", "  No"]
         box.type(ENTER)
+        await box.settle()
+        assert not asking.done()
+        box.type(DOWN + ENTER)
         answer = await asyncio.wait_for(asking, timeout=PATIENCE)
         await box.settle()
 

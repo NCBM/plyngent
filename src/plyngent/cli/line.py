@@ -566,9 +566,9 @@ class PromptEditor:
         The block is not written above the prompt, which is the whole of what this shape is for: it is longer
         than the screen, and printing it would push the question off the top and leave the text in the
         scrollback after the answer. ``View`` is not one of the answers — it opens the text, gives the screen
-        back, and asks the same question again — so the pointer lands on the suggested answer every time and
-        a person who closes the pager without choosing has lost nothing.
+        back, and asks the same question again. Keeping View selected makes a repeated Enter safe.
         """
+        pointer = YES if question.default else NO
         while True:
             line = question_line(
                 question, focus=self._focus, width=self._screen.width, height=max(1, self._screen.cap - 1)
@@ -577,10 +577,11 @@ class PromptEditor:
                 question=line,
                 options=READ_OPTIONS,
                 multiple=False,
-                default=YES if question.default else NO,
+                default=pointer,
             )
             match took:
                 case Took.SAID | Took.STEERED if picked.value == VIEW:
+                    pointer = VIEW
                     reading = await self._screen.view(text=question.executable_code, language=question.language)
                     if reading is not Took.SAID:
                         return EndOfInput()
