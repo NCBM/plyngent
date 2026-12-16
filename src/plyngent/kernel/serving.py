@@ -1890,6 +1890,11 @@ class Serving:
             msg = f"the assembly admitted {session_id} without a conversation behind it"
             raise RuntimeError(msg)
         try:
+            owner = self._session(parent)
+            if owner is not None:
+                route, model = owner.route, owner.model
+                _ = await found.set_route(route)
+                _ = await found.set_model(model)
             turned = await found.begin_turn(asker=NoSink())
         except BaseException:
             placement.drop()

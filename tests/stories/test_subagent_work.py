@@ -207,6 +207,8 @@ async def test_a_parent_waits_for_the_child_it_opened_and_reads_where_it_ended(t
     this story is not a race: a status call that arrives early waits, and one that arrives late reads what
     the record already says.
     """
+    from plyngent.kernel.lm import Caps
+    from plyngent.kernel.lm.route import ModelEntry, Route
     from tests.stories.driver import Story
 
     task = "count the files in the workspace root"
@@ -223,6 +225,16 @@ async def test_a_parent_waits_for_the_child_it_opened_and_reads_where_it_ended(t
         tmp_path / "workspace",
         transport=transport,
         model=model,
+        routes=[
+            Route(
+                name="local",
+                dialect="messages",
+                base="http://local.invalid/v1",
+                models=(ModelEntry(name="big", caps=Caps(max_output=4096)),),
+            )
+        ],
+        route="local",
+        model_id="big",
         journal=tmp_path / "journal.db",
     )
     try:
@@ -232,6 +244,8 @@ async def test_a_parent_waits_for_the_child_it_opened_and_reads_where_it_ended(t
 
         await story.until("the child is done")
         await _until_asked(model, 4)
+        assert model.by_child[0].model == model.by_parent[0].model
+        assert model.by_child[0].route == model.by_parent[0].route
         told = model.by_parent[2].messages[-1].text
         assert "completed" in told, f"the wait answered with where the child ended: {told}"
         assert "count the files" in told, "and with the task it was given, which is what a parent recognises"
