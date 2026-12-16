@@ -276,6 +276,11 @@ class Child:
     The journal identity stays private when a member shares its number with the group.
     """
 
+    last_turn: str = ""
+
+    def with_outcome(self, outcome: str) -> Child:
+        return replace(self, last_turn=outcome)
+
     def settled(self, state: State) -> Child:
         """This record with its state moved, since a record is a value and a state moves by replacement."""
         return replace(self, state=state)

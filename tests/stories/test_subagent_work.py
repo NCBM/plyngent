@@ -727,6 +727,8 @@ async def test_restart_keeps_child_numbers_and_starts_a_fresh_count(tmp_path: Pa
             assert "0/4 open, 0 used" in answers[1]
             assert "1/4 open, 1 used" in answers[3] and f"{n}  completed" in answers[3]
             assert "evidence 1" in answers[4]
+            if n == 2:
+                assert "Last turn: completed" in answers[4]
         finally:
             await story.close()
 

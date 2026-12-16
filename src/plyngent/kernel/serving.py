@@ -87,7 +87,7 @@ from plyngent.kernel.trail import (
     transcript,
 )
 from plyngent.kernel.trail import Deleted as DeletedRecord
-from plyngent.kernel.turn import Paused, TurnEnd, TurnRunner, mend
+from plyngent.kernel.turn import FAILED, UNENDED, Paused, TurnEnd, TurnRunner, mend
 from plyngent.kernel.workspace import MAX_TREES, Workspace
 from plyngent.wire.command import (
     Cancel,
@@ -2018,6 +2018,19 @@ class Serving:
             return child, ()
         trail = host.trail
         head = await trail.head(child.session)
+        if child.state is State.CLOSED:
+            # A released place and the outcome of its last turn are independent facts.
+            entries = await trail.entries(child.session)
+            end = next((row.payload for row in reversed(entries) if row.turn), None)
+            if not isinstance(end, TurnEnded) or end.reason == UNENDED:
+                outcome = "interrupted"
+            elif end.failure or end.reason == FAILED:
+                outcome = f"failed: {end.failure or end.reason}"
+            elif end.reason:
+                outcome = f"cancelled: {end.reason}"
+            else:
+                outcome = "completed"
+            child = child.with_outcome(outcome)
         return child, () if head is None else await trail.derive(child.session, head.id)
 
     async def dismiss(self, parent: str, number: int) -> Child:

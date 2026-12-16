@@ -121,6 +121,8 @@ def _rows(mine: Mine, children: tuple[Child, ...]) -> list[str]:
 def _readout(child: Child, said: str) -> str:
     """One child's state, the task it was given, and what it last said: what a parent reads a child for."""
     lines = [f"Subagent {child.number} · {child.state}", f"Task: {child.intention}"]
+    if child.last_turn:
+        lines.append(f"Last turn: {child.last_turn}")
     if child.why:
         lines.append(f"Why: {child.why}")
     lines.extend(("", said or "It has not said anything yet."))
