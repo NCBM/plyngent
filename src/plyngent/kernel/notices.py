@@ -273,19 +273,24 @@ class Notices:
         self._pending = {}
         self._said = {}
 
+    def child_unread(self, number: int) -> None:
+        """A message the kernel took over and the child never read is not left waiting on nothing."""
+        self._child_line(f"Subagent {number} closed without reading your message")
+
+    def _child_line(self, line: str) -> None:
+        prior = self._pending.get(CHILDREN)
+        self.say(CHILDREN, line if prior is None else f"{prior.text}\n{line}", summary="Subagent news")
+
     def child_failed(self, number: int, why: str, *, mine: bool = True) -> None:
         """Several children can fail between two rounds, and each line is about one of them.
 
         ``mine`` is the difference between "your child failed" and "the task you handed over did not
         finish": a conversation that sent work to a child it does not own is not held to its count.
         """
-        line = (
-            f"Subagent {number} failed: {why}"
-            if mine
-            else f"Subagent {number} failed while handling your message: {why}"
-        )
-        prior = self._pending.get(CHILDREN)
-        self.say(CHILDREN, line if prior is None else f"{prior.text}\n{line}", summary="Subagent failure")
+        if mine:
+            self._child_line(f"Subagent {number} failed: {why}")
+        else:
+            self._child_line(f"Subagent {number} failed while handling your message: {why}")
 
     def say(self, key: str, text: str, summary: str = "") -> None:
         """Note what *key* has to tell the model now, replacing whatever it last owed.

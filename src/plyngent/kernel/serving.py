@@ -1944,11 +1944,9 @@ class Serving:
             giving = _ChildGiving(_reading_table(self.table()[0]), self)
             turned = await session.begin_turn(asker=NoSink(), begin_after=head.id if head else None)
         except Exception as error:  # noqa: BLE001 — report startup failure to the owner
-            session.inbox.clear()
+            self._failed(parent, number, type(error).__name__, ())
             session.host.nursery.ended(parent, number, State.FAILED, type(error).__name__)
-            owner = self._session(parent)
-            if owner is not None:
-                owner.notices.child_failed(number, type(error).__name__)
+            self._lost(session, number)
             return
         await self._child(turned, giving, parent, number)
 
@@ -1963,7 +1961,13 @@ class Serving:
         if host is None:
             msg = "no host is up, so no child can be stopped"
             raise RuntimeError(msg)
-        return await host.nursery.close(parent, number)
+        child = host.nursery.find(parent, number)
+        session = self._session(child.session) if child is not None and child.session else None
+        try:
+            return await host.nursery.close(parent, number)
+        finally:
+            if session is not None:
+                self._lost(session, number)
 
     async def _child(self, turned: TurnCtx, giving: _ChildGiving, parent: str, number: int) -> None:
         """Run one child's first round to its end, and say where it ended.
@@ -1989,21 +1993,35 @@ class Serving:
                 self._continue_child(parent, number)
                 return
             why = str(end.failure)
-        self._failed(parent, number, why, saying.sender)
+        taken = [one.sender for one in session.accepted]
+        self._failed(parent, number, why, (saying.sender, *taken))
         nursery.ended(parent, number, State.FAILED, why)
         self._continue_child(parent, number)
 
-    def _failed(self, parent: str, number: int, why: str, sender: str) -> None:
+    def _failed(self, parent: str, number: int, why: str, senders: tuple[str, ...]) -> None:
         """Tell the owner it failed and tell whoever handed it the work, once each.
 
         A parent coordinating the count and a conversation waiting on its own task need different words: the
         owner is told which child failed, and a sender that is not the owner is told that what it handed over
         did not finish.
         """
-        for who in dict.fromkeys((parent, sender)):
+        for who in dict.fromkeys((parent, *senders)):
             session = self._session(who)
             if session is not None:
                 session.notices.child_failed(number, why, mine=who == parent)
+
+    def _lost(self, session: Session, number: int) -> None:
+        """Tell every sender whose message will never be read, once each.
+
+        A message the kernel has taken over is a promise, so a child that closes with one still waiting is
+        the one case where nothing else would ever say what became of it.
+        """
+        taken = list(session.inbox)
+        session.inbox.clear()
+        for who in dict.fromkeys(one.sender for one in taken):
+            found = self._session(who)
+            if found is not None:
+                found.notices.child_unread(number)
 
     def _continue_child(self, parent: str, number: int) -> None:
         host = self._host()

@@ -370,6 +370,8 @@ class Session(Component):
         self.arriving = set()
         self.steers = []
         self.inbox: list[Delivery] = []
+        self.accepted: list[Delivery] = []
+        """What this conversation's current turn has taken up: the senders are told if it ends badly."""
         """Parent messages survive the last steer boundary and start the next turn."""
         self._turns = {}
         self._state = {}
@@ -822,6 +824,7 @@ class Session(Component):
                 f"no entry {begin_after!r} in session {self.session_id}: a turn can only continue an entry that exists"
             )
             raise ValueError(msg)
+        self.accepted = []
         # The last thing checked and the first thing taken: this turn's place among the ones the host is
         # running. A turn that finds none is refused, with nothing queued behind it.
         host.running.start()

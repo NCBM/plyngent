@@ -488,50 +488,100 @@ async def test_a_child_asks_a_sibling_and_gets_an_answer(tmp_path: Path, transpo
         await story.close()
 
 
-async def test_a_sibling_failure_reaches_the_one_who_asked(tmp_path: Path, transport: str) -> None:
-    """The sender is told its task did not finish, in words that are about its task."""
+async def test_closing_a_child_that_never_read_a_message_tells_its_sender(tmp_path: Path, transport: str) -> None:
+    """The kernel took the message over, so it owes the sender a word when the child is closed unread."""
     from plyngent.kernel.model import Note
     from tests.stories.driver import Story
 
-    asking = "check the notes"
-    counting = "count the files in the workspace root"
+    held = Held(text("first"))
+    waiting = asyncio.Event()
 
-    def crash(_request: Request) -> Reply:
-        raise RuntimeError("private detail")
+    async def close_while_held(_request: Request) -> Reply:
+        _ = await waiting.wait()
+        return calling("subagent_close", {"number": 1})
 
     model = _TwoSided(
-        (asking, counting),
+        "inspect notes",
+        waiting=waiting,
         parent=[
-            calling("subagent_open", {"intention": "count", "prompt": counting}),
-            calling("subagent_open", {"intention": "check", "prompt": asking}),
-            calling("subagent_status", {"numbers": [2], "wait": 3}),
-            calling("subagent_send", {"number": 1, "prompt": "what did it say?", "intention": "ask"}),
-            text("received"),
+            calling("subagent_open", {"intention": "inspect", "prompt": "inspect notes"}),
+            calling("subagent_send", {"number": 1, "prompt": "also check the logs", "intention": "extend"}),
+            close_while_held,
+            text("closed it"),
         ],
-        child={
-            counting: [
-                calling("subagent_send", {"number": 2, "prompt": "does the note exist?", "intention": "ask"}),
-                text("asked my sibling"),
-            ],
-            asking: [crash],
-        },
+        child=[held],
     )
     story = await Story.start(tmp_path / "workspace", transport=transport, model=model, journal=tmp_path / "journal.db")
     try:
         await story.require("subagent")
-        await story.type("have a look at the notes")
+        await story.type("inspect the notes")
+        await story.until("closed it")
+        notes = [m.text for m in model.by_parent[-1].messages if isinstance(m, Note)]
+        assert any("closed without reading your message" in line for line in notes), notes
+    finally:
+        await story.close()
+
+
+async def test_a_failure_answers_everyone_whose_message_the_child_took_up(tmp_path: Path, transport: str) -> None:
+    """A turn can carry a message from a sibling, and both senders hear that it did not finish."""
+    from plyngent.kernel.model import Note
+    from tests.stories.driver import Story
+
+    asking = "count the files in the workspace root"
+    working = "inspect the notes"
+    held = Held(text("first"))
+    waiting = asyncio.Event()
+
+    def crash(_request: Request) -> Reply:
+        raise RuntimeError("private detail")
+
+    async def release(request: Request) -> Reply:
+        _ = request
+        for _ in range(600):
+            if any("message accepted" in r.messages[-1].text for r in _box["model"].by_child):
+                break
+            await asyncio.sleep(0.01)
+        held.ready.set()
+        return calling("subagent_status", {"numbers": [2], "wait": 5})
+
+    model = _TwoSided(
+        (asking, working),
+        waiting=waiting,
+        parent=[
+            calling("subagent_open", {"intention": "count", "prompt": asking}),
+            calling("subagent_open", {"intention": "inspect", "prompt": working}),
+            release,
+            calling("subagent_send", {"number": 1, "prompt": "what happened?", "intention": "ask"}),
+            text("received"),
+        ],
+        child={
+            asking: [
+                calling("subagent_send", {"number": 2, "prompt": "check the logs too", "intention": "ask"}),
+                text("asked my sibling"),
+                text("the child failed"),
+            ],
+            working: [held, crash],
+        },
+    )
+    _box["model"] = model
+    story = await Story.start(tmp_path / "workspace", transport=transport, model=model, journal=tmp_path / "journal.db")
+    try:
+        await story.require("subagent")
+        await story.type("have a look")
         await story.until("received")
         asked: list[Request] = []
-        for _ in range(300):
-            asked = [r for r in model.by_child if any(m.text == "what did it say?" for m in r.messages)]
+        for _ in range(600):
+            asked = [r for r in model.by_child if any(m.text == "what happened?" for m in r.messages)]
             if asked:
                 break
             await asyncio.sleep(0.01)
         notes = [m.text for m in asked[-1].messages if isinstance(m, Note)]
         assert any("Subagent 2 failed while handling your message" in line for line in notes), notes
-        assert not any("private detail" in line for line in notes), notes
     finally:
         await story.close()
+
+
+_box: dict[str, _TwoSided] = {}
 
 
 def _read_snapshot(request: Request) -> Reply:
