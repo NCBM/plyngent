@@ -1873,11 +1873,16 @@ class Serving:
             raise RuntimeError(msg)
         nursery = host.nursery
         placement = nursery.begin(parent, intention=request.intention, branch=request.branch)
+        owner = self._session(parent)
+        if owner is not None:
+            try:
+                await owner.remember_child(placement.child.number)
+            except BaseException:
+                placement.drop()
+                raise
         if placement.cost is Room.ESCALATED:
             placement.drop()
             raise Escalation(nursery.tally(parent).opened, nursery.quota.openings)
-        # A name of its own for the journal, because a number is the parent's and starts again with the
-        # process: a child whose session id were its number would inherit the history of one that ended.
         session_id = f"{parent}/{placement.child.number}-{secrets.token_hex(3)}"
         try:
             _ = await self.assembly.admit(self._declaration(session_id))
@@ -1890,7 +1895,6 @@ class Serving:
             msg = f"the assembly admitted {session_id} without a conversation behind it"
             raise RuntimeError(msg)
         try:
-            owner = self._session(parent)
             if owner is not None:
                 route, model = owner.route, owner.model
                 _ = await found.set_route(route)
@@ -1904,6 +1908,8 @@ class Serving:
         giving = _ChildGiving(_reading_table(self.table()[0]), self)
         task = asyncio.create_task(self._child(turned, giving, parent, child.number))
         nursery.attach(parent, child.number, task, partial(self._stopping, turned))
+        if owner is not None:
+            await owner.remember_child(child.number, child)
         return child
 
     @staticmethod

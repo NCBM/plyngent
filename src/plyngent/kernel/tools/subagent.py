@@ -76,7 +76,7 @@ class ReadArgs(ToolArgs, kw_only=True):
 class ListArgs(ToolArgs, kw_only=True):
     """List open members of this group. Your own row is marked (you).
 
-    Open counts occupied places. Used counts all members opened, including those since closed.
+    Open counts occupied places. Used counts successful openings since kernel startup, including members since closed.
     """
 
 

@@ -35,6 +35,7 @@ from plyngent.kernel.host import Host  # noqa: TC001
 from plyngent.kernel.notices import PLAN, Notices
 from plyngent.kernel.reads import Reads
 from plyngent.kernel.redact import Redaction
+from plyngent.kernel.subagents import Child
 from plyngent.kernel.todos import Todos
 from plyngent.kernel.trail import Consent, Effect, StateChange
 from plyngent.kernel.turn import DEFAULT_PLAN_WAIT_EDIT_SECONDS
@@ -86,6 +87,8 @@ conversation wants a different answer from the one the program was started with.
 because it is the same question — under what conditions the plan keeps this conversation going — and a
 setting of its own because it moves alone: a person moves the floor without touching the switch.
 """
+
+CHILD_KEY = "child:"
 
 ROUTE = "route"
 """The key the session's route is written under: which of the host's endpoints answers it, and the epoch
@@ -391,6 +394,11 @@ class Session(Component):
         session's own facts are not the component's lifecycle.
         """
         return self._state.get(key)
+
+    async def remember_child(self, number: int, child: Child | None = None) -> None:
+        """Each reservation has its own key so concurrent openings may finish in either order."""
+        value = msgspec.json.encode(child).decode()
+        _ = await self.change(f"{CHILD_KEY}{number}", lambda _: (value, None))
 
     async def change[T](self, key: str, mutate: Callable[[str | None], tuple[str | None, T]]) -> T:
         """Read one setting, change it, write it back, and answer what *mutate* answered.
@@ -927,6 +935,11 @@ class Session(Component):
         """
         stored = await self.host.trail.state_of(self.session_id)
         self._state.update(stored)
+        for key, value in stored.items():
+            if key.startswith(CHILD_KEY):
+                number = int(key.removeprefix(CHILD_KEY))
+                child = msgspec.json.decode(value, type=Child | None)
+                self.host.nursery.restore(self.session_id, number, child)
         if stored or await self.host.trail.head(self.session_id) is not None:
             shown, epoch = _disclosure(self._state.get(DISCLOSURE))
             self._state[DISCLOSURE] = _disclosure_value(shown, epoch + 1)

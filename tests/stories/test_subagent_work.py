@@ -700,6 +700,37 @@ async def test_four_members_can_work_while_the_owner_is_running(tmp_path: Path, 
         await story.close()
 
 
+async def test_restart_keeps_child_numbers_and_starts_a_fresh_count(tmp_path: Path, transport: str) -> None:
+    from tests.stories.driver import Story
+
+    for n in (1, 2):
+        task = f"inspect {n}"
+        model = _TwoSided(
+            task,
+            parent=[
+                calling("subagent_list", {}),
+                calling("subagent_open", {"intention": "inspect", "prompt": task}),
+                calling("subagent_status", {"numbers": [n], "wait": 3}),
+                calling("subagent_read", {"number": 1}),
+                text(f"done {n}"),
+            ],
+            child=[text(f"evidence {n}")],
+        )
+        story = await Story.start(
+            tmp_path / "workspace", transport=transport, model=model, journal=tmp_path / "journal.db"
+        )
+        try:
+            await story.require("subagent")
+            await story.type(f"investigation {n}")
+            await story.until(f"done {n}")
+            answers = [r.messages[-1].text for r in model.by_parent]
+            assert "0/4 open, 0 used" in answers[1]
+            assert "1/4 open, 1 used" in answers[3] and f"{n}  completed" in answers[3]
+            assert "evidence 1" in answers[4]
+        finally:
+            await story.close()
+
+
 def _read_snapshot(request: Request) -> Reply:
     result = request.messages[-1]
     assert isinstance(result, Result)

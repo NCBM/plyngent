@@ -1,4 +1,4 @@
-"""How many subagents one conversation may have open, and how many it may ever open.
+"""How many subagents one conversation may have open, and when opening another needs consent.
 
 Two numbers count the same thing at two distances. A conversation that hands work to the same few
 children keeps four open and opens four; one whose model opens a child per question has a count that
@@ -7,7 +7,7 @@ climbs while the open number stays where it is, and that is the count worth putt
 enough: past that line every new child costs one at `DANGER`, because what is being agreed to is a
 conversation that keeps making more of them.
 
-**Refused, never queued**, for the reason :mod:`plyngent.kernel.running` refuses a fifth turn: a queued
+**Refused, never queued**, for the reason :mod:`plyngent.kernel.running` refuses a turn past its limit: a queued
 child is work the parent believes it has started, and the answer to "how many are open" would be a lie
 about what is being done.
 
@@ -148,7 +148,7 @@ class Slot:
 
 @final
 class Tally:
-    """One parent conversation's children, counted: how many stand open, and how many ever opened.
+    """One parent conversation's children, counted: how many stand open, and how many opened since startup.
 
     One value per conversation, held where the conversation is served, because a count is a fact about
     that conversation and about nothing else: two parents each have the quota, and a child never has one
@@ -175,7 +175,7 @@ class Tally:
 
     @property
     def opened(self) -> int:
-        """How many children this conversation has made, ever: the count ``open_quota`` is compared to."""
+        """Successful openings since kernel startup count towards ``open_quota``."""
         return self._opened
 
     @property
@@ -273,8 +273,7 @@ class Child:
     session: str = ""
     """The child's own conversation in the journal, or empty for one that never started one.
 
-    Not its number: a number is the parent's and starts again with the process, so a child whose session
-    were its number would inherit the history of one that ended before it.
+    The journal identity stays private when a member shares its number with the group.
     """
 
     def settled(self, state: State) -> Child:
@@ -414,6 +413,12 @@ class Nursery:
         self._children.setdefault(parent, {})[number] = child
         self._touch()
         return Placement(self, parent, slot, child)
+
+    def restore(self, parent: str, number: int, child: Child | None) -> None:
+        """A reservation survives restart even when startup left a gap in the numbering."""
+        self._next[parent] = max(self._next.get(parent, 0), number)
+        if child is not None:
+            _ = self._children.setdefault(parent, {}).setdefault(number, replace(child, state=State.CLOSED))
 
     def delivery(self, sender: str, prompt: str) -> Delivery:
         """One message for a child, with the identity the kernel gives it and the sender it came from."""
