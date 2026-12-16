@@ -130,6 +130,24 @@ async def test_a_block_past_the_screen_is_a_sentence_and_three_answers_and_no_te
         await _done(terminal, drawing)
 
 
+async def test_a_pager_that_cannot_start_still_shows_the_block(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A reading that never happened is the block written out, and the question is still the question."""
+    _pager(monkeypatch, "/nonexistent/pager-for-this-test")
+    with Screenbox(width=WIDTH, height=HEIGHT) as box:
+        terminal, drawing = await _terminal(box)
+        editor = PromptEditor(session="main", screen=terminal)
+        asking = asyncio.create_task(editor.ask(_asked()))
+        await box.settle()
+        box.type(UP + ENTER)
+        await box.settle()
+        told = _stood(box)
+        assert "echo line 40" in told, f"the block is on the screen either way: {told}"
+        assert told.count("run this script? it is 40 lines [y/n]") == 1, "and the question stands once"
+        box.type(ENTER)
+        assert await asyncio.wait_for(asking, timeout=PATIENCE) == Agreed(accepted=False, by=By.HUMAN)
+        await _done(terminal, drawing)
+
+
 async def test_withdrawal_reclaims_the_terminal_when_the_pager_ignores_term(monkeypatch: pytest.MonkeyPatch) -> None:
     script = (
         "import signal,time;signal.signal(signal.SIGTERM,signal.SIG_IGN);print('pager ready',flush=True);time.sleep(15)"

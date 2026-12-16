@@ -704,18 +704,26 @@ class Terminal:
         await self._ensure_going()
         program = _pager()
         if program is None:
-            rows = code_spans(text, language)
-            await self.tell(*(Shown("".join(one for _, one in row), "assistant", spans=row) for row in rows))
+            await self._written(text, language)
             return Took.SAID
         self._open()
         self._reading = True
         try:
-            return await self._read_by(program, text)
+            told = await self._read_by(program, text)
         finally:
             self._reading = False
             await self._close()
+        if told is None:
+            await self._written(text, language)
+            return Took.SAID
+        return told
 
-    async def _read_by(self, program: Sequence[str], text: str) -> Took:
+    async def _written(self, text: str, language: str) -> None:
+        """The block as rows, which is what a person gets when no program can hold a screen for them."""
+        rows = code_spans(text, language)
+        await self.tell(*(Shown("".join(one for _, one in row), "assistant", spans=row) for row in rows))
+
+    async def _read_by(self, program: Sequence[str], text: str) -> Took | None:
         """Borrow the terminal for one program, then take it back.
 
         The reading and being taken away are two things that can happen first, and both have to leave the
@@ -728,13 +736,13 @@ class Terminal:
             done, _ = await asyncio.wait({reading, ending}, return_when=asyncio.FIRST_COMPLETED)
             if ending in done:
                 return ending.result()[0]
-            return Took.SAID
+            return Took.SAID if reading.result() else None
         finally:
             _ = ending.cancel()
             _ = reading.cancel()
             _ = await asyncio.gather(reading, return_exceptions=True)
 
-    async def _running(self, program: Sequence[str], text: str) -> None:
+    async def _running(self, program: Sequence[str], text: str) -> bool:
         """Run the pager on the block with the terminal given over to it.
 
         The hand-over is the library's and does the whole job: it erases the frame this client is drawing,
@@ -748,14 +756,19 @@ class Terminal:
         """
         async with self.giving_way():
             where = _onto(self._app)
-            child = await asyncio.create_subprocess_exec(
-                *program,
-                stdin=asyncio.subprocess.PIPE,
-                stdout=where,
-                stderr=where,
-            )
+            try:
+                child = await asyncio.create_subprocess_exec(
+                    *program,
+                    stdin=asyncio.subprocess.PIPE,
+                    stdout=where,
+                    stderr=where,
+                )
+            except OSError:
+                return False
             try:
                 _ = await child.communicate(text.encode())
+            except OSError:
+                return False
             finally:
                 if child.returncode is None:
                     with suppress(ProcessLookupError):
@@ -767,6 +780,7 @@ class Terminal:
                         with suppress(ProcessLookupError):
                             child.kill()
                         _ = await child.wait()
+            return child.returncode in (0, -15)
 
     async def choose(
         self,
