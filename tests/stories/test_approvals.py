@@ -396,6 +396,24 @@ async def test_carrying_the_answers_into_the_copy_is_said_on_the_command(story_w
     assert (story.workspace / "notes.txt").read_text(encoding="utf-8") == "three"
 
 
+async def test_a_long_sed_invocation_keeps_every_argument_in_the_block(story_with: Scripted) -> None:
+    import shlex
+
+    argv = ["sed", *(word for n in range(120) for word in ("-e", f"s/word {n}/new {n}/g")), "a file"]
+    story = await story_with(
+        calling("execute", {"steps": [{"argv": argv}], "intention": "replace words"}), text("done")
+    )
+    await story.require("process")
+    await story.type("review replacements")
+    await story.answer("n")
+    await story.finished()
+    (asked,) = story.questions()
+    assert isinstance(asked, Confirmation)
+    assert "word 119" not in asked.prompt
+    assert shlex.split(asked.executable_code) == argv
+    assert asked.language == "sh"
+
+
 async def test_a_program_on_the_command_line_is_a_block_below_the_sentence(story_with: Scripted) -> None:
     """A ``-c`` program is a block, and a block is read under the question.
 

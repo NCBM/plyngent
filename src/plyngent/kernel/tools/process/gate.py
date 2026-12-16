@@ -294,11 +294,12 @@ async def agreed(
         about = Code(text=unread.text) if unread is not None else code or code_of(unwrap_command(argv).command)
         if not about.text and code is not None:
             about = code
+        title, block, language = _review(argv, verdict, where=where, code=about)
         answer = await _asked(
             env,
-            _review_prompt(argv, verdict, where=where, code=about),
-            text=about.text,
-            language=about.language,
+            title,
+            text=block,
+            language=language,
             plan=plan,
         )
         if not answer.accepted:
@@ -363,6 +364,8 @@ async def _asked(env: Env, prompt: str, *, plan: Plan, text: str = "", language:
     return as_agreed(await env.ask(question, at="gate"))
 
 
+PROMPT_COMMAND_LIMIT = 160
+
 PLACEHOLDER = "<script>"
 """What a question puts where a command line carries a program of its own.
 
@@ -401,13 +404,19 @@ def _denylist_prompt(entry: str, *, where: str) -> str:
     return f"Run {entry!r}{place}? it is on the command denylist"
 
 
-def _review_prompt(argv: list[str], verdict: NeedsHuman | NeedsReview, *, where: str, code: Code) -> str:
+def _review(argv: list[str], verdict: NeedsHuman | NeedsReview, *, where: str, code: Code) -> tuple[str, str, str]:
     """The question about a whole command line, saying what could not be judged and what else is on it."""
     place = f" {where}" if where else ""
     says = "; ".join(_reason_says(reason, code) for reason in verdict.reasons)
     if not isinstance(verdict, NeedsReview):
         says = f"{says} — and {', '.join(map(repr, verdict.keys))} is on the command denylist"
-    return f"Run {_spelled(argv, code)}{place}? {says}"
+    command = _spelled(argv, code)
+    if len(command) <= PROMPT_COMMAND_LIMIT and "\n" not in command:
+        return f"Run {command}{place}? {says}", code.text, code.language
+    title = f"Run the command below{place}? {says}"
+    if code.text and not code.spelled_at:
+        return title, f"{command}\n\n{code.text}", ""
+    return title, shlex.join(argv), "sh"
 
 
 def _reason_says(reason: Reason, code: Code) -> str:
