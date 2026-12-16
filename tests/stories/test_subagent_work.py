@@ -733,6 +733,105 @@ async def test_restart_keeps_child_numbers_and_starts_a_fresh_count(tmp_path: Pa
             await story.close()
 
 
+async def test_restart_continues_delivery_ids_instead_of_repeating_them(tmp_path: Path, transport: str) -> None:
+    """An id names one message for good, so a restarted kernel must not hand the same one out twice."""
+    from plyngent.kernel.model import Note
+    from tests.stories.driver import Story
+
+    task = "inspect"
+    first = _TwoSided(
+        task,
+        parent=[
+            calling("subagent_open", {"intention": "inspect", "prompt": task}),
+            calling("subagent_send", {"number": 1, "prompt": "again", "intention": "extend"}),
+            calling("subagent_status", {"numbers": [1], "wait": 3}),
+            text("first run"),
+        ],
+        child=[text("ready"), text("again")],
+    )
+    story = await Story.start(tmp_path / "workspace", transport=transport, model=first, journal=tmp_path / "journal.db")
+    try:
+        await story.require("subagent")
+        await story.type("start")
+        await story.until("first run")
+        assert any("Delivery m2 from" in m.text for r in first.by_child for m in r.messages)
+    finally:
+        await story.close()
+
+    second = _TwoSided(
+        "inspect",
+        parent=[
+            calling("subagent_open", {"intention": "inspect", "prompt": task}),
+            calling("subagent_send", {"number": 2, "prompt": "again", "intention": "extend"}),
+            calling("subagent_status", {"numbers": [2], "wait": 3}),
+            text("second run"),
+        ],
+        child={"inspect": [text("ready"), text("again")]},
+    )
+    story = await Story.start(
+        tmp_path / "workspace", transport=transport, model=second, journal=tmp_path / "journal.db"
+    )
+    try:
+        await story.require("subagent")
+        await story.type("start again")
+        await story.until("second run")
+        notes = [m.text for r in second.by_child for m in r.messages if isinstance(m, Note)]
+        assert any("Delivery m3 from" in line for line in notes), notes
+        assert any("Delivery m4 from" in line for line in notes), notes
+        assert not any("Delivery m1 from" in line or "Delivery m2 from" in line for line in notes), notes
+        listing = next(
+            r.messages[-1].text for r in reversed(second.by_parent) if r.messages[-1].text.startswith("Subagents:")
+        )
+        assert "2  completed" in listing and "1/4 open, 1 used" in listing, listing
+    finally:
+        await story.close()
+
+
+async def test_two_sends_in_one_round_leave_the_higher_delivery_count(tmp_path: Path, transport: str) -> None:
+    """The count is written by whoever finishes last, so it has to be a maximum and not a value."""
+    from plyngent.kernel.model import Note
+    from tests.stories.driver import Story
+
+    tasks = ("inspect one", "inspect two")
+    parent = [
+        *(calling("subagent_open", {"intention": task, "prompt": task}) for task in tasks),
+        calling("subagent_send", {"number": 1, "prompt": "again one", "intention": "extend"}),
+        calling("subagent_send", {"number": 2, "prompt": "again two", "intention": "extend"}),
+        calling("subagent_status", {"numbers": [1, 2], "wait": 3}),
+        text("first run"),
+    ]
+    first = _TwoSided(
+        tasks, parent=parent, child={"inspect one": [text("a"), text("b")], "inspect two": [text("c"), text("d")]}
+    )
+    story = await Story.start(tmp_path / "workspace", transport=transport, model=first, journal=tmp_path / "journal.db")
+    try:
+        await story.require("subagent")
+        await story.type("start")
+        await story.until("first run")
+    finally:
+        await story.close()
+
+    again = _TwoSided(
+        "inspect one",
+        parent=[
+            calling("subagent_open", {"intention": "inspect one", "prompt": "inspect one"}),
+            calling("subagent_status", {"numbers": [3], "wait": 3}),
+            text("second run"),
+        ],
+        child=[text("ready")],
+    )
+    story = await Story.start(tmp_path / "workspace", transport=transport, model=again, journal=tmp_path / "journal.db")
+    try:
+        await story.require("subagent")
+        await story.type("start again")
+        await story.until("second run")
+        notes = [m.text for r in again.by_child for m in r.messages if isinstance(m, Note)]
+        assert any("Delivery m5 from" in line for line in notes), notes
+        assert not any("Delivery m4 from" in line for line in notes), notes
+    finally:
+        await story.close()
+
+
 def _read_snapshot(request: Request) -> Reply:
     result = request.messages[-1]
     assert isinstance(result, Result)

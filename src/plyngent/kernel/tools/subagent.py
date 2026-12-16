@@ -212,7 +212,7 @@ async def tool_send(env: Env, args: SendArgs) -> ToolResult:
     if not args.prompt.strip():
         return ToolResult.of(Failure.ARGS, "a follow-up needs a prompt")
     try:
-        env.subagents.send(args.number, args.prompt)
+        await env.subagents.send(args.number, args.prompt)
     except LookupError as error:
         return ToolResult.of(Failure.MISSING, str(error))
     except RuntimeError as error:

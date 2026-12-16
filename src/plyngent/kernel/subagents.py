@@ -339,7 +339,7 @@ class Spawning(Protocol):
         """Make one child of *parent* and start its first round, or say why it was not made."""
         ...
 
-    def send(self, parent: str, number: int, prompt: str) -> None:
+    async def send(self, parent: str, number: int, prompt: str) -> None:
         """Accept a message for this child."""
         ...
 
@@ -391,6 +391,15 @@ class Nursery:
         # change somebody reads instead.
         self._said = 0
         self._changed = asyncio.Event()
+
+    @property
+    def said(self) -> int:
+        """How many messages have been handed to children: a delivery id is never used twice."""
+        return self._said
+
+    def reserve_deliveries(self, said: int) -> None:
+        """A restart continues the delivery numbering where the last kernel left it."""
+        self._said = max(self._said, said)
 
     @property
     def quota(self) -> Quota:

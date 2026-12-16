@@ -88,9 +88,9 @@ class Mine:
         """Make one child of this conversation and start its first round."""
         return await self._spawning.spawn(self._parent, request)
 
-    def send(self, number: int, prompt: str) -> None:
+    async def send(self, number: int, prompt: str) -> None:
         """Hand one message to a child of this group, and let the kernel see it delivered."""
-        self._spawning.send(self._parent, number, prompt)
+        await self._spawning.send(self._parent, number, prompt)
 
     def notice(self, reply_to: str, text: str) -> None:
         """Say something to a member of this group without starting its turn."""

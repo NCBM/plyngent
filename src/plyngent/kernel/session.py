@@ -89,6 +89,7 @@ setting of its own because it moves alone: a person moves the floor without touc
 """
 
 CHILD_KEY = "child:"
+SAID_KEY = "children:said"
 
 ROUTE = "route"
 """The key the session's route is written under: which of the host's endpoints answers it, and the epoch
@@ -399,6 +400,19 @@ class Session(Component):
         """Each reservation has its own key so concurrent openings may finish in either order."""
         value = msgspec.json.encode(child).decode()
         _ = await self.change(f"{CHILD_KEY}{number}", lambda _: (value, None))
+
+    async def remember_said(self, said: int) -> None:
+        """Written after the delivery exists, so a restart resumes rather than repeats an id.
+
+        Two sends in one round reach this out of order, so the higher of the two wins: a count that went
+        backwards would hand the same id out again after a restart.
+        """
+
+        def mutate(before: str | None) -> tuple[str, None]:
+            known = 0 if before is None else msgspec.json.decode(before)
+            return msgspec.json.encode(max(known, said)).decode(), None
+
+        _ = await self.change(SAID_KEY, mutate)
 
     async def change[T](self, key: str, mutate: Callable[[str | None], tuple[str | None, T]]) -> T:
         """Read one setting, change it, write it back, and answer what *mutate* answered.
@@ -935,6 +949,8 @@ class Session(Component):
         """
         stored = await self.host.trail.state_of(self.session_id)
         self._state.update(stored)
+        if SAID_KEY in stored:
+            self.host.nursery.reserve_deliveries(msgspec.json.decode(stored[SAID_KEY]))
         for key, value in stored.items():
             if key.startswith(CHILD_KEY):
                 number = int(key.removeprefix(CHILD_KEY))

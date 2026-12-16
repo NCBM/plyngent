@@ -187,7 +187,7 @@ if TYPE_CHECKING:
 
     from plyngent.kernel.model import AnyMessage
     from plyngent.kernel.session import TurnCtx
-    from plyngent.kernel.subagents import Spawning, Tally
+    from plyngent.kernel.subagents import Placement, Spawning, Tally
     from plyngent.kernel.toolspec import ToolSpec
     from plyngent.kernel.trail import Trail
     from plyngent.wire.command import OfferedTool, TreeCommand
@@ -1874,12 +1874,7 @@ class Serving:
         nursery = host.nursery
         placement = nursery.begin(parent, intention=request.intention, branch=request.branch)
         owner = self._session(parent)
-        if owner is not None:
-            try:
-                await owner.remember_child(placement.child.number)
-            except BaseException:
-                placement.drop()
-                raise
+        await self._reserved(owner, placement)
         if placement.cost is Room.ESCALATED:
             placement.drop()
             raise Escalation(nursery.tally(parent).opened, nursery.quota.openings)
@@ -1905,12 +1900,31 @@ class Serving:
             raise
         child = nursery.settle(parent, placement.kept().number, State.RUNNING, session=session_id)
         found.inbox.append(nursery.delivery(parent, request.prompt))
+        await self._remembered(owner, child, nursery.said)
         giving = _ChildGiving(_reading_table(self.table()[0]), self)
         task = asyncio.create_task(self._child(turned, giving, parent, child.number))
         nursery.attach(parent, child.number, task, partial(self._stopping, turned))
-        if owner is not None:
-            await owner.remember_child(child.number, child)
         return child
+
+    @staticmethod
+    async def _reserved(owner: Session | None, placement: Placement) -> None:
+        """Write the reservation down before the child exists, so a restart cannot hand its number out."""
+        if owner is None:
+            return
+        try:
+            await owner.remember_child(placement.child.number)
+        except BaseException:
+            placement.drop()
+            raise
+
+    @staticmethod
+    async def _remembered(owner: Session | None, child: Child | None, said: int) -> None:
+        """Write what a delivery and a child really are, once the child is there to be read again."""
+        if owner is None:
+            return
+        await owner.remember_said(said)
+        if child is not None:
+            await owner.remember_child(child.number, child)
 
     @staticmethod
     async def _stopping(turned: TurnCtx) -> None:
@@ -1924,7 +1938,7 @@ class Serving:
         _ = turned.cancel.fire(address, CancelReason.USER)
         _ = await turned.cancel.settle(address)
 
-    def send(self, parent: str, number: int, prompt: str) -> None:
+    async def send(self, parent: str, number: int, prompt: str) -> None:
         """Accept the message before yielding to the worker or a competing close."""
         host = self._host()
         if host is None:
@@ -1944,6 +1958,7 @@ class Serving:
             msg = f"subagent {number} is {child.state}"
             raise RuntimeError(msg)
         session.inbox.append(nursery.delivery(parent, prompt))
+        await self._remembered(self._session(group), None, nursery.said)
         self._continue_child(group, number)
 
     async def _stop_follow(self, session: Session) -> None:
