@@ -49,7 +49,7 @@ import shlex
 import shutil
 import sys
 import time
-from contextlib import asynccontextmanager, contextmanager
+from contextlib import asynccontextmanager, contextmanager, suppress
 from enum import StrEnum
 from typing import TYPE_CHECKING, cast
 
@@ -726,9 +726,9 @@ class Terminal:
         ending = asyncio.ensure_future(self._taken())
         try:
             done, _ = await asyncio.wait({reading, ending}, return_when=asyncio.FIRST_COMPLETED)
-            if reading in done:
-                return Took.SAID
-            return ending.result()[0]
+            if ending in done:
+                return ending.result()[0]
+            return Took.SAID
         finally:
             _ = ending.cancel()
             _ = reading.cancel()
@@ -758,8 +758,15 @@ class Terminal:
                 _ = await child.communicate(text.encode())
             finally:
                 if child.returncode is None:
-                    child.terminate()
-                    _ = await child.wait()
+                    with suppress(ProcessLookupError):
+                        child.terminate()
+                    try:
+                        async with asyncio.timeout(0.5):
+                            _ = await child.wait()
+                    except TimeoutError:
+                        with suppress(ProcessLookupError):
+                            child.kill()
+                        _ = await child.wait()
 
     async def choose(
         self,

@@ -130,6 +130,27 @@ async def test_a_block_past_the_screen_is_a_sentence_and_three_answers_and_no_te
         await _done(terminal, drawing)
 
 
+async def test_withdrawal_reclaims_the_terminal_when_the_pager_ignores_term(monkeypatch: pytest.MonkeyPatch) -> None:
+    script = (
+        "import signal,time;signal.signal(signal.SIGTERM,signal.SIG_IGN);print('pager ready',flush=True);time.sleep(15)"
+    )
+    _pager(monkeypatch, f"{shlex.quote(sys.executable)} -c {shlex.quote(script)}")
+    with Screenbox(width=WIDTH, height=HEIGHT) as box:
+        terminal, drawing = await _terminal(box)
+        editor = PromptEditor(session="main", screen=terminal)
+        asking = asyncio.create_task(editor.ask(_asked()))
+        await box.settle()
+        box.type(UP + ENTER)
+        async with asyncio.timeout(PATIENCE):
+            while "pager ready" not in "\n".join(_stood(box)):
+                await box.settle()
+        terminal.withdraw()
+        assert await asyncio.wait_for(asking, timeout=3) == Agreed(accepted=False, by=By.NOBODY)
+        await box.settle()
+        assert _stood(box).count("run this script? it is 40 lines [y/n]") == 1
+        await _done(terminal, drawing)
+
+
 async def test_a_reading_taken_away_does_not_ask_the_question_again(monkeypatch: pytest.MonkeyPatch) -> None:
     """A question withdrawn while its text is being read is gone: the reading ends and nothing re-asks it.
 
