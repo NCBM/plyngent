@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import asyncio
 import inspect
+import re
+from pathlib import Path
 from typing import TYPE_CHECKING, override
 
 from plyngent.kernel.model import Model, Reply, Result
@@ -18,7 +20,6 @@ from plyngent_creative.model import Held, calling, text
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
-    from pathlib import Path
 
     from plyngent.kernel.model import Request
 
@@ -110,6 +111,7 @@ async def test_a_child_runs_its_own_turn_with_a_table_that_only_reads(tmp_path: 
         child=[
             calling("listdir", {"path": "."}),
             calling("write_file", {"path": "made.txt", "content": "no"}),
+            calling("move_path", {"src": "notes.txt", "dst": "moved.txt", "intention": "rename notes"}),
             text("one file"),
         ],
     )
@@ -125,23 +127,134 @@ async def test_a_child_runs_its_own_turn_with_a_table_that_only_reads(tmp_path: 
         await story.type("who can count the files for me?")
 
         await story.until("the child is on it")
-        await _until_asked(model, 5)
-        assert len(model.by_child) == 3, "the child ran its own rounds, on its own conversation"
+        await _until_asked(model, 6)
+        assert len(model.by_child) == 4, "the child ran its own rounds, on its own conversation"
         assert len(model.by_parent) == 2, "and the parent's turn went on beside it"
 
         offered = {tool.name for tool in model.by_child[0].tools}
-        assert "listdir" in offered, "a child is given the tools it needs to read"
-        assert not offered & {"write_file", "edit_replace", "execute", "open_pty", "tool_require"}, (
-            f"and nothing that writes, runs, or opens more: {sorted(offered)}"
+        assert {"listdir", "write_file", "new_temporary_workspace"} <= offered, "a child can read and keep its own work"
+        assert not offered & {"execute", "open_pty", "tool_require", "request_directory_access"}, (
+            f"and nothing that runs, opens, or widens its reach: {sorted(offered)}"
         )
 
-        refused = model.by_child[2].messages[-1]
-        assert isinstance(refused, Result) and refused.status is not Status.OK, (
-            f"a call to a tool the child was not given is answered, not run: {refused.text}"
-        )
+        for request in model.by_child[2:]:
+            refused = request.messages[-1]
+            assert isinstance(refused, Result) and refused.status is not Status.OK
+        assert (story.workspace / "notes.txt").read_bytes() == b"hi"
+        assert not (story.workspace / "made.txt").exists()
+        assert not (story.workspace / "moved.txt").exists()
         assert "subagent 1" in model.by_parent[1].messages[-1].text, (
             "the parent was told the number it calls the child by"
         )
+    finally:
+        await story.close()
+
+
+async def test_a_child_writes_in_its_scratch_and_its_parent_reads_after_close(tmp_path: Path, transport: str) -> None:
+    """The delivery path: a member keeps its drafts, and the parent reviews them without editing them."""
+    from tests.stories.driver import Story
+
+    task = "write a draft"
+    made: list[Path] = []
+
+    def scratch(request: Request) -> Reply:
+        said = request.messages[-1]
+        assert isinstance(said, Result)
+        found = re.search(r"temporary workspace: (.+)", said.text)
+        assert found is not None, said.text
+        made.append(Path(found.group(1).strip()))
+        return calling("write_file", {"path": str(made[0] / "notes.txt"), "content": "hi"})
+
+    def review(_request: Request) -> Reply:
+        return calling("read", {"path": str(made[0] / "notes.txt")})
+
+    def change(_request: Request) -> Reply:
+        return calling("write_file", {"path": str(made[0] / "parent.txt"), "content": "no"})
+
+    model = _TwoSided(
+        task,
+        parent=[
+            calling("subagent_open", {"intention": "write a draft", "prompt": task}),
+            calling("subagent_status", {"numbers": [1], "wait": 1}),
+            review,
+            change,
+            calling("subagent_close", {"number": 1}),
+            review,
+            text("reviewed"),
+        ],
+        child=[calling("new_temporary_workspace", {"prefix": "member"}), scratch, text("ready")],
+    )
+    story = await Story.start(tmp_path / "workspace", transport=transport, model=model, journal=tmp_path / "journal.db")
+    try:
+        await story.require("subagent")
+        await story.type("make a draft for me")
+        await story.until("reviewed")
+        assert len(made) == 1
+        assert (made[0] / "notes.txt").read_text(encoding="utf-8") == "hi"
+        assert not (made[0] / "parent.txt").exists(), "the parent reviews its child's work without editing it"
+        answers = [request.messages[-1].text for request in model.by_parent if isinstance(request.messages[-1], Result)]
+        assert any("hi" in answer for answer in answers), answers
+        assert model.by_child[1].messages[-1].status is Status.OK, "a write in its own scratch needs no person"
+    finally:
+        await story.close()
+
+
+async def test_one_child_cannot_read_or_change_a_siblings_scratch(tmp_path: Path, transport: str) -> None:
+    """Siblings share a parent, and nothing else: the directory one was given stays its own."""
+    from tests.stories.driver import Story
+
+    made: list[Path] = []
+
+    def scratch(request: Request) -> Reply:
+        said = request.messages[-1]
+        assert isinstance(said, Result)
+        found = re.search(r"temporary workspace: (.+)", said.text)
+        assert found is not None, said.text
+        made.append(Path(found.group(1).strip()))
+        return calling("write_file", {"path": str(made[0] / "notes.txt"), "content": "hi"})
+
+    def probe(request: Request) -> Reply:
+        text = " ".join(message.text for message in request.messages if hasattr(message, "text"))
+        target = next(one for one in made if str(one) in text)
+        last = request.messages[-1]
+        if isinstance(last, Result) and last.tool == "read":
+            return calling("write_file", {"path": str(target / "notes.txt"), "content": "tampered"})
+        return calling("read", {"path": str(target / "notes.txt")})
+
+    def hand_over(_request: Request) -> Reply:
+        return calling(
+            "subagent_send",
+            {"number": 2, "prompt": f"try {made[0]}", "intention": "ask a sibling to probe"},
+        )
+
+    model = _TwoSided(
+        ("write a draft", "inspect sibling"),
+        parent=[
+            calling("subagent_open", {"intention": "write a draft", "prompt": "write a draft"}),
+            calling("subagent_status", {"numbers": [1], "wait": 1}),
+            calling("subagent_open", {"intention": "inspect sibling", "prompt": "inspect sibling"}),
+            hand_over,
+            calling("subagent_status", {"numbers": [2], "wait": 1}),
+            text("done"),
+        ],
+        child={
+            "write a draft": [calling("new_temporary_workspace", {"prefix": "one"}), scratch, text("ready")],
+            "inspect sibling": [text("ready for the path"), probe, probe, text("blocked")],
+        },
+    )
+    story = await Story.start(tmp_path / "workspace", transport=transport, model=model, journal=tmp_path / "journal.db")
+    try:
+        await story.require("subagent")
+        await story.type("compare two members")
+        await story.until("done")
+        assert len(made) == 1
+        assert (made[0] / "notes.txt").read_text(encoding="utf-8") == "hi"
+        probing = [
+            r for r in model.by_child if any(m.text == "inspect sibling" for m in r.messages if hasattr(m, "text"))
+        ]
+        outcomes = [r.messages[-1] for r in probing if isinstance(r.messages[-1], Result)]
+        assert len(outcomes) >= 2, outcomes
+        assert all(outcome.status is not Status.OK for outcome in outcomes), outcomes
     finally:
         await story.close()
 

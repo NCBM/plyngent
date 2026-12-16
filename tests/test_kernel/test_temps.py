@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import tempfile
 from pathlib import Path
 
@@ -161,7 +162,10 @@ async def test_a_parent_reads_a_child_scratch_and_changes_nothing_there(tmp_path
     """The parent reviews a deliverable; it does not edit the member's work in place."""
     workspace = Workspace(tmp_path / "ws")
     workspace.temps.relate("child", "parent")
+    workspace.temps.relate("other-child", "other-parent")
     made = await _create(workspace.temps, "notes", owner="child")
+    other = await _create(workspace.temps, "notes", owner="other-child")
+    parent_made = await _create(workspace.temps, "notes", owner="parent")
 
     assert workspace.resolve(made / "result.txt", AccessMode.READ, scratch="parent") == made / "result.txt"
     assert workspace.resolve(made / "result.txt", AccessMode.WRITE, scratch="child") == made / "result.txt"
@@ -172,6 +176,10 @@ async def test_a_parent_reads_a_child_scratch_and_changes_nothing_there(tmp_path
         _ = workspace.resolve(made / "result.txt", AccessMode.READ, scratch="sibling")
     with pytest.raises(ScratchRefused):
         _ = workspace.resolve(made / "result.txt", AccessMode.WRITE, scratch="parent", grants={made: AccessMode.WRITE})
+    with pytest.raises(ScratchRefused):
+        _ = workspace.resolve(other / "result.txt", AccessMode.READ, scratch="parent"), "another group is another owner"
+    with pytest.raises(ScratchRefused):
+        _ = workspace.resolve(parent_made / "private.txt", AccessMode.READ, scratch="child"), "a child does not read up"
 
 
 async def test_a_child_changes_only_its_own_scratch_even_when_the_root_is_temp(tmp_path) -> None:
@@ -184,6 +192,53 @@ async def test_a_child_changes_only_its_own_scratch_even_when_the_root_is_temp(t
     assert workspace.resolve(tmp_path / "main.txt", AccessMode.READ, scratch="child") == tmp_path / "main.txt"
     with pytest.raises(Confined):
         _ = workspace.resolve(tmp_path / "main.txt", AccessMode.WRITE, scratch="child")
+
+
+async def test_a_symlink_in_scratch_follows_the_target_that_the_child_may_reach(tmp_path) -> None:
+    """A link is not a name of its own: the path it points at is judged like the name it was called by."""
+    workspace = Workspace(tmp_path)
+    workspace.temps.relate("child", "parent")
+    workspace.temps.relate("sibling", "parent")
+    made = await _create(workspace.temps, owner="child")
+    other = await _create(workspace.temps, owner="sibling")
+    main = tmp_path / "main.txt"
+    _ = main.write_text("keep", encoding="utf-8")
+    theirs = other / "theirs.txt"
+    _ = theirs.write_text("secret", encoding="utf-8")
+    own = made / "own.txt"
+    _ = own.write_text("mine", encoding="utf-8")
+
+    to_main = made / "to-main.txt"
+    to_main.symlink_to(main)
+    to_sibling = made / "to-sibling.txt"
+    to_sibling.symlink_to(theirs)
+    to_own = made / "to-own.txt"
+    to_own.symlink_to(own)
+
+    with pytest.raises(ScratchRefused):
+        _ = workspace.resolve(to_sibling, AccessMode.READ, scratch="child")
+    with pytest.raises(Confined):
+        _ = workspace.resolve(to_main, AccessMode.WRITE, scratch="child")
+    assert workspace.resolve(to_own, AccessMode.READ, scratch="parent") == own
+    assert workspace.resolve(to_main, AccessMode.READ, scratch="child") == main
+
+
+async def test_a_hard_link_in_scratch_cannot_be_written_by_its_child(tmp_path) -> None:
+    """A hard link shares content with a file outside the scratch, so a write there would escape it."""
+    workspace = Workspace(tmp_path)
+    workspace.temps.relate("child", "parent")
+    made = await _create(workspace.temps, owner="child")
+    main = tmp_path / "main.txt"
+    _ = main.write_text("keep", encoding="utf-8")
+    linked = made / "linked.txt"
+    try:
+        os.link(main, linked)
+    except OSError as exc:
+        pytest.skip(f"hard links are unavailable here: {exc}")
+
+    assert workspace.resolve(linked, AccessMode.READ, scratch="child") == linked
+    with pytest.raises(Confined):
+        _ = workspace.resolve(linked, AccessMode.WRITE, scratch="child")
 
 
 def _two_hosts(tmp_path) -> Assembly:

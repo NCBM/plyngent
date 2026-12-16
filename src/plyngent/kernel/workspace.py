@@ -22,6 +22,7 @@ touch it, and a workspace whose directory was unmounted must not fail to exist.
 
 from __future__ import annotations
 
+import stat
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -235,7 +236,7 @@ class Workspace:
         access = self.temps.access_to(resolved, scratch, need)
         if access is False:
             raise ScratchRefused(resolved)
-        if self.temps.is_child(scratch) and need > AccessMode.READ and access is not True:
+        if self.temps.is_child(scratch) and need > AccessMode.READ and (access is not True or _hard_linked(resolved)):
             raise Confined(resolved)
         if access is None and not self.under_roots(resolved) and not covers(grants, resolved, need):
             raise OutsideWorkspace(
@@ -284,3 +285,12 @@ class Workspace:
             if pattern and pattern.replace("\\", "/") in text:
                 return pattern
         return None
+
+
+def _hard_linked(path: Path) -> bool:
+    """Whether *path* is a file with another link, which a scratch write could carry past its owner."""
+    try:
+        info = path.stat()
+    except OSError:
+        return False
+    return stat.S_ISREG(info.st_mode) and info.st_nlink > 1

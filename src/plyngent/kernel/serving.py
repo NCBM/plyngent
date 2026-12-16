@@ -2189,7 +2189,7 @@ class _ChildGiving:
 
 
 def _reading_table(parent: ToolTable) -> ToolTable:
-    """The table a child is given: what the parent has that reads the world and asks nobody.
+    """The table a child is given: what the parent has that reads the world, and files in its own scratch.
 
     Read as a property of each tool rather than as a list of names, because a list is what falls behind the
     catalog: a tool that changes nothing and reaches no keyboard, no terminal, no network and no client is
@@ -2198,11 +2198,27 @@ def _reading_table(parent: ToolTable) -> ToolTable:
 
     Everything kept is resident, so the whole set arrives in the child's first request. Disclosure is about a
     catalog too large to send; this one is a handful of tools, and a child spending a round asking for
-    ``fs`` would be spending a model request on what the parent already decided.
+    ``fs`` would be spending a model request on what the parent already decided. A writing tool is kept only
+    when the whole of its reach is a path, because the executor confines those to the child's scratch.
     """
     catalog = parent.catalog
     kept = tuple(spec for name in catalog.names() if (spec := catalog.get(name)) is not None and _child_may(spec))
     return ToolTable(catalog=ToolCatalog(kept, resident=[spec.name for spec in kept]), available=(), gone=())
+
+
+SCRATCH_WRITES = frozenset(
+    {
+        "new_temporary_workspace",
+        "write_file",
+        "edit_replace",
+        "edit_lineno",
+        "create_directory",
+        "copy_path",
+        "move_path",
+        "delete_path",
+    }
+)
+"""What a child may change: only tools whose entire reach is a path the executor confines to its scratch."""
 
 
 CONSULTS = frozenset({"subagent_send", "subagent_notice", "subagent_status", "subagent_list"})
@@ -2214,9 +2230,12 @@ opening and closing spend the owner's places, and a place is the owner's to spen
 
 
 def _child_may(spec: ToolSpec) -> bool:
-    """Whether one tool may be handed to a child: it changes nothing and reaches nobody but this machine."""
+    """Whether one tool may be handed to a child: it reaches nobody but this machine, and any writes it
+    makes are confined to the child's own scratch."""
     if spec.name in CONSULTS:
         return True
+    if spec.name in SCRATCH_WRITES:
+        return spec.uses == Res.PATHS
     if spec.mutates != Mutation.NONE:
         return False
     if spec.uses & (Res.EXEC | Res.PTY | Res.NET | Res.HUMAN | Res.CLIENT):

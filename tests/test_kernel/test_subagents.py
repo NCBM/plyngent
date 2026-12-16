@@ -19,8 +19,8 @@ from plyngent.kernel.subagents import (
 )
 
 
-def test_the_table_a_child_is_given_holds_what_only_reads() -> None:
-    """What a child may reach is read off each tool, so a tool that starts writing leaves the table by itself."""
+def test_the_table_a_child_is_given_holds_reads_and_its_own_scratch_writes() -> None:
+    """A child reaches its own scratch, and every tool that reaches past that leaves the table by itself."""
     from plyngent.kernel.catalog import BUILTIN, ToolCatalog, ToolTable
     from plyngent.kernel.serving import _reading_table
 
@@ -29,8 +29,9 @@ def test_the_table_a_child_is_given_holds_what_only_reads() -> None:
     kept = set(child.catalog.names())
 
     assert "listdir" in kept, "reading is what a child is for"
-    assert not kept & {"write_file", "edit_replace", "execute", "open_pty", "client_fetch"}, (
-        "a tool that writes, runs or reaches out is not handed to a child"
+    assert {"write_file", "edit_replace", "new_temporary_workspace"} <= kept, "its scratch is its own to fill"
+    assert not kept & {"execute", "open_pty", "client_fetch", "request_directory_access"}, (
+        "a tool that runs or reaches out is not handed to a child"
     )
     assert not kept & {"subagent_open", "subagent_close", "subagent_read"}, "a child does not spend its owner's places"
     assert {"subagent_send", "subagent_notice", "subagent_status"} <= kept, "a child asks, watches and reads"

@@ -510,6 +510,26 @@ class ToolExecutor:
             # is why a program cannot be used to write around the mode.
             return ToolResult.denied(DenialKind.RULE, _PLAN_STEP) if writing else None
         asking = spec.asking(args)
+        # A child's scratch is the range its writer was given, so ordinary changes there need no second
+        # question. Anything heavier still asks, and nobody can answer for a child.
+        writes = tuple(item.path for item in node.held if item.role is Role.WRITE)
+        confined = ctx.host.workspace.temps.is_child(ctx.session.session_id)
+        if (
+            confined
+            and asking.posture is Posture.ONCE
+            and not writing
+            and (
+                spec.name == "new_temporary_workspace"
+                or (
+                    writes
+                    and all(
+                        ctx.host.workspace.temps.access_to(path, ctx.session.session_id, AccessMode.WRITE) is True
+                        for path in writes
+                    )
+                )
+            )
+        ):
+            return None
         if node.refused or (asking.posture is Posture.AUTO and not writing):
             return None
         subjects, scoped = _subjects(ctx, spec, node.args, asking.remember, node.held)
