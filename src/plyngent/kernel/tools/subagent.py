@@ -194,6 +194,40 @@ async def tool_list(env: Env, _args: ListArgs) -> ToolResult:
     return ToolResult.ok("\n".join(_rows(env.nursery, env.session, env.nursery.listing(env.session))))
 
 
+class SendArgs(ToolArgs, kw_only=True):
+    """Send a follow-up to an open child. Acceptance transfers delivery to the kernel.
+
+    A busy child reads it at the next round boundary. A late message starts another turn.
+    Failures arrive as notices in this conversation.
+    """
+
+    number: int
+    prompt: str
+
+
+async def tool_send(env: Env, args: SendArgs) -> ToolResult:
+    if not args.prompt.strip():
+        return ToolResult.of(Failure.ARGS, "a follow-up needs a prompt")
+    try:
+        env.subagents.send(args.number, args.prompt)
+    except LookupError as error:
+        return ToolResult.of(Failure.MISSING, str(error))
+    except RuntimeError as error:
+        return ToolResult.of(Failure.BUSY, str(error))
+    return ToolResult.ok(f"message accepted for subagent {args.number}")
+
+
+SUBAGENT_SEND = ToolSpec(
+    name="subagent_send",
+    group=Group.SUBAGENT,
+    args=SendArgs,
+    run=tool_send,
+    uses=Res.SUBAGENT,
+    mutates=Mutation.SESSION,
+    intention=Intention.REQUIRED,
+)
+
+
 SUBAGENT_OPEN = ToolSpec(
     name="subagent_open",
     group=Group.SUBAGENT,
@@ -244,4 +278,11 @@ SUBAGENT_LIST = ToolSpec(
     mutates=Mutation.NONE,
 )
 
-SPECS: tuple[ToolSpec, ...] = (SUBAGENT_OPEN, SUBAGENT_READ, SUBAGENT_STATUS, SUBAGENT_CLOSE, SUBAGENT_LIST)
+SPECS: tuple[ToolSpec, ...] = (
+    SUBAGENT_OPEN,
+    SUBAGENT_SEND,
+    SUBAGENT_READ,
+    SUBAGENT_STATUS,
+    SUBAGENT_CLOSE,
+    SUBAGENT_LIST,
+)

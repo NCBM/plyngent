@@ -77,6 +77,9 @@ class _Mine:
         """Make one child of this conversation and start its first round."""
         return await self._spawning.spawn(self._parent, request)
 
+    def send(self, number: int, prompt: str) -> None:
+        self._spawning.send(self._parent, number, prompt)
+
     async def dismiss(self, number: int) -> Child:
         """Stop one child of this conversation and give its place back, once it has stopped."""
         return await self._spawning.dismiss(self._parent, number)

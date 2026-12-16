@@ -315,6 +315,10 @@ class Spawning(Protocol):
         """Make one child of *parent* and start its first round, or say why it was not made."""
         ...
 
+    def send(self, parent: str, number: int, prompt: str) -> None:
+        """Accept a message for this child."""
+        ...
+
     async def dismiss(self, parent: str, number: int) -> Child:
         """Cancel the round one child is running and give its place back, whatever it was doing."""
         ...
@@ -408,6 +412,15 @@ class Nursery:
         self._touch()
         return moved
 
+    def resume(self, parent: str, number: int) -> None:
+        """A follow-up keeps the original place and cumulative count."""
+        child = self._required(parent, number)
+        if child.state not in ENDED or (parent, number) in self._reclaiming:
+            msg = f"subagent {number} cannot resume"
+            raise RuntimeError(msg)
+        self._children[parent][number] = replace(child, state=State.RUNNING, why="")
+        self._touch()
+
     async def close(self, parent: str, number: int) -> Child:
         """Stop one child and give its place back, once it has actually stopped.
 
@@ -421,6 +434,7 @@ class Nursery:
             return found
         held = self._reclaiming.get((parent, number))
         if held is None:
+            self._children[parent][number] = found.settled(State.CLOSING)
             held = asyncio.create_task(self._reclaimed(parent, number, found))
             self._reclaiming[(parent, number)] = held
         return await asyncio.shield(held)

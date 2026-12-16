@@ -72,7 +72,7 @@ from plyngent.kernel.retry import again, waiting
 from plyngent.kernel.running import TooManyTurns
 from plyngent.kernel.session import Session
 from plyngent.kernel.space import point, unpoint
-from plyngent.kernel.subagents import Child, Escalation, OpenRequest, Room, State
+from plyngent.kernel.subagents import ENDED, Child, Escalation, OpenRequest, Room, State
 from plyngent.kernel.toolspec import Mutation, Res
 from plyngent.kernel.trail import (
     BY_PERSON,
@@ -1910,6 +1910,42 @@ class Serving:
         _ = turned.cancel.fire(address, CancelReason.USER)
         _ = await turned.cancel.settle(address)
 
+    def send(self, parent: str, number: int, prompt: str) -> None:
+        """Accept the message before yielding to the worker or a competing close."""
+        host = self._host()
+        if host is None:
+            msg = "host unavailable"
+            raise RuntimeError(msg)
+        nursery = host.nursery
+        child = nursery.find(parent, number)
+        if child is None:
+            msg = f"no subagent {number} belongs to this conversation"
+            raise LookupError(msg)
+        session = self._session(child.session) if child.session else None
+        if session is None or (child.state not in ENDED and child.state is not State.RUNNING):
+            msg = f"subagent {number} is {child.state}"
+            raise RuntimeError(msg)
+        session.inbox.append(prompt)
+        self._continue_child(parent, number)
+
+    async def _stop_follow(self, session: Session) -> None:
+        for turn in session.turns():
+            await self._stopping(turn)
+
+    async def _follow(self, session: Session, parent: str, number: int) -> None:
+        try:
+            head = await session.host.trail.head(session.session_id)
+            giving = _ChildGiving(_reading_table(self.table()[0]))
+            turned = await session.begin_turn(asker=NoSink(), begin_after=head.id if head else None)
+        except Exception as error:  # noqa: BLE001 — report startup failure to the owner
+            session.inbox.clear()
+            session.host.nursery.ended(parent, number, State.FAILED, type(error).__name__)
+            owner = self._session(parent)
+            if owner is not None:
+                owner.notices.child_failed(number, type(error).__name__)
+            return
+        await self._child(turned, giving, parent, number, session.inbox.pop(0))
+
     async def dismiss(self, parent: str, number: int) -> Child:
         """Stop one child of *parent* and give its place back, once it has stopped.
 
@@ -1942,6 +1978,7 @@ class Serving:
         else:
             if end.failure is None:
                 nursery.ended(parent, number, State.COMPLETED)
+                self._continue_child(parent, number)
                 return
             why = str(end.failure)
         nursery.ended(parent, number, State.FAILED, why)
@@ -1949,6 +1986,20 @@ class Serving:
         owner = self._session(parent)
         if owner is not None and child is not None and child.state is State.FAILED:
             owner.notices.child_failed(number, why)
+            self._continue_child(parent, number)
+
+    def _continue_child(self, parent: str, number: int) -> None:
+        host = self._host()
+        if host is None:
+            return
+        child = host.nursery.find(parent, number)
+        if child is None or child.state not in ENDED:
+            return
+        session = self._session(child.session)
+        if session is not None and session.inbox:
+            host.nursery.resume(parent, number)
+            task = asyncio.create_task(self._follow(session, parent, number))
+            host.nursery.attach(parent, number, task, partial(self._stop_follow, session))
 
 
 @final

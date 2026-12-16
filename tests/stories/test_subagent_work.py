@@ -405,6 +405,49 @@ async def test_a_child_failure_reaches_the_parent_as_a_notice(tmp_path: Path, tr
         await story.close()
 
 
+async def test_send_joins_a_busy_child_and_resumes_it_afterwards(tmp_path: Path, transport: str) -> None:
+    from tests.stories.driver import Story
+
+    held = Held(text("first"))
+    waiting = asyncio.Event()
+
+    async def steer(_request: Request) -> Reply:
+        _ = await waiting.wait()
+        return calling("subagent_send", {"number": 1, "prompt": "check again", "intention": "verify"})
+
+    def release(_request: Request) -> Reply:
+        held.ready.set()
+        return calling("subagent_status", {"wait": 3})
+
+    model = _TwoSided(
+        "inspect notes",
+        waiting=waiting,
+        parent=[
+            calling("subagent_open", {"intention": "inspect", "prompt": "inspect notes"}),
+            steer,
+            release,
+            calling("subagent_send", {"number": 1, "prompt": "summarize", "intention": "report"}),
+            calling("subagent_status", {"wait": 3}),
+            calling("subagent_read", {"number": 1}),
+            text("received"),
+        ],
+        child=[held, text("verified"), text("final report")],
+    )
+    story = await Story.start(tmp_path / "workspace", transport=transport, model=model, journal=tmp_path / "journal.db")
+    try:
+        await story.require("subagent")
+        await story.type("investigate")
+        await story.until("received")
+        answers = [r.messages[-1].text for r in model.by_parent]
+        assert "accepted" in answers[2] and "accepted" in answers[4]
+        assert "1/4 open, 1 opened" in answers[5]
+        assert "final report" in answers[6]
+        history = [m.text for m in model.by_child[-1].messages]
+        assert history.count("check again") == history.count("summarize") == 1
+    finally:
+        await story.close()
+
+
 def _read_snapshot(request: Request) -> Reply:
     result = request.messages[-1]
     assert isinstance(result, Result)

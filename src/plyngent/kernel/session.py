@@ -368,6 +368,8 @@ class Session(Component):
         self.pause_asked = []
         self.arriving = set()
         self.steers = []
+        self.inbox: list[str] = []
+        """Parent messages survive the last steer boundary and start the next turn."""
         self._turns = {}
         self._state = {}
         self._lock = asyncio.Lock()
