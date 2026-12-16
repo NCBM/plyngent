@@ -19,6 +19,7 @@ import pytest
 
 from plyngent.cli.line import PromptEditor
 from plyngent.cli.menu import POINTER
+from plyngent.cli.render import read_on_its_own
 from plyngent.cli.terminal import Terminal, Took
 from plyngent.wire.ask import Agreed, By, Confirmation
 from tests.cli.screenbox import SUPPORTED, Screenbox
@@ -128,6 +129,15 @@ async def test_a_block_past_the_screen_is_a_sentence_and_three_answers_and_no_te
         terminal.take_back()
         _ = await asyncio.gather(asking, return_exceptions=True)
         await _done(terminal, drawing)
+
+
+async def test_one_command_line_past_the_screen_is_read_on_its_own_too() -> None:
+    """The block is rows a person scrolls past, so one line wider than the screen is a screenful."""
+    long_line = "echo " + " ".join(f"argument{number:03d}" for number in range(200))
+    asking = Confirmation(prompt="run this?", executable_code=long_line, severity=None, default=None)
+    assert read_on_its_own(asking), "sixty screenfuls of one line is not a sentence to read under"
+    short = Confirmation(prompt="run this?", executable_code="echo hi", severity=None, default=None)
+    assert read_on_its_own(short) is False
 
 
 async def test_a_pager_that_cannot_start_still_shows_the_block(monkeypatch: pytest.MonkeyPatch) -> None:

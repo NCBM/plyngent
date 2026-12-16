@@ -34,6 +34,7 @@ from typing import TYPE_CHECKING, Literal, assert_never
 
 from msgspec.structs import replace
 from prompt_toolkit.styles import Style
+from prompt_toolkit.utils import get_cwidth
 from pygments.lexers import get_lexer_by_name  # pyright: ignore[reportUnknownVariableType] — untyped library
 from pygments.styles import get_style_by_name  # pyright: ignore[reportUnknownVariableType]
 from pygments.util import ClassNotFound
@@ -1764,7 +1765,16 @@ def read_on_its_own(ask: AnyAsk) -> bool:
     top and leaves the terminal's scrollback holding what nobody asked for. Past the threshold the sentence
     goes up alone, with the block's length in it and a way to read the whole of it.
     """
-    return len(code_lines(ask)) > LONG_BLOCK
+    return screen_rows(ask) > LONG_BLOCK
+
+
+def screen_rows(ask: AnyAsk, *, width: int = DEFAULT_WIDTH) -> int:
+    """How many rows the block takes on a screen this wide, which is what a person scrolls past.
+
+    A single line longer than the screen is a screenful of rows however few lines it is, so counting lines
+    would let one long command push the sentence off the top.
+    """
+    return sum(max(1, -(-sum(get_cwidth(one) for one in line) // max(1, width))) for line in code_lines(ask))
 
 
 def _how_long(ask: Confirmation) -> str:
@@ -1773,7 +1783,7 @@ def _how_long(ask: Confirmation) -> str:
     The number is what tells a person whether opening the whole text is worth a keystroke. A block that
     fits under the sentence says nothing here: its rows are the count.
     """
-    return f" it is {len(code_lines(ask))} lines" if read_on_its_own(ask) else ""
+    return f" it is {screen_rows(ask)} lines" if read_on_its_own(ask) else ""
 
 
 def _many(ask: Selection) -> str:
