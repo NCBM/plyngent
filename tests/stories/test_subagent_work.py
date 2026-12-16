@@ -29,17 +29,25 @@ type Step = Reply | Held | Callable[[Request], Reply | Awaitable[Reply]]
 class _TwoSided(Model):
     """A parent and the child it opens, answered by which of the two is asking.
 
-    ``task`` is the prompt the child is started with, and the one message that tells the two apart: it is the
-    child's first message, compared whole, so a person's line that happens to mention the same words is still
-    the parent's. A call's arguments are never a message's text, so the parent's history does not carry it.
+    ``task`` is the prompt a child is started with — one, or one per child — and the one message that tells
+    them apart: it is the child's first message, compared whole, so a person's line that happens to mention
+    the same words is still the parent's. A call's arguments are never a message's text, so the parent's
+    history does not carry it.
     """
 
     def __init__(
-        self, task: str, *, parent: list[Step], child: list[Step], waiting: asyncio.Event | None = None
+        self,
+        task: str | tuple[str, ...],
+        *,
+        parent: list[Step],
+        child: list[Step] | dict[str, list[Step]],
+        waiting: asyncio.Event | None = None,
     ) -> None:
-        self._task = task
+        self._tasks = (task,) if isinstance(task, str) else tuple(task)
         self._parent = list(parent)
-        self._child = list(child)
+        self._child = (
+            {self._tasks[0]: list(child)} if isinstance(child, list) else {who: list(one) for who, one in child.items()}
+        )
         self.asked: list[tuple[str, Request]] = []
         self.waiting = asyncio.Event() if waiting is None else waiting
         """Set the moment a held reply is being waited on, which is how a story orders a close after it."""
@@ -49,7 +57,7 @@ class _TwoSided(Model):
     @property
     def by_child(self) -> list[Request]:
         """Every request the child made, in the order it made them."""
-        return [request for who, request in self.asked if who == "child"]
+        return [request for who, request in self.asked if who != "parent"]
 
     @property
     def by_parent(self) -> list[Request]:
@@ -59,9 +67,9 @@ class _TwoSided(Model):
     @override
     async def respond(self, request: Request) -> Reply:
         """Answer the next reply of whichever conversation this is, or fail loudly if it was not scripted."""
-        mine = "child" if any(one.text == self._task for one in request.messages) else "parent"
+        mine = next((one for one in self._tasks if any(said.text == one for said in request.messages)), "parent")
         self.asked.append((mine, request))
-        steps = self._child if mine == "child" else self._parent
+        steps = self._parent if mine == "parent" else self._child[mine]
         if not steps:
             msg = f"the {mine} was asked more times than the story scripted"
             raise AssertionError(msg)
@@ -229,6 +237,150 @@ async def test_a_parent_waits_for_the_child_it_opened_and_reads_where_it_ended(t
         assert "count the files" in told, "and with the task it was given, which is what a parent recognises"
     finally:
         await story.close()
+
+
+async def test_a_parent_reads_what_its_child_said_and_reads_it_again_after_closing(
+    tmp_path: Path, transport: str
+) -> None:
+    """The report is the last thing the child said, and closing gives the place back without taking it away.
+
+    Both reads answer the same, because closing is about the place and not about the work: a parent that
+    has finished with a child can hand its place back and still come back for what it said.
+    """
+    from tests.stories.driver import Story
+
+    task = "count the files in the workspace root"
+    model = _TwoSided(
+        task,
+        parent=[
+            calling("subagent_open", {"intention": "count the files", "prompt": task}),
+            calling("subagent_status", {"numbers": [1], "wait": 5.0}),
+            calling("subagent_read", {"number": 1}),
+            calling("subagent_close", {"number": 1}),
+            calling("subagent_read", {"number": 1}),
+            _read_snapshot,
+            text("the child counted one file"),
+        ],
+        child=[text("there is one file")],
+    )
+    story = await Story.start(
+        tmp_path / "workspace",
+        transport=transport,
+        model=model,
+        journal=tmp_path / "journal.db",
+    )
+    try:
+        await story.require("subagent")
+        await story.type("how many files are there?")
+
+        await story.until("the child counted one file")
+        await _until_asked(model, 6)
+        before = model.by_parent[3].messages[-1].text
+        after = model.by_parent[5].messages[-1].text
+
+        assert "there is one file" in before, f"the read answers with what the child said: {before}"
+        assert "Subagent 1" in before and "completed" in before, f"and with where it stands: {before}"
+        assert task in model.by_parent[6].messages[-1].text
+        kept = model.by_parent[3].messages[-1]
+        assert kept.documents, f"and the whole of it is kept as a document to read on from: {kept!r}"
+        assert "there is one file" in after, f"a closed child still reads the same: {after}"
+        assert "closed" in after, f"and says that it is closed: {after}"
+    finally:
+        await story.close()
+
+
+async def test_a_parent_keeps_reading_the_other_child_after_one_of_them_answers(tmp_path: Path, transport: str) -> None:
+    """The first child stays busy while the parent collects the second child's evidence."""
+    from tests.stories.driver import Story
+
+    counting = "count the files in the workspace root"
+    notes = "read the notes and say what they say"
+    held = Held(text("there is one file"))
+    waiting = asyncio.Event()
+    snapshots: list[str] = []
+
+    async def open_second(_request: Request) -> Reply:
+        _ = await waiting.wait()
+        return calling("subagent_open", {"intention": "read the notes", "prompt": notes})
+
+    def remember(request: Request) -> Reply:
+        result = request.messages[-1]
+        assert isinstance(result, Result)
+        snapshots.append(result.documents[0])
+        if len(snapshots) == 1:
+            return calling("subagent_read", {"number": 2})
+        return calling("subagent_close", {"number": 2})
+
+    def evidence(_request: Request) -> Reply:
+        return calling("search", {"document_id": snapshots[1], "pattern": "quartz"})
+
+    def resume(_request: Request) -> Reply:
+        held.ready.set()
+        return calling("subagent_status", {"numbers": [1], "wait": 5.0})
+
+    def earlier(_request: Request) -> Reply:
+        return calling("read", {"document_id": snapshots[0]})
+
+    model = _TwoSided(
+        (counting, notes),
+        parent=[
+            calling("subagent_open", {"intention": "count the files", "prompt": counting}),
+            open_second,
+            calling("subagent_status", {"numbers": [1, 2], "wait": 5.0}),
+            calling("subagent_read", {"number": 1}),
+            remember,
+            remember,
+            evidence,
+            resume,
+            calling("subagent_read", {"number": 1}),
+            _read_snapshot,
+            earlier,
+            calling("subagent_close", {"number": 1}),
+            calling("subagent_list", {}),
+            calling(
+                "run_toolscript",
+                {
+                    "tools": ["subagent_read", "read"],
+                    "intention": "collect both reports",
+                    "code": "for n in (1, 2):\n    r = subagent_read(number=n)\n"
+                    "    print(read(document_id=r.documents[0]))",
+                },
+            ),
+            text("both children answered"),
+        ],
+        child={counting: [held], notes: [calling("read", {"path": "notes.txt"}), text("the notes say hello")]},
+        waiting=waiting,
+    )
+    story = await Story.start(
+        tmp_path / "workspace",
+        transport=transport,
+        model=model,
+        journal=tmp_path / "journal.db",
+    )
+    try:
+        _ = (story.workspace / "notes.txt").write_text("quartz", encoding="utf-8")
+        await story.require("subagent")
+        await story.require("document")
+        await story.require("code")
+        await story.type("how many files are there, and what do the notes say?")
+
+        await story.until("both children answered")
+        answers = [r.messages[-1].text for r in model.by_parent]
+        assert "1  running" in answers[3] and "2  completed" in answers[3]
+        assert "the notes say hello" in answers[5]
+        assert "quartz" in answers[7]
+        assert "there is one file" in answers[10] and notes not in answers[10]
+        assert counting in answers[11] and "there is one file" not in answers[11]
+        assert "0/4 open, 2 opened" in answers[13]
+        assert "quartz" in answers[14] and "there is one file" in answers[14]
+    finally:
+        await story.close()
+
+
+def _read_snapshot(request: Request) -> Reply:
+    result = request.messages[-1]
+    assert isinstance(result, Result)
+    return calling("read", {"document_id": result.documents[0]})
 
 
 async def _until_asked(model: _TwoSided, count: int, *, tries: int = 400) -> None:

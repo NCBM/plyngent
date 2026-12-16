@@ -264,6 +264,12 @@ class Child:
     state: State
     why: str = ""
     """Why it ended the way it did, when the answer is one a parent can act on: the failure's own word."""
+    session: str = ""
+    """The child's own conversation in the journal, or empty for one that never started one.
+
+    Not its number: a number is the parent's and starts again with the process, so a child whose session
+    were its number would inherit the history of one that ended before it.
+    """
 
     def settled(self, state: State) -> Child:
         """This record with its state moved, since a record is a value and a state moves by replacement."""
@@ -376,7 +382,7 @@ class Nursery:
         """
         return tuple(one for one in self._children.get(parent, {}).values() if one.state is not State.CLOSED)
 
-    def settle(self, parent: str, number: int, state: State) -> Child:
+    def settle(self, parent: str, number: int, state: State, *, session: str = "") -> Child:
         """Move one child to *state*, and answer the record as it now stands.
 
         Three moves are refused here, and each is a fact about who owns the transition: ``CLOSED`` belongs
@@ -397,7 +403,7 @@ class Nursery:
         if found.state in ENDED and state not in ENDED:
             msg = f"subagent {number} ended as {found.state}, so it cannot go back to {state}"
             raise RuntimeError(msg)
-        moved = found.settled(state)
+        moved = replace(found.settled(state), session=session or found.session)
         self._children[parent][number] = moved
         self._touch()
         return moved

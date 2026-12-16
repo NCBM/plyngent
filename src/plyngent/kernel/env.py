@@ -32,6 +32,7 @@ if TYPE_CHECKING:
     from plyngent.kernel.client import Client
     from plyngent.kernel.documents import Documents
     from plyngent.kernel.executor import ToolExecutor
+    from plyngent.kernel.model import AnyMessage
     from plyngent.kernel.net.policy import NetPolicy
     from plyngent.kernel.net.web import Engines
     from plyngent.kernel.providing import Brought
@@ -363,6 +364,17 @@ class Env:
         """Where a body too long for the conversation is kept. Granted by :attr:`Res.DOCUMENT`."""
         self._granted(Res.DOCUMENT, "documents")
         return self._ctx.host.documents
+
+    async def child_snapshot(self, number: int) -> tuple[Child, tuple[AnyMessage, ...]] | None:
+        """Pin the child's visible history to one head while its round continues."""
+        child = self.nursery.find(self.session, number)
+        if child is None:
+            return None
+        if not child.session:
+            return child, ()
+        trail = self._ctx.host.trail
+        head = await trail.head(child.session)
+        return child, () if head is None else await trail.derive(child.session, head.id)
 
     @property
     def nursery(self) -> Nursery:

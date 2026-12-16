@@ -14,10 +14,13 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from plyngent.kernel.documents import refuses
 from plyngent.kernel.failure import Failure
+from plyngent.kernel.model import Assistant
 from plyngent.kernel.subagents import Escalation, NoRoom, OpenRequest
-from plyngent.kernel.toolresult import ToolResult
+from plyngent.kernel.toolresult import Document, ToolResult
 from plyngent.kernel.toolspec import Group, Intention, Mutation, Res, ToolArgs, ToolSpec
+from plyngent.kernel.trail import transcript
 
 if TYPE_CHECKING:
     from plyngent.kernel.env import Env
@@ -64,6 +67,21 @@ class StatusArgs(ToolArgs, kw_only=True):
     """Seconds to wait for one of them to move. Zero answers at once."""
 
 
+class ReadArgs(ToolArgs, kw_only=True):
+    """Read what one child has said, and take the whole of its conversation away as a document.
+
+    The answer is the last thing the child said, which is how a child reports on the task it was given. The
+    body carries the handle of a document holding every message it was handed and every one it sent, so a
+    parent that needs the evidence rather than the conclusion reads on from there.
+
+    A child that is closed reads the same way: closing gives the place back and keeps the work, so a parent
+    that has finished with a child can hand its place back and still come back for what it said.
+    """
+
+    number: int
+    """The number :func:`tool_list` gave it, which is how every call about a child names one."""
+
+
 class ListArgs(ToolArgs, kw_only=True):
     """Ask what children this conversation has, and where each one stands.
 
@@ -108,6 +126,15 @@ def _rows(nursery: Nursery, parent: str, children: tuple[Child, ...]) -> list[st
     return lines
 
 
+def _readout(child: Child, said: str) -> str:
+    """One child's state, the task it was given, and what it last said: what a parent reads a child for."""
+    lines = [f"Subagent {child.number} · {child.state}", f"Task: {child.intention}"]
+    if child.why:
+        lines.append(f"Why: {child.why}")
+    lines.extend(("", said or "It has not said anything yet."))
+    return "\n".join(lines)
+
+
 async def tool_status(env: Env, args: StatusArgs) -> ToolResult:
     """Where one child stands, waiting up to ``wait`` for it to stop or to ask something.
 
@@ -122,6 +149,31 @@ async def tool_status(env: Env, args: StatusArgs) -> ToolResult:
         return ToolResult.of(Failure.MISSING, f"no subagent {named} belongs to this conversation")
     children = await nursery.until_moved(env.session, args.numbers, wait=args.wait)
     return ToolResult.ok("\n".join(_rows(nursery, env.session, children)))
+
+
+async def tool_read(env: Env, args: ReadArgs) -> ToolResult:
+    """What one child said last, and a document holding everything it was told and everything it said.
+
+    Nothing is marked read and nothing is consumed: two calls about the same child answer the same thing
+    until the child says something else, and the document of a conversation that has stopped growing is the
+    same handle twice.
+    """
+    snapshot = await env.child_snapshot(args.number)
+    if snapshot is None:
+        return ToolResult.of(Failure.MISSING, f"no subagent {args.number} belongs to this conversation")
+    child, messages = snapshot
+    said = next((m.text for m in reversed(messages) if isinstance(m, Assistant) and m.text.strip()), "")
+    report = _readout(child, said)
+    if not messages:
+        return ToolResult.ok(report)
+    content = env.redaction.text(transcript(messages))
+    if refusal := refuses(content):
+        return ToolResult.of(Failure.LIMIT, refusal)
+    kept = await env.documents.put(
+        env.session, content, summary=f"subagent {args.number}'s conversation ({len(messages)} messages)"
+    )
+    body = Document(document_id=kept.id, summary=kept.summary, chars=kept.chars)
+    return ToolResult.ok(report, body=body)
 
 
 async def tool_close(env: Env, args: CloseArgs) -> ToolResult:
@@ -173,6 +225,16 @@ SUBAGENT_STATUS = ToolSpec(
 )
 
 
+SUBAGENT_READ = ToolSpec(
+    name="subagent_read",
+    group=Group.SUBAGENT,
+    args=ReadArgs,
+    run=tool_read,
+    uses=Res.SUBAGENT | Res.DOCUMENT,
+    mutates=Mutation.NONE,
+)
+
+
 SUBAGENT_LIST = ToolSpec(
     name="subagent_list",
     group=Group.SUBAGENT,
@@ -182,4 +244,4 @@ SUBAGENT_LIST = ToolSpec(
     mutates=Mutation.NONE,
 )
 
-SPECS: tuple[ToolSpec, ...] = (SUBAGENT_OPEN, SUBAGENT_STATUS, SUBAGENT_CLOSE, SUBAGENT_LIST)
+SPECS: tuple[ToolSpec, ...] = (SUBAGENT_OPEN, SUBAGENT_READ, SUBAGENT_STATUS, SUBAGENT_CLOSE, SUBAGENT_LIST)

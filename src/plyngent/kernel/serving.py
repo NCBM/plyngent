@@ -1892,7 +1892,7 @@ class Serving:
         except BaseException:
             placement.drop()
             raise
-        child = nursery.settle(parent, placement.kept().number, State.RUNNING)
+        child = nursery.settle(parent, placement.kept().number, State.RUNNING, session=session_id)
         giving = _ChildGiving(_reading_table(self.table()[0]))
         task = asyncio.create_task(self._child(turned, giving, parent, child.number, request.prompt))
         nursery.attach(parent, child.number, task, partial(self._stopping, turned))
