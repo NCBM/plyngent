@@ -11,6 +11,7 @@ So this drives the editor's own ask over a pty, and reads back rows.
 from __future__ import annotations
 
 import asyncio
+import re
 import shlex
 import sys
 from pathlib import Path
@@ -151,6 +152,29 @@ async def test_one_command_line_past_the_screen_is_read_on_its_own_too() -> None
     assert read_on_its_own(asking), "sixty screenfuls of one line is not a sentence to read under"
     short = Confirmation(prompt="run this?", executable_code="echo hi", severity=None, default=None)
     assert read_on_its_own(short) is False
+
+
+@pytest.mark.parametrize("plain", [False, True])
+async def test_the_pager_receives_the_program_with_its_colors(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, plain: bool
+) -> None:
+    captured = tmp_path / "input"
+    script = "import sys,pathlib;pathlib.Path(sys.argv[1]).write_bytes(sys.stdin.buffer.read())"
+    _pager(monkeypatch, shlex.join([sys.executable, "-c", script, str(captured)]))
+    monkeypatch.setenv("NO_COLOR", "1" if plain else "")
+    body = "def greeting():\n    return '你好'\n\n"
+    with Screenbox(width=WIDTH, height=HEIGHT) as box:
+        box.watch()
+        terminal = Terminal(box.stream, box.stream, color=True, keys=box.keys(), output=box.output())
+        drawing = asyncio.create_task(terminal.run())
+        await terminal.started()
+        try:
+            assert await terminal.view(text=body, language="python") == Took.SAID
+            data = captured.read_bytes()
+            assert (b"\x1b[" in data) is not plain
+            assert re.sub(rb"\x1b\[[0-9;]*m", b"", data) == body.encode()
+        finally:
+            await _done(terminal, drawing)
 
 
 async def test_a_pager_that_cannot_start_still_shows_the_block(monkeypatch: pytest.MonkeyPatch) -> None:

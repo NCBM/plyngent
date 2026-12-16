@@ -44,6 +44,7 @@ plainly and the plain lane's bytes are what they always were.
 from __future__ import annotations
 
 import asyncio
+import io
 import os
 import shlex
 import shutil
@@ -51,6 +52,7 @@ import sys
 import time
 from contextlib import asynccontextmanager, contextmanager, suppress
 from enum import StrEnum
+from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
 from prompt_toolkit import print_formatted_text
@@ -58,7 +60,7 @@ from prompt_toolkit.application import Application
 from prompt_toolkit.application.run_in_terminal import in_terminal, run_in_terminal
 from prompt_toolkit.buffer import Buffer
 from prompt_toolkit.completion import DummyCompleter
-from prompt_toolkit.data_structures import Point
+from prompt_toolkit.data_structures import Point, Size
 from prompt_toolkit.document import Document
 from prompt_toolkit.filters import Condition, has_focus
 from prompt_toolkit.formatted_text import FormattedText
@@ -71,6 +73,7 @@ from prompt_toolkit.layout.controls import BufferControl, FormattedTextControl
 from prompt_toolkit.layout.dimension import Dimension
 from prompt_toolkit.layout.processors import PasswordProcessor
 from prompt_toolkit.output import ColorDepth, create_output
+from prompt_toolkit.output.vt100 import Vt100_Output
 from prompt_toolkit.patch_stdout import patch_stdout
 from prompt_toolkit.utils import get_cwidth
 
@@ -193,7 +196,7 @@ def _one_device(left: TextIO, right: TextIO) -> bool:
     return (here.st_dev, here.st_ino) == (there.st_dev, there.st_ino)
 
 
-def _pager() -> tuple[str, ...] | None:
+def _pager() -> tuple[tuple[str, ...] | None, bool]:
     """The program this machine reads a long block with, or none when it has no pager at all.
 
     The variable ``$PAGER`` comes first: it is what ``git``, ``man`` and ``less`` itself read, so a person who
@@ -202,10 +205,31 @@ def _pager() -> tuple[str, ...] | None:
     with neither has no pager, and :meth:`Terminal.view` writes the block out, which is the one thing left.
     """
     chosen = shlex.split(os.environ.get("PAGER", ""))
+    colors = not os.environ.get("NO_COLOR")
     if chosen:
-        return tuple(chosen)
+        return tuple(chosen), colors
     found = shutil.which("less")
-    return None if found is None else (found,)
+    return ((found, "-R") if found else None), colors
+
+
+def _colored_block(text: str, language: str) -> str:
+    """Keep the approval bytes intact even when a lexer normalises line endings."""
+    rows = code_spans(text, language)
+    if "\n".join("".join(part for _, part in row) for row in rows) != text:
+        return text
+    stream = io.StringIO()
+    output = Vt100_Output(stream, lambda: Size(rows=0, columns=0))
+    for index, row in enumerate(rows):
+        if index:
+            output.write_raw("\n")
+        for style, part in row:
+            if style:
+                output.set_attributes(STYLING.get_attrs_for_style_str(style), ColorDepth.DEPTH_8_BIT)
+            output.write_raw(part)
+            if style:
+                output.reset_attributes()
+    output.flush()
+    return stream.getvalue()
 
 
 def _onto(app: Application[None] | None) -> int | None:
@@ -702,14 +726,17 @@ class Terminal:
         app = self._app
         assert app is not None, "a pager is a terminal's, and there is none"
         await self._ensure_going()
-        program = _pager()
+        program, colors = _pager()
         if program is None:
             await self._written(text, language)
             return Took.SAID
         self._open()
         self._reading = True
         try:
-            told = await self._read_by(program, text)
+            color = self._color and colors and language
+            if color and Path(program[0]).name == "less" and len(program) == 1:
+                program = (*program, "-R")
+            told = await self._read_by(program, _colored_block(text, language) if color else text)
         finally:
             self._reading = False
             await self._close()
