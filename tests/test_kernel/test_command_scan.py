@@ -252,7 +252,7 @@ def test_the_code_an_interpreter_carries_on_its_line_is_the_code() -> None:
 
 def test_an_interpreter_that_reads_its_program_from_its_input_says_so() -> None:
     for command in (("python",), ("python", "-"), ("python", "--")):
-        assert code_of(command) == Code(stdin=True), "the program is not on this line at all"
+        assert code_of(command) == Code(stdin=True, language="python"), "the program is not on this line at all"
 
 
 def test_a_module_or_a_family_this_build_does_not_read_is_said_and_not_guessed() -> None:

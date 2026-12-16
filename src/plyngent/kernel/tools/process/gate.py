@@ -228,7 +228,7 @@ def _code(node: Execution, env: Env, cwd: Path) -> Code:
         return _script(code.path, env, cwd=cwd)
     match node.stdin:
         case FromText(text=text):
-            return Code(text=text)
+            return Code(text=text, language=code.language)
         case FromFile(path=path):
             return _script(path, env, cwd=None)
         case _:

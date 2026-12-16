@@ -291,11 +291,18 @@ _SYNTAX: dict[str, _Syntax] = {
     "octave": _Syntax(code=frozenset({"--eval"})),
     "oksh": _SHELL,
     "perl": _Syntax(
-        values=frozenset({"-I", "-M", "-E", "-0", "-F", "-d"}), code=frozenset({"-e"}), module=frozenset({"-m"})
+        language="perl",
+        values=frozenset({"-I", "-M", "-E", "-0", "-F", "-d"}),
+        code=frozenset({"-e"}),
+        module=frozenset({"-m"}),
     ),
-    "php": _Syntax(values=frozenset({"-c", "-d", "-l"}), code=frozenset({"-r"}), script=frozenset({"-f"})),
+    "php": _Syntax(
+        language="php", values=frozenset({"-c", "-d", "-l"}), code=frozenset({"-r"}), script=frozenset({"-f"})
+    ),
     "posh": _SHELL,
-    "python": _Syntax(values=frozenset({"-X", "-W"}), code=frozenset({"-c"}), module=frozenset({"-m"})),
+    "python": _Syntax(
+        language="python", values=frozenset({"-X", "-W"}), code=frozenset({"-c"}), module=frozenset({"-m"})
+    ),
     # Plan 9's shell takes its command line with ``-c`` and has none of the option values the Bourne
     # family has, so it is its own row, apart from ``_SHELL``: a table that ate the word after ``-o``
     # would hide the script behind it.
@@ -304,6 +311,7 @@ _SYNTAX: dict[str, _Syntax] = {
     "ruby": _RUBY,
     "sash": _SHELL,
     "sed": _Syntax(
+        language="sed",
         values=frozenset({"-l"}),
         code=frozenset({"-e"}),
         script=frozenset({"-f"}),

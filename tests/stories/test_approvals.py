@@ -417,6 +417,7 @@ async def test_a_program_on_the_command_line_is_a_block_below_the_sentence(story
 
     (asked,) = story.questions()
     assert isinstance(asked, Confirmation), f"a program is put to a person as a confirmation: {asked!r}"
+    assert asked.language == "python"
     assert asked.executable_code == script, "the program is the block the question is about, whole"
     assert "<script>" in asked.prompt, f"and the sentence says where it sits: {asked.prompt}"
     assert "echo line" not in asked.prompt, "while no line of the program is read out in it"
