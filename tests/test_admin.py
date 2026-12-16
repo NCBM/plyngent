@@ -101,6 +101,25 @@ def _untouched(path: Path) -> tuple[int, int, int]:
     return stat.st_size, stat.st_mtime_ns, version
 
 
+async def test_debug_cleanup_leaves_the_conversation_alone(tmp_path: Path) -> None:
+    data, tree = tmp_path / "data", tmp_path / "tree"
+    journal = await _ledger(data, tree)
+    before = journal.read_bytes()
+    path = journal.with_name("debug.db")
+    args = ("--data-dir", str(data), "--force", "debug")
+    assert _ran(*args, "info", str(tree)) == (0, "no request diagnostics\n")
+    assert not path.exists()
+    with closing(sqlite3.connect(path)) as db:
+        _ = db.executescript("CREATE TABLE request(status, http_status); INSERT INTO request VALUES ('pending',NULL);")
+    for command in ("info", "gc"):
+        code, shown = _ran(*args, command, str(tree))
+        assert code == 0 and "pending HTTP -: 1" in shown
+    code, shown = _ran(*args, "gc", str(tree), "--apply")
+    assert code == 0 and "removed 1 attempts" in shown
+    assert "pending" not in _ran(*args, "info", str(tree))[1]
+    assert journal.read_bytes() == before
+
+
 def test_a_data_directory_with_no_ledgers_says_so(tmp_path: Path) -> None:
     """An empty machine is not a failure: a question that has an empty answer is still answered."""
     code, said = _ran("--data-dir", str(tmp_path), "workspaces")

@@ -144,6 +144,56 @@ def workspaces(desk: _Desk) -> None:
         click.echo(f"{one.name}  {said}")
 
 
+@main.group("debug")
+def debug() -> None:
+    """Inspect or clear model transport diagnostics for one workspace."""
+
+
+@debug.command("info")
+@click.argument("root", type=click.Path(file_okay=False, path_type=Path))
+@click.pass_obj
+def debug_info(desk: _Desk, root: Path) -> None:
+    """Count attempts by outcome and HTTP status, including unsettled sends."""
+    _debug_requests(desk, root, apply=False, preview=False)
+
+
+@debug.command("gc")
+@click.argument("root", type=click.Path(file_okay=False, path_type=Path))
+@click.option("--apply", is_flag=True, help="erase the listed attempts and reclaim space")
+@click.pass_obj
+def debug_gc(desk: _Desk, root: Path, *, apply: bool) -> None:
+    """Preview removal of all request diagnostics. Stop the kernel before applying."""
+    _debug_requests(desk, root, apply=apply, preview=True)
+
+
+def _debug_requests(desk: _Desk, root: Path, *, apply: bool, preview: bool) -> None:
+    path = desk.journal(root).with_name("debug.db")
+    if not path.exists():
+        click.echo("no request diagnostics")
+        return
+    if apply:
+        desk.may_write()
+    mode = "rw" if apply else "ro"
+    try:
+        with closing(sqlite3.connect(f"{path.absolute().as_uri()}?mode={mode}", uri=True)) as db:
+            if apply:
+                _ = db.execute("BEGIN IMMEDIATE")
+            click.echo(f"{path} ({path.stat().st_size} bytes)")
+            for status, code, count in db.execute(
+                "SELECT status,http_status,count(*) FROM request GROUP BY status,http_status ORDER BY 1,2"
+            ):
+                click.echo(f"{status} HTTP {code or '-'}: {count}")
+            if apply:
+                deleted = db.execute("DELETE FROM request").rowcount
+                db.commit()
+                click.echo(f"removed {deleted} attempts")
+                _ = db.execute("VACUUM")
+            elif preview:
+                click.echo("say --apply to remove all attempts")
+    except (sqlite3.Error, OSError) as exc:
+        _stop(f"{path}: {exc}")
+
+
 @main.command("sessions")
 @click.argument("root", type=click.Path(file_okay=False, path_type=Path))
 @click.pass_obj
