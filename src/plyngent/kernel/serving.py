@@ -38,6 +38,7 @@ from __future__ import annotations
 
 import asyncio
 import secrets
+import time
 from functools import partial
 from typing import TYPE_CHECKING, assert_never, final
 
@@ -501,7 +502,13 @@ class Serving:
         return LiveTurns(
             id=number,
             turns=tuple(
-                LiveTurn(turn=turn.turn_id, kind=str(turn.kind), begin_after=turn.begin_after) for turn in found.turns()
+                LiveTurn(
+                    turn=turn.turn_id,
+                    kind=str(turn.kind),
+                    begin_after=turn.begin_after,
+                    elapsed_ms=max(0, int((time.monotonic() - turn.since) * 1000)) if turn.since else None,
+                )
+                for turn in found.turns()
             ),
         )
 

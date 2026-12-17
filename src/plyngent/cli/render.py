@@ -158,6 +158,11 @@ The room is not held open for a thought that does not fill it: what a region doe
 conversation under it, and a thought one row long has nothing to put in the other four.
 """
 
+MS_PER_SECOND = 1000
+SECONDS_PER_MINUTE = 60
+MINUTES_PER_HOUR = 60
+"""The clock's own units, as the one place a duration is written down."""
+
 DEFAULT_WIDTH = 80
 """How wide a screen is taken to be when nobody says: the classic terminal, and what a lane with no
 screen to ask reads. A terminal passes its own every frame (:meth:`plyngent.cli.terminal.Terminal.width`).
@@ -1218,9 +1223,26 @@ def _live(turns: tuple[LiveTurn, ...]) -> tuple[str, ...]:
     if not turns:
         return ("Nothing is running in this conversation",)
     return tuple(
-        f"Turn {one.turn} {one.kind} is running" + (f", continuing {one.begin_after}" if one.begin_after else "")
+        f"Turn {one.turn} {one.kind} is running"
+        + (f" for {_elapsed(one.elapsed_ms)}" if one.elapsed_ms is not None else "")
+        + (f", continuing {one.begin_after}" if one.begin_after else "")
         for one in turns
     )
+
+
+def _elapsed(ms: int) -> str:
+    """How long a running turn has been going, in the largest useful unit: ms, seconds, minutes or hours."""
+    if ms < MS_PER_SECOND:
+        return f"{ms} ms"
+    seconds = ms / MS_PER_SECOND
+    if seconds < SECONDS_PER_MINUTE:
+        return f"{seconds:.1f}s"
+    total = round(seconds)
+    minutes, rest = divmod(total, SECONDS_PER_MINUTE)
+    if minutes < MINUTES_PER_HOUR:
+        return f"{minutes}m{rest:02d}s"
+    hours, rest = divmod(minutes, MINUTES_PER_HOUR)
+    return f"{hours}h{rest:02d}m"
 
 
 def _skill_table(

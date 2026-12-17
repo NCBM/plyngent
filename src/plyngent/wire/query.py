@@ -251,11 +251,14 @@ class LiveTurn(Struct, frozen=True, kw_only=True):
     ``kind`` is text, for the reason every closed set kept in a row is: an answer
     written by today's build stays readable when the set grows a member. ``begin_after`` is the entry
     the turn continues, so a client that asks while a turn is live can say where it will go next.
+    ``elapsed_ms`` is how long the kernel has been running it, measured when the answer is made; a
+    kernel that does not know says nothing instead of zero.
     """
 
     turn: int = 0
     kind: str = ""
     begin_after: str | None = None
+    elapsed_ms: int | None = None
 
 
 class LiveTurns(Reply, tag="live-turns", frozen=True, kw_only=True):

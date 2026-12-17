@@ -15,6 +15,7 @@ from plyngent.cli.render import (
     LONG_BLOCK,
     Shown,
     code_lines,
+    held,
     notice,
     question,
     question_line,
@@ -39,7 +40,7 @@ from plyngent.wire.event import (
     TurnRefused,
     Usage,
 )
-from plyngent.wire.query import Forest, LiveTurn
+from plyngent.wire.query import Forest, LiveTurn, LiveTurns
 from plyngent.wire.scope import CancelReason
 
 
@@ -221,3 +222,26 @@ def test_two_rows_are_the_same_row_whatever_they_are_written_in() -> None:
 
     assert bare == styled_, "the same words and the same kind, so the same row"
     assert bare.text == "the answer", "and what a stream of text writes is still the row's words alone"
+
+
+def test_a_running_turn_says_how_long_it_has_been_going() -> None:
+    """One row per live turn, with the kernel's own elapsed time when it gave one."""
+    rows = held(
+        LiveTurns(
+            turns=(
+                LiveTurn(turn=1, kind="chat", elapsed_ms=250),
+                LiveTurn(turn=2, kind="chat", begin_after="e4", elapsed_ms=1500),
+                LiveTurn(turn=3, kind="compact", elapsed_ms=65_000),
+                LiveTurn(turn=4, kind="goal", elapsed_ms=3_723_000),
+                LiveTurn(turn=5, kind="chat"),
+            )
+        )
+    )
+
+    assert rows == (
+        "Turn 1 chat is running for 250 ms",
+        "Turn 2 chat is running for 1.5s, continuing e4",
+        "Turn 3 compact is running for 1m05s",
+        "Turn 4 goal is running for 1h02m",
+        "Turn 5 chat is running",
+    ), "the elapsed time comes from the kernel, and a kernel that gave none is not guessed at"

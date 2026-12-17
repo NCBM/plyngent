@@ -301,7 +301,11 @@ async def test_a_person_can_ask_which_turn_is_working(story_with: Scripted) -> N
     await story.type("/running")
     await story.wrote("Turn 1 chat is running")
 
-    assert story.notices()[read_from:] == ("Turn 1 chat is running",), "the turn is named while it runs"
+    running = story.notices()[read_from:]
+    assert len(running) == 1, "the turn is named while it runs"
+    assert re.fullmatch(r"Turn 1 chat is running for (?:\d+ ms|\d+(?:\.\d+)?s|\d+m\d{2}s|\d+h\d{2}m)", running[0]), (
+        "and says how long it has been running"
+    )
 
     held.ready.set()
     await story.finished()
