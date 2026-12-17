@@ -37,15 +37,49 @@ async def _write(path: Path, sql: str, values: tuple[object, ...]) -> None:
     """Keep the write lock local to one observation. A locked or damaged sidecar can lose events."""
     with suppress(aiosqlite.Error, OSError, OverflowError):
         async with aiosqlite.connect(path, timeout=0.05) as db:
+            _ = await db.execute("BEGIN IMMEDIATE")
             _ = await db.execute("""CREATE TABLE IF NOT EXISTS request (
                 id TEXT PRIMARY KEY, session TEXT, turn INTEGER, cursor TEXT, started_ns INTEGER,
                 route TEXT, model TEXT, dialect TEXT, streaming INTEGER, bytes INTEGER, sha256 TEXT,
                 status TEXT DEFAULT 'pending', http_status INTEGER, elapsed_ns INTEGER)""")
             async with db.execute("PRAGMA table_info(request)") as columns:
-                if not any(row[1] == "response" for row in await columns.fetchall()):
-                    _ = await db.execute("ALTER TABLE request ADD COLUMN response TEXT")
+                names = {row[1] for row in await columns.fetchall()}
+            if "response" not in names:
+                _ = await db.execute("ALTER TABLE request ADD COLUMN response TEXT")
+            if "shape" not in names:
+                _ = await db.execute("ALTER TABLE request ADD COLUMN shape TEXT")
             _ = await db.execute(sql, values)
             await db.commit()
+
+
+class _Shape(msgspec.Struct, omit_defaults=True):
+    max_tokens: int | None = None
+    max_completion_tokens: int | None = None
+    max_output_tokens: int | None = None
+    temperature: float | None = None
+    top_p: float | None = None
+    stream: bool | None = None
+    parallel_tool_calls: bool | None = None
+
+
+def _shape(body: bytes, system: str) -> str | None:
+    """Fingerprint declarations in wire order. Provider schemas can contain private examples."""
+    with suppress(msgspec.DecodeError, RecursionError):
+        fields = msgspec.json.decode(body, type=dict[str, msgspec.Raw])
+        parameters = msgspec.json.decode(body, type=_Shape)
+        shape: dict[str, object] = {"parameters": parameters}
+        if system:
+            prompt = system.encode()
+            shape["system_bytes"] = len(prompt)
+            shape["system_sha256"] = sha256(prompt).hexdigest()
+        for name in ("messages", "input", "tools"):
+            if name in fields:
+                raw = fields[name]
+                shape[name] = len(msgspec.json.decode(raw, type=list[msgspec.Raw]))
+                if name == "tools":
+                    shape["tools_sha256"] = sha256(bytes(raw)).hexdigest()
+        return msgspec.json.encode(shape).decode()
+    return None
 
 
 class _Error(msgspec.Struct):
@@ -89,7 +123,7 @@ class Attempt:
         if re.fullmatch(r"[a-zA-Z0-9_.:\[\]-]{1,128}", value):
             self.response[name] = value
 
-    async def begin(self, body: bytes, *, route: str, model: str, dialect: str, streaming: bool) -> None:
+    async def begin(self, body: bytes, *, route: str, model: str, dialect: str, streaming: bool, system: str) -> None:
         """Commit before the network wait so an interrupted send leaves an unsettled row."""
         where = location.get()
         if where is None:
@@ -98,8 +132,8 @@ class Attempt:
         await _write(
             where.path,
             """INSERT INTO request
-            (id,session,turn,cursor,started_ns,route,model,dialect,streaming,bytes,sha256)
-            VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
+            (id,session,turn,cursor,started_ns,route,model,dialect,streaming,bytes,sha256,shape)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""",
             (
                 self.key,
                 where.session,
@@ -112,6 +146,7 @@ class Attempt:
                 streaming,
                 len(body),
                 sha256(body).hexdigest(),
+                _shape(body, system),
             ),
         )
         self.started = time.monotonic_ns()

@@ -433,7 +433,7 @@ class Posted(Model):
         method is called at.
         """
         route, codec, body = self._prepared(request, streaming=False)
-        return await self._tried(route, codec, body, request.model)
+        return await self._tried(route, codec, body, request)
 
     @override
     def stream(self, request: Request) -> AsyncIterator[Delta | Reply]:
@@ -475,7 +475,7 @@ class Posted(Model):
             msgspec.json.encode(codec.encode(request, model=ask.model, caps=caps, cache=route.prefix_cache)),
         )
 
-    async def _tried(self, route: Route, codec: Codec, body: bytes, model: str) -> Reply:
+    async def _tried(self, route: Route, codec: Codec, body: bytes, request: Request) -> Reply:
         """One attempt, and another while the kind of trouble is one the world can fix.
 
         The delays are the route's and the *decision* is the outcome table's: a timeout and a busy server
@@ -488,7 +488,14 @@ class Posted(Model):
                 await asyncio.sleep(wait)
             attempt = Attempt()
             try:
-                await attempt.begin(body, route=route.name, model=model, dialect=route.dialect, streaming=False)
+                await attempt.begin(
+                    body,
+                    route=route.name,
+                    model=request.model,
+                    dialect=route.dialect,
+                    streaming=False,
+                    system=request.system,
+                )
                 answer = await self._once(route, codec, body, attempt)
             except ModelFailed as failed:
                 await attempt.finish(str(failed.failure))
@@ -514,7 +521,7 @@ class Posted(Model):
         # all. Read twice, because the body is bytes by then.
         ask = route.asking(request.model)
         if ask is None or not ask.caps.stream or not codec.sse:
-            yield await self._tried(route, codec, body, request.model)
+            yield await self._tried(route, codec, body, request)
             return
         failure: ModelFailed | None = None
         for wait in (0.0, *route.attempts):
@@ -522,7 +529,14 @@ class Posted(Model):
                 await asyncio.sleep(wait)
             shown = False
             attempt = Attempt()
-            await attempt.begin(body, route=route.name, model=request.model, dialect=route.dialect, streaming=True)
+            await attempt.begin(
+                body,
+                route=route.name,
+                model=request.model,
+                dialect=route.dialect,
+                streaming=True,
+                system=request.system,
+            )
             try:
                 async for piece in self._once_streamed(route, codec, body, attempt):
                     if not isinstance(piece, Delta):

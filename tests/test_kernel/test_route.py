@@ -19,6 +19,7 @@ from __future__ import annotations
 import json
 import sqlite3
 import threading
+from hashlib import sha256
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import override
@@ -510,12 +511,39 @@ async def test_debug_keeps_each_http_attempt_without_the_conversation(serve, tmp
         rows = db.execute("SELECT status,http_status,sha256 FROM request ORDER BY rowid").fetchall()
         assert [row[:2] for row in rows] == [("rate", 429), ("ok", 200)]
         assert rows[0][2] == rows[1][2]
+        shapes = db.execute(
+            "SELECT shape->>'messages', shape->>'parameters'->>'max_completion_tokens' FROM request ORDER BY rowid"
+        ).fetchall()
+        assert shapes == [(len(body["messages"]), body["max_completion_tokens"]) for body in site.bodies]
         assert db.execute(
             "SELECT response->>'request_id', response->>'type', response->>'param' FROM request WHERE http_status=429"
         ).fetchone() == ("req-435", "rate_limit", "input[3]")
         dump = "".join(db.iterdump())
         assert "private-text" not in dump and "private-header" not in dump
         assert "secret-credential" not in dump and "hello" not in dump
+    finally:
+        db.close()
+
+
+async def test_debug_distinguishes_system_prompts_without_keeping_them(serve, tmp_path: Path) -> None:
+    site = serve()
+    model = Posted(Routes([_route(site.says(_answered({}), _answered({})))]))
+    path = tmp_path / "debug.db"
+    prompts = ("private instructions", "私有指令")
+    with location.set(Location(path, "main", 1, None)):
+        for system in prompts:
+            _ = await model.respond(
+                Request(system=system, messages=(User(text="private message"),), route="local", model="m")
+            )
+    db = sqlite3.connect(path)
+    try:
+        rows = db.execute("SELECT shape FROM request ORDER BY rowid").fetchall()
+        for (raw,), prompt in zip(rows, prompts, strict=True):
+            shape = json.loads(raw)
+            assert shape["system_bytes"] == len(prompt.encode())
+            assert shape["system_sha256"] == sha256(prompt.encode()).hexdigest()
+        dump = "".join(db.iterdump())
+        assert all(text not in dump for text in (*prompts, "private message"))
     finally:
         db.close()
 
