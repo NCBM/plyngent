@@ -40,7 +40,14 @@ location: ContextVar[Location | None] = ContextVar("location", default=None)
 _writers: WeakValueDictionary[tuple[asyncio.AbstractEventLoop, Path], asyncio.Lock] = WeakValueDictionary()
 
 
-async def _write(path: Path, sql: str, values: tuple[object, ...], *, tools: tuple[str, bytes] | None = None) -> None:
+async def _write(
+    path: Path,
+    sql: str,
+    values: tuple[object, ...],
+    *,
+    tools: tuple[str, bytes] | None = None,
+    table: str = "",
+) -> None:
     """Keep the write lock local to one observation. A locked or damaged sidecar can lose events."""
     with suppress(aiosqlite.Error, OSError, OverflowError):
         key = (asyncio.get_running_loop(), path)
@@ -59,6 +66,8 @@ async def _write(path: Path, sql: str, values: tuple[object, ...], *, tools: tup
             if tools is not None:
                 _ = await db.execute("CREATE TABLE IF NOT EXISTS toolset (digest TEXT PRIMARY KEY, body BLOB NOT NULL)")
                 _ = await db.execute("INSERT OR IGNORE INTO toolset VALUES (?, ?)", tools)
+            if table:
+                _ = await db.execute(table)
             _ = await db.execute(sql, values)
             await db.commit()
 
@@ -121,6 +130,69 @@ class TransportEvent:
 
 
 type Debug = Callable[[TransportEvent], None]
+
+
+@dataclass(frozen=True, slots=True)
+class ToolTrace:
+    """What one tool call cost, by the phases a stall is told apart in.
+
+    Only timings, addresses and outcome cross the storage boundary: no arguments, no output, no program
+    text. The call's place is the same address an event and an effect row name it by, so a step of a
+    program hangs below the program's own call.
+    """
+
+    path: Path
+    session: str
+    turn: int
+    call: str
+    parent: str
+    tool: str
+    started_ns: int
+    elapsed_ns: int
+    approval_ns: int
+    lock_ns: int
+    run_ns: int
+    history_ns: int
+    outcome: str
+    revision: str = ""
+    history_limit: str = ""
+    unswept: int = 0
+
+
+_TOOL_TABLE = """CREATE TABLE IF NOT EXISTS tool_call (
+    id TEXT PRIMARY KEY, session TEXT, turn INTEGER, call TEXT, parent TEXT, tool TEXT,
+    started_ns INTEGER, elapsed_ns INTEGER, approval_ns INTEGER, lock_ns INTEGER,
+    run_ns INTEGER, history_ns INTEGER, outcome TEXT, revision TEXT,
+    history_limit TEXT, unswept INTEGER)"""
+
+
+async def record_tool(trace: ToolTrace) -> None:
+    """Keep one call's timings beside the model attempts of the same workspace, losing nothing it must not."""
+    await _write(
+        trace.path,
+        """INSERT INTO tool_call
+        (id,session,turn,call,parent,tool,started_ns,elapsed_ns,approval_ns,lock_ns,run_ns,history_ns,
+         outcome,revision,history_limit,unswept) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+        (
+            uuid4().hex,
+            trace.session,
+            trace.turn,
+            trace.call,
+            trace.parent,
+            trace.tool,
+            trace.started_ns,
+            trace.elapsed_ns,
+            trace.approval_ns,
+            trace.lock_ns,
+            trace.run_ns,
+            trace.history_ns,
+            trace.outcome,
+            trace.revision,
+            trace.history_limit,
+            trace.unswept,
+        ),
+        table=_TOOL_TABLE,
+    )
 
 
 @dataclass(slots=True)

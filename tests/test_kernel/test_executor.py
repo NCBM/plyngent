@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import sqlite3
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, cast
 
@@ -70,6 +71,7 @@ class _Trail:
     """A journal that keeps what was written, so a test can say which row a call left."""
 
     rows: list[object] = field(default_factory=list)
+    debug_path: Path | None = None
 
     async def append(self, session: str, payload: object, *, begin_after: str | None = None, turn: int = 0) -> _Row:
         _ = (session, begin_after, turn)
@@ -148,8 +150,14 @@ class _Ctx:
     """A question, as the turn puts it: the same two readers a real kernel's question has."""
 
 
-def _ctx(root: Path, *, history: object = None, routes: Routes | None = None) -> TurnCtx:
-    return cast("TurnCtx", cast("object", _Ctx(_Host(Workspace(root), history=history, routes=routes or Routes()))))
+def _ctx(root: Path, *, history: object = None, routes: Routes | None = None, trail: _Trail | None = None) -> TurnCtx:
+    return cast(
+        "TurnCtx",
+        cast(
+            "object",
+            _Ctx(_Host(Workspace(root), history=history, routes=routes or Routes(), trail=trail or _Trail())),
+        ),
+    )
 
 
 # -- the paths a call holds ------------------------------------------------------------
@@ -595,6 +603,36 @@ class _Word(ToolArgs, kw_only=True):
 async def _ran(env: Env, args: object) -> ToolResult:
     _ = env, args
     return ToolResult.ok("ran")
+
+
+async def test_a_tool_call_leaves_its_phases_in_the_debug_store(tmp_path) -> None:
+    async def slow(env: Env, args: object) -> ToolResult:
+        _ = (env, args)
+        await asyncio.sleep(0.02)
+        return ToolResult.ok("ran")
+
+    spec = ToolSpec(name="spelled", group=Group.FS, args=_Word, run=slow, uses=Res.PATHS)
+    executor = ToolExecutor(ToolTable(ToolCatalog([spec])))
+    ctx = _ctx(tmp_path, trail=_Trail(debug_path=tmp_path / "debug.db"))
+
+    outer = await executor.one(ctx, "spelled", json.dumps({"note": "x"}), segments=("tool-1",))
+    inner = await executor.one(ctx, "spelled", json.dumps({"note": "y"}), segments=("tool-1", "s1"))
+
+    assert outer.ok and inner.ok
+    db = sqlite3.connect(tmp_path / "debug.db")
+    try:
+        rows = db.execute(
+            "SELECT call,parent,tool,outcome,elapsed_ns,approval_ns,lock_ns,run_ns,history_ns"
+            " FROM tool_call ORDER BY rowid"
+        ).fetchall()
+    finally:
+        db.close()
+    assert [(row[0], row[1], row[2], row[3]) for row in rows] == [
+        ("tool-1", "", "spelled", "ok"),
+        ("tool-1/s1", "tool-1", "spelled", "ok"),
+    ], "a step hangs below the call that ran the program, as its address says"
+    assert all(row[7] >= 20_000_000 for row in rows), "the handler's own wait is what the run phase keeps"
+    assert all(row[4] >= row[7] and row[6] >= 0 for row in rows), "and the total covers what it was made of"
 
 
 def _spelled(args: type[ToolArgs]) -> ToolSpec:

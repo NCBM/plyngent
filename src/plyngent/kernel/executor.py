@@ -49,6 +49,7 @@ that depend on each other are two answers.
 from __future__ import annotations
 
 import asyncio
+import time
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, cast, get_args, get_origin
 
@@ -57,6 +58,7 @@ import msgspec
 from plyngent.kernel.access import AccessMode
 from plyngent.kernel.cancel import Cancelled
 from plyngent.kernel.client import declared
+from plyngent.kernel.diagnostics import ToolTrace, record_tool
 from plyngent.kernel.env import Env
 from plyngent.kernel.failure import Failure
 from plyngent.kernel.history import History, HistoryLimitError, SweepBudget, Unreadable
@@ -176,6 +178,18 @@ class _Call:
         return bool(self.held) or self.refused
 
 
+@dataclass(slots=True)
+class _Timing:
+    """How long each phase of one call took, handed down to where the phases are waited on."""
+
+    started: int
+    wall: int
+    approval: int = 0
+    lock: int = 0
+    run: int = 0
+    history: int = 0
+
+
 class ToolExecutor:
     """Runs one call at a time, against one catalog.
 
@@ -275,7 +289,8 @@ class ToolExecutor:
             ctx,
             ToolCalled(session=session, turn=turn, call=node.call, tool=node.name, intention=_why(node.args)),
         )
-        result = node.refusal if node.refusal is not None else await self._ran(ctx, node, view)
+        timing = _Timing(time.monotonic_ns(), time.time_ns())
+        result = node.refusal if node.refusal is not None else await self._ran(ctx, node, view, timing)
         result = _reachable(result, self._table.catalog, view)
         # What a tool printed belongs to the model that reads it and to the journal that keeps it; a
         # credential it happened to print belongs to neither. Taken out here, between the handler and both
@@ -300,6 +315,7 @@ class ToolExecutor:
             if isinstance(part, Document):
                 self._emit(ctx, DocumentStored(session=session, document=part.document_id, chars=part.chars))
         await self._shown(ctx, node, result)
+        await self._traced(ctx, node, result, timing)
         return result
 
     async def _shown(self, ctx: TurnCtx, node: _Call, result: ToolResult) -> None:
@@ -335,14 +351,42 @@ class ToolExecutor:
             ),
         )
 
-    async def _ran(self, ctx: TurnCtx, node: _Call, view: ToolView) -> ToolResult:
+    async def _traced(self, ctx: TurnCtx, node: _Call, result: ToolResult, timing: _Timing) -> None:
+        """Keep this call's timings when the workspace has a debug store, and never fail a call over it."""
+        path = getattr(ctx.host.trail, "debug_path", None)
+        if path is None:
+            return
+        await record_tool(
+            ToolTrace(
+                path=path,
+                session=ctx.session.session_id,
+                turn=ctx.turn_id,
+                call=node.call,
+                parent="/".join(node.segments[:-1]),
+                tool=node.name,
+                started_ns=timing.wall,
+                elapsed_ns=time.monotonic_ns() - timing.started,
+                approval_ns=timing.approval,
+                lock_ns=timing.lock,
+                run_ns=timing.run,
+                history_ns=timing.history,
+                outcome=result.status.value,
+                revision=result.effects.revision,
+                history_limit=result.effects.history_limit,
+                unswept=result.effects.unswept,
+            )
+        )
+
+    async def _ran(self, ctx: TurnCtx, node: _Call, view: ToolView, timing: _Timing) -> ToolResult:
         """Ask about this call if its declarations say to, then run it — or answer the refusal."""
         spec, args = node.spec, node.args
         assert spec is not None, "a call with nothing to run is answered without reaching here"
         rehearsed = self._rehearsed(ctx, node)
         if rehearsed is not None:
             return rehearsed
+        asked = time.monotonic_ns()
         turned_down = await self._approve(ctx, node)
+        timing.approval = time.monotonic_ns() - asked
         if turned_down is not None:
             return turned_down
         reads, writes = _locks(node.held)
@@ -359,11 +403,18 @@ class ToolExecutor:
         try:
             # The lock is the host's, so this is where two turns in two conversations agree about one file
             # — the graph above only orders the calls of a single answer.
+            locked = time.monotonic_ns()
             async with ctx.host.locks.hold(reads=reads, writes=writes):
+                timing.lock = time.monotonic_ns() - locked
+                started = time.monotonic_ns()
                 result = await env.scope().guard(spec.run(env, args))
+                timing.run = time.monotonic_ns() - started
                 # Inside the lock on purpose: a version has to be taken while the paths still hold what
                 # this call left, and a lock released first is a file another call may have written.
-                return await self._versioned(ctx, node, result, scope=env.scope())
+                started = time.monotonic_ns()
+                final = await self._versioned(ctx, node, result, scope=env.scope())
+                timing.history = time.monotonic_ns() - started
+                return final
         except Cancelled:
             # A call that was stopped still left this process, so it still declares what it sent. The
             # handler normally records that, and a stopped call never gets as far as a result of its own.
