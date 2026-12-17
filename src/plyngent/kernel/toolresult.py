@@ -289,6 +289,7 @@ class Effects:
     has to be taken while the paths are still the ones this call left (the executor's own lock is
     what says so) and a handler cannot know it exists.
     """
+    history_limit: str = ""
     unswept: int = 0
     """How many files the tree held when this call's own paths could not be found *and* it was too big to
     compare, or ``0`` when nothing was given up on. It is the other half of the empty ``revision``:

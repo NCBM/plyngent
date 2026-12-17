@@ -350,6 +350,7 @@ class Effect(Struct, tag=EFFECT_TAG, frozen=True, kw_only=True):
     changed: tuple[str, ...] = ()
     external: tuple[str, ...] = ()
     approvals: tuple[str, ...] = ()
+    history_limit: str = ""
     unswept: int = 0
     """How many files the tree held when this call's change was too big to compare, or ``0``. A row with
     this and no ``revision`` says the call ran and was not kept, which is a different fact from a call

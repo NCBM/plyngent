@@ -27,7 +27,7 @@ from plyngent.kernel.env import Env
 from plyngent.kernel.events import NoSink
 from plyngent.kernel.executor import ToolExecutor, _fix, _paths
 from plyngent.kernel.failure import Retry
-from plyngent.kernel.history import History
+from plyngent.kernel.history import History, HistoryLimits
 from plyngent.kernel.lm.route import Route, Routes
 from plyngent.kernel.locks import Locks
 from plyngent.kernel.model import Call
@@ -477,7 +477,33 @@ async def test_a_program_cannot_write_around_the_mode(tmp_path) -> None:
 
 
 @pytest.mark.skipif(repositories.MISSING, reason="a version is kept by starting git")
-async def test_a_tree_too_big_to_compare_says_so_instead_of_saying_nothing(tmp_path, monkeypatch) -> None:
+async def test_a_sweep_keeps_files_after_an_oversized_file(tmp_path) -> None:
+    limits = HistoryLimits(max_file_bytes=3, max_sweep_bytes=3)
+    store = History(tmp_path, tmp_path.parent / f"{tmp_path.name}-history.git", limits=limits)
+    executor = ToolExecutor(ToolTable(ToolCatalog([])))
+    ctx = _ctx(tmp_path, history=store)
+    scope = ctx.scope("baseline")
+    first = tmp_path / "a"
+    first.write_bytes(b"old")
+    _ = await store.record([first], scope=scope)
+    first.write_bytes(b"large")
+    (tmp_path / "b").write_bytes(b"large")
+    (tmp_path / "c").write_bytes(b"new")
+    assert await executor.baselined(ctx, scope=scope)
+    head = await store.head(scope=scope)
+    assert await store.changed(head) == ("c",)
+    assert await store.blob(head, "a") == b"old"
+
+
+@pytest.mark.skipif(repositories.MISSING, reason="a version is kept by starting git")
+@pytest.mark.parametrize(
+    ("limits", "reason", "count"),
+    [
+        (HistoryLimits(max_files=1), "max_files", 2),
+        (HistoryLimits(max_sweep_bytes=9), "max_sweep_bytes", 2),
+    ],
+)
+async def test_a_tree_too_big_to_compare_says_so_instead_of_saying_nothing(tmp_path, limits, reason, count) -> None:
     """A sweep past the bound keeps no version, and the effect carries the number it gave up at.
 
     No story can see this: the row's words are its kind, and what changed about the call is a number in
@@ -488,7 +514,7 @@ async def test_a_tree_too_big_to_compare_says_so_instead_of_saying_nothing(tmp_p
 
     async def ran(env: Env, args: object) -> ToolResult:
         _ = args
-        for name in ("one.txt", "two.txt"):
+        for name in ("one.txt", "two.txt", "three.txt"):
             (env.workspace.root / name).write_text("a line\n", encoding="utf-8")
         return ToolResult.ok("ran", effects=Effects(external=("ran: make",)))
 
@@ -501,15 +527,15 @@ async def test_a_tree_too_big_to_compare_says_so_instead_of_saying_nothing(tmp_p
         mutates=Mutation.WORKSPACE,
         posture=Posture.AUTO,
     )
-    monkeypatch.setattr("plyngent.kernel.executor.SWEEP_PATHS", 1)
-    store = History(tmp_path, tmp_path.parent / f"{tmp_path.name}-history.git")
+    store = History(tmp_path, tmp_path.parent / f"{tmp_path.name}-history.git", limits=limits)
     executor = ToolExecutor(ToolTable(ToolCatalog([spec])))
     asked = (("tool-1",), Call(id="tool-1", tool="execute", arguments=json.dumps({"path": "x", "intention": "run"})))
 
     results = await executor.batch(_ctx(tmp_path, history=store), [asked])
 
     assert results[0].effects.revision == "", "the version is what the bound costs"
-    assert results[0].effects.unswept == 2, "and the record says how big the tree was when it stopped"
+    assert results[0].effects.history_limit == reason
+    assert results[0].effects.unswept == count, "and the record says how big the tree was when it stopped"
 
 
 @pytest.mark.skipif(repositories.MISSING, reason="a version is kept by starting git")

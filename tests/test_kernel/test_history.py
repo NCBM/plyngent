@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 from plyngent.kernel.cancel import CancelToken
-from plyngent.kernel.history import BRANCH, History, history_path
+from plyngent.kernel.history import BRANCH, History, HistoryLimitError, HistoryLimits, history_path
 from tests import repositories
 
 if TYPE_CHECKING:
@@ -211,3 +211,18 @@ async def test_two_conversations_committing_at_once_are_still_one_line(tmp_path,
     assert {head, behind} == {first, second}, "two versions, and the second continues from the first"
     assert await store.blob(head, "a.txt") == b"a\n"
     assert await store.blob(head, "b.txt") == b"b\n", "and the later one holds what the earlier one kept"
+
+
+async def test_one_oversized_path_leaves_the_whole_version_at_its_previous_head(tmp_path) -> None:
+    root = tmp_path / "ws"
+    root.mkdir()
+    store = History(root, tmp_path / "history.git", limits=HistoryLimits(max_file_bytes=3))
+    a, b = root / "a", root / "b"
+    a.write_bytes(b"one")
+    before = await store.record([a], scope=_SCOPE)
+    a.write_bytes(b"two")
+    b.write_bytes(b"long")
+    with pytest.raises(HistoryLimitError, match="max_file_bytes"):
+        _ = await store.record([a, b], scope=_SCOPE)
+    assert await store.head(scope=_SCOPE) == before
+    assert await store.blob(before, "a") == b"one"

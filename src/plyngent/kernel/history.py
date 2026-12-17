@@ -111,6 +111,50 @@ class Unreadable(Exception):  # noqa: N818 — a store that cannot answer is a s
         self.detail = detail
 
 
+@dataclass(frozen=True, slots=True)
+class HistoryLimits:
+    max_files: int = 5_000
+    max_file_bytes: int = 64 << 20
+    max_sweep_bytes: int = 256 << 20
+
+
+DEFAULT_HISTORY_LIMITS = HistoryLimits()
+
+
+class HistoryLimitError(Unreadable):
+    counted: int
+
+    def __init__(self, limit: str, counted: int) -> None:
+        super().__init__(Refusal.STORE, detail=limit)
+        self.counted = counted
+
+
+@dataclass(slots=True)
+class SweepBudget:
+    limits: HistoryLimits
+    counted: int = 0
+    total: int = 0
+
+    def visit(self, path: Path) -> bool:
+        self.counted += 1
+        if self.counted > self.limits.max_files:
+            raise HistoryLimitError("max_files", self.counted)
+        size = _size(path)
+        if size > self.limits.max_file_bytes:
+            return False
+        self.total += size
+        if self.total > self.limits.max_sweep_bytes:
+            raise HistoryLimitError("max_sweep_bytes", self.counted)
+        return True
+
+
+def _size(path: Path) -> int:
+    try:
+        return path.stat().st_size
+    except OSError as exc:
+        raise Unreadable(Refusal.STORE, detail=str(exc)) from exc
+
+
 class Unwilling(Exception):  # noqa: N818 — a rollback that would lose somebody's work is a refusal
     """The disk no longer holds what the version left, so putting it back would throw a change away.
 
@@ -154,9 +198,11 @@ class History:
 
     root: Path
     path: Path
+    limits: HistoryLimits
     _writing: threading.Lock
 
-    def __init__(self, root: Path | str, path: Path | str) -> None:
+    def __init__(self, root: Path | str, path: Path | str, *, limits: HistoryLimits = DEFAULT_HISTORY_LIMITS) -> None:
+        self.limits = limits
         self.root = Path(root).expanduser().resolve()
         self.path = Path(path)
         # What two conversations in one tree may not do at the same time: read the head, write this
@@ -302,6 +348,10 @@ class History:
         that only wants to know whether something moved computes the same id and keeps nothing.
         """
         files = [item for item in existing if not item.is_symlink()]
+        if write:
+            for counted, path in enumerate(files, 1):
+                if _size(path) > self.limits.max_file_bytes:
+                    raise HistoryLimitError("max_file_bytes", counted)
         keep = ("-w",) if write else ()
         shas: dict[str, str] = {}
         if files:

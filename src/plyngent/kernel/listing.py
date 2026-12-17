@@ -28,6 +28,7 @@ from plyngent.kernel.toolresult import Skips
 from plyngent.kernel.toolspec import ToolArgs
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
     from pathlib import Path
 
     from plyngent.kernel.ignore import Patterns
@@ -98,7 +99,14 @@ class Listing:
     skipped: Skips = field(default_factory=Skips)
 
 
-def walk(workspace: Workspace, base: Path, *, show: Filter | None = None, depth: int | None = None) -> Listing:
+def walk(
+    workspace: Workspace,
+    base: Path,
+    *,
+    show: Filter | None = None,
+    depth: int | None = None,
+    visit_file: Callable[[Path], bool] | None = None,
+) -> Listing:
     """The entries inside *base*, depth first, in name order, as *show* and the workspace allow.
 
     ``depth`` is how many levels below *base* to reach — ``1`` for a single directory listing, ``None``
@@ -106,7 +114,7 @@ def walk(workspace: Workspace, base: Path, *, show: Filter | None = None, depth:
     re-include something below it, which is what keeps ``!keep`` working without walking every cache
     directory in the checkout.
     """
-    return _Walk(workspace, show if show is not None else Filter(), depth, base).listing()
+    return _Walk(workspace, show if show is not None else Filter(), depth, base, visit_file).listing()
 
 
 @dataclass(frozen=True, slots=True)
@@ -125,6 +133,7 @@ class _Walk:
     show: Filter
     depth: int | None
     base: Path
+    visit_file: Callable[[Path], bool] | None
     entries: list[Entry] = field(default_factory=list)
     dirs: int = 0
     files: int = 0
@@ -153,6 +162,8 @@ class _Walk:
                 self._skip(is_dir=is_dir)
                 if reachable and _rewinds(deeper):
                     self._visit(child, deeper, level=level + 1, inherited=True)
+                continue
+            if not is_dir and self.visit_file is not None and not self.visit_file(child):
                 continue
             self.entries.append(Entry(relative=child.relative_to(self.base), is_dir=is_dir, depth=level + 1))
             if reachable:

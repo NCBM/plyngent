@@ -59,7 +59,7 @@ from plyngent.kernel.cancel import Cancelled
 from plyngent.kernel.client import declared
 from plyngent.kernel.env import Env
 from plyngent.kernel.failure import Failure
-from plyngent.kernel.history import History, Unreadable
+from plyngent.kernel.history import History, HistoryLimitError, SweepBudget, Unreadable
 from plyngent.kernel.listing import walk
 from plyngent.kernel.model import Call
 from plyngent.kernel.paths import display, key
@@ -115,26 +115,6 @@ _ITEM_WORDS: dict[type, str] = {str: "strings", int: "integers", float: "numbers
 """What a list of these is called in a sentence, one item at a time: the element types a correction can
 check as it decodes, and the word that says which one it was.
 """
-
-SWEEP_PATHS = 5_000
-"""How many files one sweep may compare before it gives up on taking a version. A program's own paths are
-invisible, so the tree itself is the only witness — and hashing a checkout the size of a
-kernel on every command would be a stall nobody asked for. Past this the call keeps its record and no
-version, which is the same degradation as a host with no store.
-"""
-
-
-@dataclass(frozen=True, slots=True)
-class _Swept:
-    """What one sweep came to: the paths it found different, or how big the tree was when it gave up.
-
-    One value, because the two are the same question asked twice: a sweep either
-    compared the tree and knows what moved, or it looked at a tree too big to compare and knows how big.
-    """
-
-    changed: tuple[Path, ...] = ()
-    counted: int = 0
-    """How many files the tree held when it was over the bound, and ``0`` when the tree was compared."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -413,13 +393,12 @@ class ToolExecutor:
         changed = result.effects.changed
         try:
             if not changed and node.spec is not None and node.spec.mutates & Mutation.WORKSPACE:
-                swept = await self._swept(ctx, store, scope=scope)
-                if swept.counted:
-                    return replace(result, effects=replace(result.effects, unswept=swept.counted))
-                changed = swept.changed
+                changed = await self._swept(ctx, store, scope=scope)
             if not changed:
                 return result
             revision = await store.record(changed, says=f"{node.name} {node.call}", scope=scope)
+        except HistoryLimitError as exc:
+            return replace(result, effects=replace(result.effects, unswept=exc.counted, history_limit=exc.detail))
         except Unreadable:
             return result
         return replace(result, effects=replace(result.effects, revision=revision))
@@ -439,14 +418,14 @@ class ToolExecutor:
             return False
         try:
             stray = await self._swept(ctx, store, scope=scope)
-            if not stray.changed:
+            if not stray:
                 return True
-            _ = await store.record(stray.changed, says="the tree as this round found it", scope=scope)
+            _ = await store.record(stray, says="the tree as this round found it", scope=scope)
         except Unreadable:
             return False
         return True
 
-    async def _swept(self, ctx: TurnCtx, store: History, *, scope: Scope) -> _Swept:
+    async def _swept(self, ctx: TurnCtx, store: History, *, scope: Scope) -> tuple[Path, ...]:
         """What a program left behind, read off the tree because the call cannot say.
 
         The walk is the kernel's own (the same one a listing uses: its ignore rules, its hidden
@@ -460,11 +439,9 @@ class ToolExecutor:
         nothing.
         """
         root = ctx.host.workspace.root
-        listing = await scope.blocking(walk, ctx.host.workspace, root)
+        listing = await scope.blocking(walk, ctx.host.workspace, root, visit_file=SweepBudget(store.limits).visit)
         files = [root / entry.relative for entry in listing.entries if not entry.is_dir]
-        if len(files) > SWEEP_PATHS:
-            return _Swept(counted=len(files))
-        return _Swept(changed=await store.differing(await store.head(scope=scope), files, scope=scope))
+        return await store.differing(await store.head(scope=scope), files, scope=scope)
 
     def _rehearsed(self, ctx: TurnCtx, node: _Call) -> ToolResult | None:
         """What this call would find by running, when finding it costs nobody a question.

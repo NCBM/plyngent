@@ -256,6 +256,7 @@ class TurnCtx:
             changed=tuple(str(one) for one in effects.changed),
             external=effects.external,
             approvals=effects.approvals,
+            history_limit=effects.history_limit,
             unswept=effects.unswept,
         )
 
