@@ -582,12 +582,14 @@ async def test_a_client_asks_for_the_model_its_profile_remembers(tmp_path: Path)
         choosing=True,
         interactive=False,
     )
+    try:
+        await story.type("a thought")
+        await story.finished()
 
-    await story.type("a thought")
-    await story.finished()
-
-    assert story.requests()[-1].model == "big", "the remembered id is what the endpoint is asked for"
-    assert not story.editor.asked, "and nothing was asked, because the profile answered"
+        assert story.requests()[-1].model == "big", "the remembered id is what the endpoint is asked for"
+        assert not story.editor.asked, "and nothing was asked, because the profile answered"
+    finally:
+        await story.close()
 
 
 async def test_a_client_with_nobody_to_ask_lists_the_models_it_could_have_meant(tmp_path: Path) -> None:
@@ -613,15 +615,17 @@ async def test_a_client_with_nobody_to_ask_lists_the_models_it_could_have_meant(
         choosing=True,
         interactive=False,
     )
-
-    await story.type("a thought")
-    await story.wrote("no model chosen for local: say /model use <id>, and it offers small")
-    await story.until("no model to ask")
-    said = [line for line in story.notices() if not line.startswith("main")]
-    assert said == ["no model chosen for local: say /model use <id>, and it offers small"], (
-        "the one line this run says, beside the status rows every run has"
-    )
-    assert "no model to ask" in story.screen()[-1], "and the turn is the kernel's own refusal"
+    try:
+        await story.type("a thought")
+        await story.wrote("no model chosen for local: say /model use <id>, and it offers small")
+        await story.until("no model to ask")
+        said = [line for line in story.notices() if not line.startswith("main")]
+        assert said == ["no model chosen for local: say /model use <id>, and it offers small"], (
+            "the one line this run says, beside the status rows every run has"
+        )
+        assert "no model to ask" in story.screen()[-1], "and the turn is the kernel's own refusal"
+    finally:
+        await story.close()
 
 
 async def test_a_client_with_no_memory_asks_which_model_to_ask_for(tmp_path: Path) -> None:
@@ -650,14 +654,16 @@ async def test_a_client_with_no_memory_asks_which_model_to_ask_for(tmp_path: Pat
         profile=profile,
         choosing=True,
     )
+    try:
+        await story.answer("big")
+        await story.type("a thought")
+        await story.finished()
 
-    await story.answer("big")
-    await story.type("a thought")
-    await story.finished()
-
-    assert [question.prompt for question in story.editor.asked] == ["Which model should local answer with"]
-    assert story.requests()[-1].model == "big"
-    assert read(profile) == Profile(route="local", model="big"), "and the next run says it without asking"
+        assert [question.prompt for question in story.editor.asked] == ["Which model should local answer with"]
+        assert story.requests()[-1].model == "big"
+        assert read(profile) == Profile(route="local", model="big"), "and the next run says it without asking"
+    finally:
+        await story.close()
 
 
 async def test_a_route_that_describes_no_model_asks_a_person_for_the_id(tmp_path: Path, serve) -> None:
@@ -683,15 +689,17 @@ async def test_a_route_that_describes_no_model_asks_a_person_for_the_id(tmp_path
         profile=profile,
         choosing=True,
     )
+    try:
+        await story.answer("some-id")
+        await story.type("a thought")
+        await story.finished()
 
-    await story.answer("some-id")
-    await story.type("a thought")
-    await story.finished()
-
-    assert [question.prompt for question in story.editor.asked] == ["Which model should local answer with"]
-    assert site.asked == ["/v1/models"], "the endpoint was asked first, and it had nothing to offer"
-    assert story.requests()[-1].model == "some-id", "the id the person gave is what the endpoint is asked for"
-    assert read(profile) == Profile(route="local", model="some-id"), "and it is remembered like any other"
+        assert [question.prompt for question in story.editor.asked] == ["Which model should local answer with"]
+        assert site.asked == ["/v1/models"], "the endpoint was asked first, and it had nothing to offer"
+        assert story.requests()[-1].model == "some-id", "the id the person gave is what the endpoint is asked for"
+        assert read(profile) == Profile(route="local", model="some-id"), "and it is remembered like any other"
+    finally:
+        await story.close()
 
 
 async def _read_a_picture(story: Story) -> Result:
