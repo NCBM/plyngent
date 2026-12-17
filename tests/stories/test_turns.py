@@ -12,7 +12,10 @@ import json
 import os
 import re
 import signal
+import sys
 from typing import TYPE_CHECKING
+
+import pytest
 
 from plyngent.cli.policy import Policy
 from plyngent.kernel.catalog import RESIDENT
@@ -23,6 +26,7 @@ from plyngent.kernel.turn import Turn
 from plyngent.wire.ask import Confirmation, Selection
 from plyngent.wire.command import Open, Steer, Submit
 from plyngent_creative.model import Failing, Held, calling, text
+from tests import repositories
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
@@ -128,9 +132,6 @@ async def test_a_call_runs_and_the_model_reads_what_it_said(story_with: Scripted
         "write_file ok: wrote 2 chars to notes.txt",
         "Took 0 ms",
     ), "what the person sees first: the turn, the call, what came of it, and what it cost"
-    assert re.fullmatch(r"write_file changed 1 path \([0-9a-f]{8}\)", screen[4]), (
-        "then what the call left different — the version's own id, so a person can ask for it again"
-    )
     assert screen[-2:] == ("written", "Turn 1 finished"), "and the difference does not displace the answer"
     assert (story.workspace / "notes.txt").read_text(encoding="utf-8") == "hi", "the call did what it said"
 
@@ -143,6 +144,22 @@ async def test_a_call_runs_and_the_model_reads_what_it_said(story_with: Scripted
     assert isinstance(came_back, Result)
     assert (came_back.tool, came_back.text) == ("write_file", "wrote 2 chars to notes.txt"), (
         "the model is told what came of the call, which is what makes a second call possible"
+    )
+
+
+@pytest.mark.skipif(repositories.MISSING, reason="a version is kept by starting git")
+async def test_a_call_that_changed_a_path_shows_the_version_it_was_kept_under(story_with: Scripted) -> None:
+    story = await story_with(
+        calling("write_file", {"path": "notes.txt", "content": "hi"}),
+        text("written"),
+    )
+
+    await story.type("write a note")
+    await story.answer("y")
+    await story.finished()
+
+    assert re.fullmatch(r"write_file changed 1 path \([0-9a-f]{8}\)", story.screen()[4]), (
+        "then what the call left different — the version's own id, so a person can ask for it again"
     )
 
 
@@ -210,9 +227,10 @@ async def test_the_steer_key_says_the_line_to_the_turn_that_is_running(story_wit
     _ = (story.workspace / "notes.txt").write_text("one\ntwo\n", encoding="utf-8")
 
     await story.type("read the note")
-    await story.until("Calling read")
+    await story.asked(2)
     await story.steer("and then say goodnight")
-    await story.until("read ok")
+    await story.type("/running")
+    await story.wrote("Turn 1 chat is running")
 
     held.ready.set()
     await story.finished()
@@ -236,9 +254,10 @@ async def test_a_line_said_to_a_running_turn_is_read_by_its_next_round(story_wit
     _ = (story.workspace / "notes.txt").write_text("one\ntwo\n", encoding="utf-8")
 
     await story.type("read the note")
-    await story.until("Calling read")
+    await story.asked(2)
     assert story.client.submit(Steer(session=story.session, text="and then say goodnight"))
-    await story.until("read ok")
+    await story.type("/running")
+    await story.wrote("Turn 1 chat is running")
 
     held.ready.set()
     await story.finished()
@@ -390,6 +409,7 @@ async def test_an_aside_refuses_a_tool_for_what_it_does_and_says_where_the_call_
     ], "each call is refused for what kept it out, and told where it is possible"
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="os.kill sends SIGINT as a termination on Windows")
 async def test_a_signal_is_the_stop_a_key_is(story_with: Scripted) -> None:
     """A run reading a pipe has no key to press, so the same intention arrives as a signal and means the same.
 
@@ -623,6 +643,7 @@ async def test_a_connection_the_wire_dropped_is_asked_again(story_with: Scripted
     assert "it worked" in story.screen(), "the second attempt is the one that answered"
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="sh is a POSIX shell")
 async def test_a_retry_does_not_make_a_call_that_already_ran(story_with: Scripted) -> None:
     """The turn that is asked again reads the chain it left, and the call in it is not made a second time.
 
