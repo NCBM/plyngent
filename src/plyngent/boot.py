@@ -31,7 +31,7 @@ from plyngent.kernel.client import Offers
 from plyngent.kernel.connection import Connection, TreeRef
 from plyngent.kernel.documents import KEEP_CHARS, Documents, documents_path
 from plyngent.kernel.events import HumanChannel
-from plyngent.kernel.history import History, available, history_path
+from plyngent.kernel.history import DEFAULT_HISTORY_LIMITS, History, HistoryLimits, available, history_path
 from plyngent.kernel.host import Host
 from plyngent.kernel.journal import (
     DEFAULT_CHECKPOINT_ROWS,
@@ -196,6 +196,7 @@ class Configured(NamedTuple):
     """How far one turn may go and how many run at once, as the one value `[turn]` is."""
     subagents: Quota = Quota()
     """How many children one conversation may hold, and how many it may open before each asks harder."""
+    history: HistoryLimits = DEFAULT_HISTORY_LIMITS
     sandbox: WorkspaceConfig = WorkspaceConfig()
     """What a workspace refuses, and what it will not run unasked."""
     trash: bool = True
@@ -364,7 +365,11 @@ class _Kernel:
         kept = _journal_file(path, program.journal if made == 1 else None)
         # One store per tree, beside the journal it belongs with — and none at all where nothing can keep
         # one, which is a fact about the machine, and no call decides it.
-        versions_kept = History(path, history_path(kept)) if self.defaults.versions and available() else None
+        versions_kept = (
+            History(path, history_path(kept), limits=program.history)
+            if self.defaults.versions and available()
+            else None
+        )
         _ = self.registry.declare_all(
             [
                 Declaration(PtyRegistry, instance=qualifier, kwargs=program.pty.declared()),

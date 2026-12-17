@@ -45,6 +45,7 @@ from plyngent.boot import serve as serve_kernel
 from plyngent.kernel.command import DEFAULT_COMMAND_DENYLIST, Nudge
 from plyngent.kernel.deferral import DeferralSwitch
 from plyngent.kernel.documents import KEEP_CHARS
+from plyngent.kernel.history import DEFAULT_HISTORY_LIMITS, HistoryLimits
 from plyngent.kernel.journal import DEFAULT_CHECKPOINT_ROWS
 from plyngent.kernel.lm import codec_named
 from plyngent.kernel.lm.caps import DEFAULT_MAX_OUTPUT, NO_LIMIT, Caps, ToolCalls, ToolUpdate
@@ -144,6 +145,15 @@ class PtyFile(Struct, forbid_unknown_fields=True, kw_only=True):
             max_per_session=self.max_per_session,
             session_output_budget=self.session_output_budget,
         )
+
+
+class HistoryFile(Struct, forbid_unknown_fields=True, kw_only=True):
+    max_files: Annotated[int, msgspec.Meta(ge=1)] = DEFAULT_HISTORY_LIMITS.max_files
+    max_file_bytes: Annotated[int, msgspec.Meta(ge=1)] = DEFAULT_HISTORY_LIMITS.max_file_bytes
+    max_sweep_bytes: Annotated[int, msgspec.Meta(ge=1)] = DEFAULT_HISTORY_LIMITS.max_sweep_bytes
+
+    def into_kernel(self) -> HistoryLimits:
+        return HistoryLimits(self.max_files, self.max_file_bytes, self.max_sweep_bytes)
 
 
 class SandboxFile(Struct, forbid_unknown_fields=True, kw_only=True):
@@ -636,6 +646,7 @@ class ConfigFile(Struct, forbid_unknown_fields=True, kw_only=True):
     pty: PtyFile | None = None
     turn: TurnFile | None = None
     subagents: SubagentsFile | None = None
+    history: HistoryFile | None = None
     sandbox: SandboxFile | None = None
     tools: ToolsFile | None = None
     trash: TrashFile | None = None
@@ -697,6 +708,7 @@ class Settings:
     """How far one turn may go, and how many of them this program runs at once — one value, because they
     are six answers to the same question and only ever travel together.
     """
+    history: HistoryLimits = DEFAULT_HISTORY_LIMITS
     sandbox: WorkspaceConfig = field(default_factory=WorkspaceConfig)
     trash: bool = True
     journal: Path | None = None
@@ -976,6 +988,7 @@ def _settings(
         pty=(parsed.pty or PtyFile()).into_kernel(),
         turn=(parsed.turn or TurnFile()).into_kernel(),
         subagents=(parsed.subagents or SubagentsFile()).into_kernel(),
+        history=(parsed.history or HistoryFile()).into_kernel(),
         sandbox=(parsed.sandbox or SandboxFile()).into_kernel(parsed.tools),
         trash=(parsed.trash or TrashFile()).enabled,
         journal=_resolved(journal.path, path) if journal.path else None,
@@ -1297,6 +1310,7 @@ def _from_the_file(*, root: Path | str | None, settings: Settings) -> Configured
         pty=settings.pty,
         turn=settings.turn,
         subagents=settings.subagents,
+        history=settings.history,
         sandbox=settings.sandbox,
         trash=settings.trash,
         # The one door back into the file this value was read from, and ``None`` for a program nobody

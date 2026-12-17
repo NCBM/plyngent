@@ -1328,3 +1328,11 @@ def test_a_command_that_has_a_tool_is_remarked_on_until_a_person_turns_it_off(tm
     assert quiet.sandbox.command_denylist == DEFAULT_COMMAND_DENYLIST, "and it changes nothing else about a command"
     with pytest.raises(config.ConfigError):
         _ = config.load(_written(tmp_path, '[tools]\nnudge = "refuse"\n', "typo.toml"))
+
+
+def test_history_budgets_are_positive_and_independent(tmp_path: Path) -> None:
+    chosen = config.load(_written(tmp_path, "[history]\nmax_files = 2\nmax_file_bytes = 3\nmax_sweep_bytes = 4\n"))
+    assert (chosen.history.max_files, chosen.history.max_file_bytes, chosen.history.max_sweep_bytes) == (2, 3, 4)
+    for key in ("max_files", "max_file_bytes", "max_sweep_bytes"):
+        with pytest.raises(config.ConfigError, match=key):
+            _ = config.load(_written(tmp_path, f"[history]\n{key} = 0\n"))
