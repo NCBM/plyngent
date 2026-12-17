@@ -1,3 +1,5 @@
+# pywinpty is Windows-only; the stub under typings/ provides the import on other platforms.
+# pyright: reportMissingModuleSource=false
 """Platform PTY backends (POSIX openpty/fork; Windows ConPTY via pywinpty).
 
 This module is the *broker's* platform layer calls it: the kernel does not fork, so a
@@ -214,7 +216,7 @@ class PosixPtyHandle:
 
 if sys.platform == "win32":
     # pywinpty is a Windows-only dependency; its stub lives under typings/ and is all there is.
-    from winpty import PtyProcess  # pyright: ignore[reportMissingModuleSource]
+    from winpty import PtyProcess
 
     @dataclass
     class WinPtyHandle:
