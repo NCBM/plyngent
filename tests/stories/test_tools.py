@@ -10,9 +10,12 @@ from __future__ import annotations
 
 import asyncio
 import re
+import sys
 import threading
 from pathlib import Path
 from typing import TYPE_CHECKING
+
+import pytest
 
 from plyngent.cli.policy import Policy
 from plyngent.kernel.model import Reply, Result
@@ -353,6 +356,7 @@ async def test_a_call_that_leaves_nothing_behind_has_to_say_why(story_with: Scri
     assert "intention" in told, "the model is told which field it left out, so the next call can carry it"
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="sh is a POSIX shell")
 async def test_a_program_runs_and_both_commands_are_reported(story_with: Scripted) -> None:
     story = await story_with(
         calling(
@@ -373,6 +377,7 @@ async def test_a_program_runs_and_both_commands_are_reported(story_with: Scripte
     assert "exit_code=0" in told, "the exit code is part of the record, not a verdict"
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="sh is a POSIX shell")
 async def test_a_program_that_fails_is_a_result_and_not_an_error(story_with: Scripted) -> None:
     story = await story_with(
         calling(
@@ -390,6 +395,7 @@ async def test_a_program_that_fails_is_a_result_and_not_an_error(story_with: Scr
     assert "no" in told, "what it said on the way out is kept"
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="sh is a POSIX shell")
 async def test_a_programs_input_can_be_a_lump_of_text(story_with: Scripted) -> None:
     story = await story_with(
         calling(
@@ -432,7 +438,7 @@ async def test_a_path_outside_the_workspace_is_refused_and_says_where_the_tree_e
 
     told = await _told(story)
     assert told.startswith("path escapes workspace root"), told
-    assert "../elsewhere" in told, "the refusal quotes what was asked for"
+    assert str(Path("../elsewhere")) in told, "the refusal quotes what was asked for"
     assert "hint: request_directory_access" in told, (
         "the model is handed the step that would work, as the call to make — not as a sentence about it"
     )
