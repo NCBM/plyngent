@@ -174,9 +174,8 @@ class Chat(Codec):
         stopped. So the calls are assembled here: ``index`` says which of them a
         fragment belongs to, and a call is complete only when the stream is.
 
-        ``data: [DONE]`` is the endpoint saying it is finished, and it arrives as a word:
-        arriving without it is not an error — the body ending is the same thing said differently — but a
-        frame that is not JSON is.
+        Some endpoints close after the finish reason, others send only ``[DONE]``. Either marks a
+        complete answer. A bare EOF can leave a tool call with only part of its arguments.
         """
         said: list[str] = []
         thought: list[str] = []
@@ -202,6 +201,10 @@ class Chat(Codec):
             reason = as_text(as_dict(choices[0]).get("finish_reason")) if choices else ""
             if reason:
                 ended = reason
+        else:
+            if not ended:
+                msg = f"{self.name} stream ended before a finish reason or [DONE]"
+                raise ModelFailed(Failure.STREAM, msg)
         calls = _assembled(partial)
         yield Reply(
             text="".join(said),

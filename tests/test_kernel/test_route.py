@@ -428,6 +428,27 @@ def test_what_the_endpoint_said_about_a_model_outranks_what_the_file_guessed() -
     assert described[1].caps.prompt_update is PromptUpdate.UNKNOWN, "neither of the two"
 
 
+async def test_chat_needs_a_completion_marker_after_the_first_fragment(serve) -> None:
+    body = b'data: {"choices":[{"delta":{"content":"one"}}]}\n\n'
+    site = serve()
+    base = site.says(Answer(status=200, body=body), _answered({}))
+    model = Posted(Routes([_route(base, attempts=(0.0,))]))
+    stream = model.stream(_request())
+    first = await anext(stream)
+    assert isinstance(first, Delta) and first.text == "one"
+    with pytest.raises(ModelFailed) as caught:
+        _ = await anext(stream)
+    assert caught.value.failure is Failure.STREAM
+    assert len(site.bodies) == 1
+
+
+async def test_chat_accepts_a_finish_reason_at_eof(serve) -> None:
+    body = b'data: {"choices":[{"delta":{"content":"one"},"finish_reason":"stop"}]}\n\n'
+    model = Posted(Routes([_route(serve().says(Answer(status=200, body=body)))]))
+    replies = [piece async for piece in model.stream(_request()) if not isinstance(piece, Delta)]
+    assert [reply.text for reply in replies] == ["one"]
+
+
 async def test_a_broken_stream_keeps_progress_without_its_text(serve, tmp_path: Path) -> None:
     body = b'data: {"choices":[{"delta":{"content":"private-fragment"},"index":0}]}\n\n'
     body += b'data: {"choices":\n\n'
