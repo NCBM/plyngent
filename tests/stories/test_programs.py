@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import os
 import shutil
+import sys
 from typing import TYPE_CHECKING
 
 import pytest
@@ -45,6 +46,7 @@ def _file(story: Story, name: str) -> None:
     _ = (story.workspace / name).write_text("x", encoding="utf-8")
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="chmod and its mode bits belong to POSIX")
 async def test_a_denylisted_program_that_can_be_taken_back_is_asked_about_once(story_with: Scripted) -> None:
     story = await story_with(
         calling(
@@ -74,6 +76,7 @@ async def test_a_denylisted_program_that_can_be_taken_back_is_asked_about_once(s
     assert all((story.workspace / name).stat().st_mode & 0o100 for name in ("a.txt", "b.txt", "c.txt"))
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="rm is a POSIX program")
 async def test_a_denylisted_program_that_ends_something_is_asked_again_for_every_call(
     story_with: Scripted,
 ) -> None:
@@ -115,6 +118,7 @@ async def test_a_denied_program_stops_the_call_and_nothing_runs(story_with: Scri
     assert (story.workspace / "keep.txt").exists(), "a no means the program never started"
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="sh is a POSIX shell")
 async def test_a_branch_that_is_never_reached_is_never_asked_about(story_with: Scripted) -> None:
     story = await story_with(
         calling(
@@ -198,7 +202,7 @@ async def test_a_script_the_call_will_read_is_the_code_in_the_question(story_wit
         calling("execute", {"steps": [{"argv": ["sh", "say.sh"]}], "intention": "run the note"}),
         text("it said two"),
     )
-    _ = (story.workspace / "say.sh").write_text("echo two\n", encoding="utf-8")
+    _ = (story.workspace / "say.sh").write_bytes(b"echo two\n")
 
     await story.type("run the note")
     await story.answer("y")
@@ -260,7 +264,7 @@ async def test_a_script_the_call_runs_by_its_path_is_the_code_in_the_question(st
         text("it said three"),
     )
     script = story.workspace / "say.sh"
-    _ = script.write_text("echo three\n", encoding="utf-8")
+    _ = script.write_bytes(b"echo three\n")
     script.chmod(0o755)
 
     await story.type("run the note")
@@ -349,6 +353,7 @@ async def test_a_call_can_take_a_name_out_of_the_environment(story_with: Scripte
     assert "absent" in told(ran), "the name the caller took away is the one the command does not see"
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="sh is a POSIX shell")
 async def test_a_failure_with_nothing_after_it_is_still_a_result(story_with: Scripted) -> None:
     story = await story_with(
         calling("execute", {"steps": [{"argv": ["sh", "-c", "exit 1"]}], "intention": "a program that fails"}),
@@ -366,6 +371,7 @@ async def test_a_failure_with_nothing_after_it_is_still_a_result(story_with: Scr
     )
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="sh is a POSIX shell")
 async def test_failfast_false_follows_the_failure_and_runs_the_next_node(story_with: Scripted) -> None:
     story = await story_with(
         calling(
@@ -388,6 +394,7 @@ async def test_failfast_false_follows_the_failure_and_runs_the_next_node(story_w
     assert "next" in told(ran), told(ran)
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="sh is a POSIX shell")
 async def test_what_ran_before_a_stop_is_partial_and_stays_run(story_with: Scripted) -> None:
     story = await story_with(
         calling(
@@ -410,6 +417,7 @@ async def test_what_ran_before_a_stop_is_partial_and_stays_run(story_with: Scrip
     assert any(line.startswith("execute partial: 1 of 2 commands ran") for line in story.screen()), story.screen()
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="cat and grep are POSIX programs")
 async def test_a_pipe_carries_the_whole_file_and_says_how_much_crossed(story_with: Scripted) -> None:
     """`cat big.txt | grep -c`: the count is of the whole file, and the body says how many bytes went on.
 
@@ -456,6 +464,7 @@ async def test_a_redirect_that_leaves_the_workspace_is_refused_before_it_runs(st
     assert story.questions() == (), "a directory it may not write is not a question for the person"
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="sh is a POSIX shell")
 async def test_a_deadline_stops_the_command_and_says_it_did(story_with: Scripted) -> None:
     story = await story_with(
         calling(
