@@ -582,7 +582,7 @@ async def write_file(env: Env, args: WriteFileArgs) -> ToolResult:
 def _write(target: Path, content: str) -> int:
     """Write *content* to *target*, off the loop, and say how much was written."""
     target.parent.mkdir(parents=True, exist_ok=True)
-    _ = target.write_text(content, encoding="utf-8")
+    _write_exactly(target, content)
     return len(content)
 
 

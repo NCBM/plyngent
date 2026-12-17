@@ -407,11 +407,10 @@ def _create(target: Path, text: str, bundled: dict[Path, str], landed: list[Path
     """The writes themselves, off the loop; ``landed`` is filled as each one finishes."""
     target.mkdir(parents=True, exist_ok=True)
     skill_file = target / SKILL_FILE
-    _ = skill_file.write_text(text, encoding="utf-8")
+    _write_text(skill_file, text)
     landed.append(skill_file)
     for path, content in bundled.items():
-        path.parent.mkdir(parents=True, exist_ok=True)
-        _ = path.write_text(content, encoding="utf-8")
+        _write_text(path, content)
         landed.append(path)
 
 
@@ -555,7 +554,7 @@ def _text_or_none(path: Path) -> str | None:
 def _write_text(path: Path, text: str) -> None:
     """Write a skill's file, creating the directories it needs; off the loop."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    _ = path.write_text(text, encoding="utf-8")
+    _ = path.write_bytes(text.encode("utf-8"))
 
 
 SKILL_LIST = ToolSpec(
