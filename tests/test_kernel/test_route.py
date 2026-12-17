@@ -19,6 +19,8 @@ from __future__ import annotations
 import asyncio
 import json
 import sqlite3
+import subprocess
+import sys
 import threading
 from hashlib import sha256
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -663,6 +665,42 @@ async def test_a_locked_debug_database_leaves_the_answer_intact(serve, tmp_path:
         _ = db.execute("BEGIN IMMEDIATE")
         with location.set(Location(path, "main", 1, None)):
             assert (await model.respond(_request())).text == "hello"
+    finally:
+        db.close()
+
+
+@pytest.mark.parametrize("stop", ["exit", "cancel"])
+def test_interruption_after_a_stream_fragment_leaves_the_attempt_pending(serve, tmp_path: Path, stop: str) -> None:
+    body = b'data: {"choices":[{"delta":{"content":"first"},"index":0}]}\n\ndata: [DONE]\n\n'
+    base = serve().says(Answer(status=200, body=body))
+    path = tmp_path / "debug.db"
+    program = """import asyncio, os, sys
+from pathlib import Path
+from tests.test_kernel.test_route import Location, Posted, Routes, _request, _route, location
+
+async def run():
+    model = Posted(Routes([_route(sys.argv[1])]))
+    with location.set(Location(Path(sys.argv[2]), "main", 7, "e12")):
+        stream = model.stream(_request())
+        assert (await anext(stream)).text == "first"
+        if sys.argv[3] == "exit":
+            os._exit(73)
+        asyncio.current_task().cancel()
+        await asyncio.sleep(0)
+
+try:
+    asyncio.run(run())
+except asyncio.CancelledError:
+    sys.exit(74)
+"""
+    result = subprocess.run([sys.executable, "-c", program, base, str(path), stop], timeout=PATIENCE, check=False)
+    assert result.returncode == (73 if stop == "exit" else 74)
+    db = sqlite3.connect(path)
+    try:
+        assert db.execute("PRAGMA integrity_check").fetchone() == ("ok",)
+        assert db.execute("SELECT session,turn,cursor,status FROM request").fetchall() == [
+            ("main", 7, "e12", "pending")
+        ]
     finally:
         db.close()
 
