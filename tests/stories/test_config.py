@@ -59,7 +59,7 @@ max_output = 64
 
 def _settings(tmp_path: Path, body: str, *, journal: str | None = "journal.db", name: str = "config.toml") -> Settings:
     """The settings one written file gives, with the journal placed beside it unless it says otherwise."""
-    written = body if journal is None else body + f'\n[journal]\npath = "{tmp_path / journal}"\n'
+    written = body if journal is None else body + f'\n[journal]\npath = "{(tmp_path / journal).as_posix()}"\n'
     path = tmp_path / name
     _ = path.write_text(written, encoding="utf-8")
     return load(path)

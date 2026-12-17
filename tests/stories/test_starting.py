@@ -106,7 +106,7 @@ def _configured(tmp_path: Path, base: str) -> tuple[Path, Path]:
     _ = config.write_text(
         f'[[route]]\nname = "one"\ndialect = "chat-completions"\nbase = "{base}/v1"\n'
         '\n[route.models."m"]\nmax_output = 8\n'
-        f'\n[journal]\npath = "{tmp_path / "journal.db"}"\n',
+        f'\n[journal]\npath = "{(tmp_path / "journal.db").as_posix()}"\n',
         encoding="utf-8",
     )
     profile = tmp_path / "profile.toml"

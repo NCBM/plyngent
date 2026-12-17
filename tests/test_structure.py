@@ -1440,7 +1440,7 @@ def test_a_question_with_a_clock_of_its_own_says_what_that_clock_means() -> None
             kind = _called(node)
             if kind == "Confirmation":
                 continue
-            named.append((f"{path.relative_to(root)}: {kind}", node))
+            named.append((f"{path.relative_to(root).as_posix()}: {kind}", node))
 
     assert [where for where, _ in named] == ["kernel/tools/session.py: FreeText"], (
         "the one question that names a deadline of its own is the wait, and a new one is a promise "

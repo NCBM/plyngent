@@ -1018,7 +1018,7 @@ def test_the_configured_skill_roots_come_first_and_the_standard_three_still_foll
     """
     root = tmp_path / "workspace"
     mine = tmp_path / "mine"
-    configured = config.load(_written(tmp_path, f'[skills]\npaths = ["{mine}"]\n')).skills(root)
+    configured = config.load(_written(tmp_path, f'[skills]\npaths = ["{mine.as_posix()}"]\n')).skills(root)
 
     assert configured.roots[0].path == mine
     assert configured.roots[0].origin == "plyngent" and configured.roots[0].scope == "user"
@@ -1026,7 +1026,9 @@ def test_the_configured_skill_roots_come_first_and_the_standard_three_still_foll
     write_root = configured.write_root()
     assert write_root is not None and write_root.path == mine, "a new skill goes into the first one listed"
 
-    alone = config.load(_written(tmp_path, f'[skills]\npaths = ["{mine}"]\ndiscover = false\n', "alone.toml"))
+    alone = config.load(
+        _written(tmp_path, f'[skills]\npaths = ["{mine.as_posix()}"]\ndiscover = false\n', "alone.toml")
+    )
     assert alone.skills(root).roots == configured.roots[:1], "nothing else is read when discovery is off"
 
     plain = config.load(_written(tmp_path, "", "plain.toml"))
