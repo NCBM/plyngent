@@ -19,6 +19,7 @@ import pytest
 
 from plyngent.boot import Configured, connect, serve
 from plyngent.cli.app import Mark
+from plyngent.kernel import local
 from plyngent.kernel.local import temporary_endpoint
 from plyngent_creative.model import ScriptedModel, text
 from tests.stories.driver import Story
@@ -65,6 +66,7 @@ async def _left(client: KernelLink, story: Story) -> None:
     await client.finished()
 
 
+@pytest.mark.skipif(not local.AVAILABLE, reason="the local transport needs an AF_UNIX address")
 async def test_a_client_that_says_it_read_nothing_hears_what_the_kernel_said(daemon, tmp_path: Path) -> None:
     """A mark is a number to read *from*, and zero is a client that was never here: it gets the window."""
     served = await daemon(text("the first answer"), text("the second answer"))
@@ -90,6 +92,7 @@ async def test_a_client_that_says_it_read_nothing_hears_what_the_kernel_said(dae
         await _left(second_client, second)
 
 
+@pytest.mark.skipif(not local.AVAILABLE, reason="the local transport needs an AF_UNIX address")
 async def test_a_mark_from_another_run_of_a_kernel_is_dropped(daemon, tmp_path: Path) -> None:
     """Two counts are not one: a number this kernel did not say is not a place to start from."""
     served = await daemon()

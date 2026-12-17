@@ -56,6 +56,8 @@ if TYPE_CHECKING:
     from plyngent.wire.event import AnyEvent
     from plyngent.wire.query import AnyQuery
 
+pytestmark = pytest.mark.skipif(not local.AVAILABLE, reason="the local transport needs an AF_UNIX address")
+
 ANSWER = "a stand-in kernel said this"
 """What the stand-in kernel answers with, and what the story waits to see on the screen."""
 
