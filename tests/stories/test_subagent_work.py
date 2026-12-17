@@ -199,6 +199,67 @@ async def test_a_child_writes_in_its_scratch_and_its_parent_reads_after_close(tm
         await story.close()
 
 
+async def test_resuming_a_child_keeps_its_scratch_for_the_parent_to_read_after_close(
+    tmp_path: Path, transport: str
+) -> None:
+    """A follow-up turn reuses the member's scratch, and closing keeps it for the parent's review."""
+    from tests.stories.driver import Story
+
+    made: list[Path] = []
+
+    def first(request: Request) -> Reply:
+        said = request.messages[-1]
+        assert isinstance(said, Result)
+        found = re.search(r"temporary workspace: (.+)", said.text)
+        assert found is not None, said.text
+        made.append(Path(found.group(1).strip()))
+        return calling("write_file", {"path": str(made[0] / "draft.txt"), "content": "first"})
+
+    def follow(_request: Request) -> Reply:
+        return calling("write_file", {"path": str(made[0] / "follow-up.txt"), "content": "second"})
+
+    def read_draft(_request: Request) -> Reply:
+        return calling("read", {"path": str(made[0] / "draft.txt")})
+
+    def read_follow_up(_request: Request) -> Reply:
+        return calling("read", {"path": str(made[0] / "follow-up.txt")})
+
+    model = _TwoSided(
+        "draft with notes",
+        parent=[
+            calling("subagent_open", {"intention": "draft notes", "prompt": "draft with notes"}),
+            calling("subagent_status", {"numbers": [1], "wait": 1}),
+            calling("subagent_send", {"number": 1, "prompt": "add a follow-up", "intention": "extend the draft"}),
+            calling("subagent_status", {"numbers": [1], "wait": 3}),
+            calling("subagent_close", {"number": 1}),
+            read_draft,
+            read_follow_up,
+            text("reviewed both"),
+        ],
+        child=[
+            calling("new_temporary_workspace", {"prefix": "member"}),
+            first,
+            text("first done"),
+            follow,
+            text("updated"),
+        ],
+    )
+    story = await Story.start(tmp_path / "workspace", transport=transport, model=model, journal=tmp_path / "journal.db")
+    try:
+        await story.require("subagent")
+        await story.type("make notes for me")
+        await story.until("reviewed both")
+
+        assert len(made) == 1
+        assert (made[0] / "draft.txt").read_bytes() == b"first"
+        assert (made[0] / "follow-up.txt").read_bytes() == b"second", "the resumed turn wrote to the same scratch"
+        answers = [request.messages[-1].text for request in model.by_parent if isinstance(request.messages[-1], Result)]
+        assert any("first" in answer for answer in answers), answers
+        assert any("second" in answer for answer in answers), "and the parent read it after the close"
+    finally:
+        await story.close()
+
+
 async def test_a_child_delivers_selected_files_after_the_parent_refuses_one_copy(
     tmp_path: Path, transport: str
 ) -> None:

@@ -8,7 +8,9 @@ afterwards, what the model was told, and what a refusal names.
 
 from __future__ import annotations
 
+import asyncio
 import re
+import threading
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -554,6 +556,100 @@ async def test_closing_a_conversation_takes_its_scratch_with_it(story_with: Scri
         assert not made[0].exists(), "the conversation that asked for it is gone, so it is too"
     finally:
         await story.close()
+
+
+async def test_a_cancelled_write_finishes_before_the_conversation_closes_its_scratch(
+    story_with: Scripted, monkeypatch
+) -> None:
+    """A stop ends the waiting, and the write it cannot stop still lands before the scratch goes."""
+    from plyngent.kernel.tools import document
+
+    started = threading.Event()
+    release = threading.Event()
+    original = document._write
+
+    def slow(target: Path, content: str) -> int:
+        started.set()
+        assert release.wait(5), "the test never released the blocked write"
+        return original(target, content)
+
+    monkeypatch.setattr(document, "_write", slow)
+    made: list[Path] = []
+
+    def scratch(request: Request) -> Reply:
+        made.append(_made(request))
+        return calling("write_file", {"path": str(made[0] / "notes.txt"), "content": "kept"})
+
+    story = await story_with(
+        calling("new_temporary_workspace", {"prefix": "story"}),
+        scratch,
+        text("finished"),
+    )
+    await story.require("fs")
+    await story.type("make a scratch and write a note")
+    await story.answer("y")
+    await story.answer("y")
+    _ = await asyncio.to_thread(started.wait, 5)
+
+    await story.press("ctrl-c")
+    assert made[0].is_dir(), "the stopped turn still owns the directory its write is using"
+    release.set()
+    await story.until("Turn 1 finished")
+
+    assert (made[0] / "notes.txt").read_bytes() == b"kept", "the in-flight write reported before the turn ended"
+    await story.type("/close")
+    await story.closed()
+    assert not made[0].exists(), "closing the conversation removes the scratch after its write settled"
+
+
+async def test_a_scratch_path_is_not_granted_after_a_restart(tmp_path: Path, transport: str) -> None:
+    """A scratch belongs to the host process that handed it out; the next process does not inherit its path."""
+    journal = tmp_path / "journal.db"
+    root = tmp_path / "workspace"
+    root.mkdir()
+    made: list[Path] = []
+
+    def scratch(request: Request) -> Reply:
+        found = re.search(r"temporary workspace: (.+)", _told_of(request))
+        assert found is not None, _told_of(request)
+        made.append(Path(found.group(1).strip()))
+        return calling("write_file", {"path": str(made[0] / "notes.txt"), "content": "kept"})
+
+    first = await Story.start(
+        root,
+        transport=transport,
+        model=ScriptedModel([calling("new_temporary_workspace", {"prefix": "story"}), scratch, text("written")]),
+        journal=journal,
+    )
+    try:
+        await first.require("fs")
+        await first.type("make a scratch")
+        await first.answer("y")
+        await first.answer("y")
+        await first.finished()
+
+        assert (made[0] / "notes.txt").read_text(encoding="utf-8") == "kept"
+        assert await first.stop() == 0
+    finally:
+        await first.close()
+
+    assert not made[0].exists(), "the host removes its scratch on the way out"
+    second = await Story.start(
+        root,
+        transport=transport,
+        model=ScriptedModel([calling("read", {"path": str(made[0] / "notes.txt")}), text("refused")]),
+        journal=journal,
+    )
+    try:
+        await second.require("fs")
+        await second.type("read the old scratch")
+        await second.finished(2)
+
+        assert _told_of(second.requests()[1]).startswith("path escapes workspace root"), (
+            "the next host has no table entry for the path its predecessor handed out"
+        )
+    finally:
+        await second.close()
 
 
 async def test_a_write_makes_the_directories_it_needs(story_with: Scripted) -> None:
