@@ -26,7 +26,7 @@ from typing import override
 
 import pytest
 
-from plyngent.kernel.diagnostics import Location, location
+from plyngent.kernel.diagnostics import Location, TransportEvent, location
 from plyngent.kernel.failure import Failure, Retry
 from plyngent.kernel.lm import Caps, Route, Routes
 from plyngent.kernel.lm.caps import PromptUpdate, ToolUpdate
@@ -614,6 +614,26 @@ async def test_tool_snapshots_follow_wire_order_and_ignore_message_changes(serve
             assert b"private-" not in raw
     finally:
         db.close()
+
+
+async def test_a_live_observer_can_fail_without_losing_the_reply(serve) -> None:
+    site = serve()
+    route = _route(site.says(Answer(status=429, body=b"{}"), _answered({})), attempts=(0.0,))
+    seen: list[TransportEvent] = []
+
+    def observe(event: TransportEvent) -> None:
+        seen.append(event)
+        raise RuntimeError("observer disconnected")
+
+    reply = await Posted(Routes([route]), debug=observe).respond(_request())
+    assert reply.text == "hello"
+    assert [(event.outcome, event.status) for event in seen] == [
+        ("pending", None),
+        ("rate", 429),
+        ("pending", None),
+        ("ok", 200),
+    ]
+    assert seen[0].key == seen[1].key != seen[2].key == seen[3].key
 
 
 async def test_a_damaged_debug_database_leaves_the_answer_intact(serve, tmp_path: Path) -> None:

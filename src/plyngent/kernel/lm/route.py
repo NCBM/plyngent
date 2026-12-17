@@ -36,7 +36,7 @@ import niquests
 from msgspec import Struct
 from msgspec.structs import replace
 
-from plyngent.kernel.diagnostics import Attempt
+from plyngent.kernel.diagnostics import Attempt, Debug
 from plyngent.kernel.failure import Failure, Retry
 from plyngent.kernel.lm.caps import Caps, PromptUpdate, ToolUpdate
 from plyngent.kernel.lm.codec import FAILURE_STATUS, as_dict, as_list, as_text, decoded, of_status, refused
@@ -421,8 +421,11 @@ class Posted(Model):
 
     _routes: Routes
 
-    def __init__(self, routes: Routes) -> None:
+    _debug: Debug | None
+
+    def __init__(self, routes: Routes, *, debug: Debug | None = None) -> None:
         self._routes = routes
+        self._debug = debug
 
     @override
     async def respond(self, request: Request) -> Reply:
@@ -486,7 +489,7 @@ class Posted(Model):
         for wait in (0.0, *route.attempts):
             if wait:
                 await asyncio.sleep(wait)
-            attempt = Attempt()
+            attempt = Attempt(debug=self._debug)
             try:
                 await attempt.begin(
                     body,
@@ -528,7 +531,7 @@ class Posted(Model):
             if wait:
                 await asyncio.sleep(wait)
             shown = False
-            attempt = Attempt()
+            attempt = Attempt(debug=self._debug)
             await attempt.begin(
                 body,
                 route=route.name,

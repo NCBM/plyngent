@@ -18,7 +18,7 @@ import aiosqlite
 import msgspec
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Callable, Mapping
     from pathlib import Path
 
 
@@ -103,8 +103,22 @@ class _Envelope(msgspec.Struct):
     error: _Error
 
 
+@dataclass(frozen=True, slots=True)
+class TransportEvent:
+    key: str
+    session: str
+    turn: int
+    outcome: str
+    status: int | None
+    elapsed_ns: int
+
+
+type Debug = Callable[[TransportEvent], None]
+
+
 @dataclass(slots=True)
 class Attempt:
+    debug: Debug | None = None
     key: str = ""
     started: int = 0
     status: int | None = None
@@ -153,12 +167,27 @@ class Attempt:
         if re.fullmatch(r"[a-zA-Z0-9_.:\[\]-]{1,128}", value):
             self.response[name] = value
 
+    def _emit(self, outcome: str, elapsed: int) -> None:
+        if self.debug is None:
+            return
+        where = location.get()
+        event = TransportEvent(
+            self.key, where.session if where else "", where.turn if where else 0, outcome, self.status, elapsed
+        )
+        # An observer losing a notification must leave the provider's answer intact.
+        with suppress(Exception):
+            self.debug(event)
+
     async def begin(self, body: bytes, *, route: str, model: str, dialect: str, streaming: bool, system: str) -> None:
         """Commit before the network wait so an interrupted send leaves an unsettled row."""
         where = location.get()
-        if where is None:
+        if where is None and self.debug is None:
             return
         self.key = uuid4().hex
+        self._emit("pending", 0)
+        if where is None:
+            self.started = time.monotonic_ns()
+            return
         shape, tools = _shape(body, system, where)
         await _write(
             where.path,
@@ -185,9 +214,13 @@ class Attempt:
 
     async def finish(self, outcome: str) -> None:
         where = location.get()
-        if where is not None and self.key:
+        if not self.key:
+            return
+        elapsed = time.monotonic_ns() - self.started
+        self._emit(outcome, elapsed)
+        if where is not None:
             await _write(
                 where.path,
                 "UPDATE request SET status=?, http_status=?, elapsed_ns=?, response=? WHERE id=?",
-                (outcome, self.status, time.monotonic_ns() - self.started, json.dumps(self.response), self.key),
+                (outcome, self.status, elapsed, json.dumps(self.response), self.key),
             )
