@@ -52,7 +52,7 @@ def _file(story: Story, name: str = "notes.txt", content: str = "hi") -> Path:
     """A file in the story's workspace, put there before the story says anything."""
     path = story.workspace / name
     path.parent.mkdir(parents=True, exist_ok=True)
-    _ = path.write_text(content, encoding="utf-8")
+    _ = path.write_bytes(content.encode("utf-8"))
     return path
 
 
@@ -862,7 +862,7 @@ async def test_a_handle_outlives_the_process_that_made_it(tmp_path, transport: s
         journal=journal,
     )
     try:
-        _ = (root / "big.log").write_text(content, encoding="utf-8")
+        _ = (root / "big.log").write_bytes(content.encode("utf-8"))
         await first.type("read the log")
         await first.until("Document d1 kept")
         assert await first.stop() == 0

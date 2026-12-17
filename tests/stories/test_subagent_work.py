@@ -454,7 +454,7 @@ async def test_a_child_delivers_selected_files_after_the_parent_refuses_one_copy
     try:
         base = story.workspace / "project" / "base.txt"
         base.parent.mkdir()
-        _ = base.write_text("alpha\n", encoding="utf-8")
+        _ = base.write_bytes(b"alpha\n")
         await story.require("subagent")
         await story.type("make a draft for me")
 

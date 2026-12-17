@@ -57,11 +57,11 @@ def _skill(
         if description is not None:
             block += f"description: {description}\n"
         block += "---\n\n"
-    _ = (directory / SKILL_FILE).write_text(block + body, encoding="utf-8")
+    _ = (directory / SKILL_FILE).write_bytes((block + body).encode("utf-8"))
     for relative, content in (files or {}).items():
         target = directory / relative
         target.parent.mkdir(parents=True, exist_ok=True)
-        _ = target.write_text(content, encoding="utf-8")
+        _ = target.write_bytes(content.encode("utf-8"))
     return directory
 
 
@@ -149,9 +149,7 @@ async def test_a_skill_that_could_not_be_parsed_is_listed_with_a_note(story_with
     store = _store(tmp_path)
     directory = store.roots[0].path / "handmade"
     directory.mkdir(parents=True)
-    _ = (directory / SKILL_FILE).write_text(
-        "---\nthis is not yaml\n---\n\n# title\n\nthe first paragraph\n", encoding="utf-8"
-    )
+    _ = (directory / SKILL_FILE).write_bytes(b"---\nthis is not yaml\n---\n\n# title\n\nthe first paragraph\n")
     story = await story_with(calling("skill_list", {}), text("done"), skills=store)
 
     await story.require("skills")
