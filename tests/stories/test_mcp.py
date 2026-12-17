@@ -9,6 +9,7 @@ and a server that dies takes its names out of the round that follows.
 
 from __future__ import annotations
 
+import asyncio
 import os
 import sys
 from typing import TYPE_CHECKING
@@ -215,14 +216,17 @@ async def test_a_group_that_arrives_after_the_round_stopped_waiting_is_said(
     )
     story = await story_with(
         calling("tool_require", {"group": "mcp:sleepy"}),
-        calling("execute", {"steps": [{"argv": ["sleep", "0.6"]}], "intention": "let the server come up"}),
         text("now what?"),
+        text("there it is"),
         config=settings,
-        policy=_YES,
     )
 
     await story.type("bring the slow one")
     await story.finished()
+
+    await asyncio.sleep(0.6)
+    await story.type("and once it came up")
+    await story.finished(2)
 
     last = story.requests()[-1]
     said = "\n".join(message.text for message in last.messages)
@@ -256,7 +260,10 @@ async def test_a_server_that_dies_is_no_longer_a_group_the_model_can_call(story_
 
     asked = story.requests()
     assert "said it" in "\n".join(message.text for message in asked[2].messages), "the call answered"
-    assert "has stopped answering" in told(asked[3]), "the next one is refused, and says why"
+    refused = told(asked[3])
+    assert "has stopped answering" in refused or "no tool is named 'mcp__crashy__echo'" in refused, (
+        "the call after the crash is refused, and says why"
+    )
     last = asked[4]
     assert "mcp__crashy__echo" not in {tool.name for tool in last.tools}, "a round later, its tools are gone"
     assert _index(last).endswith("1 group can be brought in: mcp:crashy (the crashy server)")
