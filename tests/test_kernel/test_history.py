@@ -11,13 +11,24 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import os
+import sys
 import threading
 from typing import TYPE_CHECKING
 
 import pytest
 
 from plyngent.kernel.cancel import CancelToken
-from plyngent.kernel.history import BRANCH, History, HistoryLimitError, HistoryLimits, SweepBudget, history_path
+from plyngent.kernel.history import (
+    BRANCH,
+    History,
+    HistoryLimitError,
+    HistoryLimits,
+    SweepBudget,
+    Unwilling,
+    history_path,
+)
+from plyngent.wire.event import Refusal
 from tests import repositories
 
 if TYPE_CHECKING:
@@ -291,3 +302,163 @@ async def test_one_oversized_path_leaves_the_whole_version_at_its_previous_head(
         _ = await store.record([a, b], scope=_SCOPE)
     assert await store.head(scope=_SCOPE) == before
     assert await store.blob(before, "a") == b"one"
+
+
+async def test_a_rollback_refuses_a_path_behind_a_link_that_leads_outside(tmp_path) -> None:
+    root = tmp_path / "ws"
+    nest = root / "d"
+    nest.mkdir(parents=True)
+    leaf = nest / "x.txt"
+    leaf.write_text("one\n", encoding="utf-8")
+    store = _store(root)
+    _ = await store.record([leaf], scope=_SCOPE)
+    leaf.write_text("two\n", encoding="utf-8")
+    second = await store.record([leaf], scope=_SCOPE)
+
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "x.txt").write_text("two\n", encoding="utf-8")
+    leaf.unlink()
+    nest.rmdir()
+    nest.symlink_to(outside, target_is_directory=True)
+
+    with pytest.raises(Unwilling) as raised:
+        _ = await store.undo(version=second)
+    assert raised.value.reason is Refusal.OUTSIDE
+    assert (outside / "x.txt").read_text(encoding="utf-8") == "two\n", "nothing outside the tree was touched"
+
+
+async def test_a_rollback_refuses_a_path_behind_a_dangling_link(tmp_path) -> None:
+    root = tmp_path / "ws"
+    nest = root / "d"
+    nest.mkdir(parents=True)
+    leaf = nest / "x.txt"
+    leaf.write_text("one\n", encoding="utf-8")
+    store = _store(root)
+    _ = await store.record([leaf], scope=_SCOPE)
+    leaf.write_text("two\n", encoding="utf-8")
+    second = await store.record([leaf], scope=_SCOPE)
+
+    leaf.unlink()
+    nest.rmdir()
+    nest.symlink_to(tmp_path / "missing", target_is_directory=True)
+
+    with pytest.raises(Unwilling) as raised:
+        _ = await store.undo(version=second)
+    assert raised.value.reason is Refusal.OUTSIDE
+    assert nest.is_symlink(), "the dangling link is still where it was"
+
+
+async def test_a_file_turned_into_a_directory_is_put_back_as_a_file(tmp_path) -> None:
+    root = tmp_path / "ws"
+    root.mkdir()
+    leaf, child = root / "a", root / "a" / "b"
+    leaf.write_text("file\n", encoding="utf-8")
+    store = _store(root)
+    _ = await store.record([leaf], scope=_SCOPE)
+    leaf.unlink()
+    child.parent.mkdir()
+    child.write_text("nested\n", encoding="utf-8")
+    second = await store.record([leaf, child], scope=_SCOPE)
+
+    undone = await store.undo(version=second)
+
+    assert set(undone.restored) == {"a", "a/b"}
+    assert leaf.read_text(encoding="utf-8") == "file\n" and not leaf.is_dir()
+    assert not child.exists()
+
+
+async def test_a_directory_turned_into_a_file_is_put_back_as_a_directory(tmp_path) -> None:
+    root = tmp_path / "ws"
+    root.mkdir()
+    leaf, child = root / "a", root / "a" / "b"
+    child.parent.mkdir()
+    child.write_text("nested\n", encoding="utf-8")
+    store = _store(root)
+    _ = await store.record([child], scope=_SCOPE)
+    child.unlink()
+    child.parent.rmdir()
+    leaf.write_text("file\n", encoding="utf-8")
+    second = await store.record([leaf, child], scope=_SCOPE)
+
+    _ = await store.undo(version=second)
+
+    assert child.read_text(encoding="utf-8") == "nested\n"
+    assert leaf.is_dir() and not leaf.is_file()
+
+
+async def test_a_rollback_leaves_the_disk_alone_when_a_conflict_holds_an_unknown_file(tmp_path) -> None:
+    root = tmp_path / "ws"
+    root.mkdir()
+    leaf, child = root / "a", root / "a" / "b"
+    leaf.write_text("file\n", encoding="utf-8")
+    store = _store(root)
+    _ = await store.record([leaf], scope=_SCOPE)
+    leaf.unlink()
+    child.parent.mkdir()
+    child.write_text("nested\n", encoding="utf-8")
+    second = await store.record([leaf, child], scope=_SCOPE)
+    stray = child.parent / "extra"
+    stray.write_text("mine\n", encoding="utf-8")
+
+    with pytest.raises(Unwilling) as raised:
+        _ = await store.undo(version=second)
+    assert raised.value.reason is Refusal.DISK_MOVED
+    assert child.read_text(encoding="utf-8") == "nested\n", "the path the rollback named was not taken first"
+    assert stray.read_text(encoding="utf-8") == "mine\n", "a file the version never held is not the rollback's"
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="link targets of arbitrary bytes are a POSIX file system fact")
+async def test_a_link_whose_target_is_not_utf8_is_recorded_and_restored(tmp_path) -> None:
+    root = tmp_path / "ws"
+    root.mkdir()
+    link = root / "link"
+    target = b"caf\xe9"
+    link.symlink_to(target)
+    store = _store(root)
+    _ = await store.record([link], scope=_SCOPE)
+    link.unlink()
+    link.symlink_to("other")
+    second = await store.record([link], scope=_SCOPE)
+
+    _ = await store.undo(version=second)
+
+    assert os.fsencode(link.readlink()) == target
+
+
+async def test_a_link_pointing_outside_is_kept_as_a_link_and_its_target_is_not_touched(tmp_path) -> None:
+    root = tmp_path / "ws"
+    root.mkdir()
+    outside = tmp_path / "outside.txt"
+    outside.write_text("outside\n", encoding="utf-8")
+    link = root / "link"
+    link.symlink_to(outside)
+    store = _store(root)
+    _ = await store.record([link], scope=_SCOPE)
+    link.unlink()
+    link.symlink_to("elsewhere")
+    second = await store.record([link], scope=_SCOPE)
+
+    _ = await store.undo(version=second)
+
+    assert link.is_symlink() and link.readlink() == outside
+    assert outside.read_text(encoding="utf-8") == "outside\n"
+
+
+async def test_two_rollbacks_of_one_version_do_not_interleave(tmp_path) -> None:
+    root = tmp_path / "ws"
+    root.mkdir()
+    leaf = root / "a.txt"
+    leaf.write_text("one\n", encoding="utf-8")
+    store = _store(root)
+    _ = await store.record([leaf], scope=_SCOPE)
+    leaf.write_text("two\n", encoding="utf-8")
+    second = await store.record([leaf], scope=_SCOPE)
+
+    results = await asyncio.gather(store.undo(version=second), store.undo(version=second), return_exceptions=True)
+
+    won = [result for result in results if not isinstance(result, BaseException)]
+    lost = [result for result in results if isinstance(result, BaseException)]
+    assert len(won) == 1 and len(lost) == 1, "one rollback puts the bytes back, the next sees what it left"
+    assert isinstance(lost[0], Unwilling) and lost[0].reason is Refusal.DISK_MOVED
+    assert leaf.read_text(encoding="utf-8") == "one\n"

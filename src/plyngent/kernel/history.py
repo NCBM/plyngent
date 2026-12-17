@@ -306,13 +306,17 @@ class History:
         # in and the branch it lands on are all one tree's, and two conversations changing two files
         # at once would otherwise read one head and write one ref between them.
         with self._writing:
-            self._made()
-            parent = self._head()
-            tree = self._treed(parent, ours)
-            message = f"{says}\n\npaths: {len(ours)}\n" if says else f"paths: {len(ours)}\n"
-            commit = self._say("commit-tree", tree, *(() if not parent else ("-p", parent)), "-m", message)
-            _ = self._say("update-ref", f"refs/heads/{BRANCH}", commit, parent)
-            return commit
+            return self._committed(ours, says)
+
+    def _committed(self, ours: list[Path], says: str) -> str:
+        """Record these absolute paths as one version; the store's lock is already held."""
+        self._made()
+        parent = self._head()
+        tree = self._treed(parent, ours)
+        message = f"{says}\n\npaths: {len(ours)}\n" if says else f"paths: {len(ours)}\n"
+        commit = self._say("commit-tree", tree, *(() if not parent else ("-p", parent)), "-m", message)
+        _ = self._say("update-ref", f"refs/heads/{BRANCH}", commit, parent)
+        return commit
 
     def _made(self) -> None:
         """Make the store if it is not there, so a workspace nobody changed keeps no directory."""
@@ -333,14 +337,17 @@ class History:
         return self._say("write-tree")
 
     def _indexed(self, parent: str, changed: list[Path]) -> None:
-        """Put every one of these paths in the index: its current content, or its absence."""
-        existing = [item for item in changed if item.exists() or item.is_symlink()]
-        lines: list[str] = []
+        """Put every one of these paths in the index: its current content, or its absence.
+
+        A directory is not an entry in a git tree, so a path that is one now is written as an absence:
+        that is how a version records a file replaced by a directory with files under it.
+        """
+        existing = [item for item in changed if item.is_symlink() or item.is_file()]
+        lines = [f"{GONE}\t{_named(item, self.root)}" for item in changed if item not in existing]
         if existing:
             hashed = self._hashed(existing)
             for item, (mode, sha) in zip(existing, hashed, strict=True):
                 lines.append(f"{mode} {sha}\t{_named(item, self.root)}")
-        lines.extend(f"{GONE}\t{_named(item, self.root)}" for item in changed if item not in existing)
         if lines:
             _ = self._say("update-index", "--index-info", stdin="\n".join(lines) + "\n")
         assert parent or lines, "a first version that changed nothing is not a version"
@@ -367,7 +374,8 @@ class History:
         answer: list[tuple[str, str]] = []
         for item in existing:
             if item.is_symlink():
-                sha = self._say("hash-object", *keep, "--stdin", stdin=str(item.readlink()))
+                target = os.fsencode(item.readlink())
+                sha = self._run("hash-object", *keep, "--stdin", stdin=target).decode("ascii").strip()
                 answer.append((SYMLINK_MODE, sha))
             else:
                 executable = bool(item.stat().st_mode & 0o111)
@@ -393,14 +401,13 @@ class History:
         """What one version holds, as path to (mode, blob) — the comparison a sweep is made of."""
         if not revision:
             return {}
-        said = self._say("ls-tree", "-r", "-z", revision)
         held: dict[str, tuple[str, str]] = {}
-        for row in said.split("\0"):
+        for row in self._bytes("ls-tree", "-r", "-z", revision).split(b"\0"):
             if not row:
                 continue
-            meta, _, name = row.partition("\t")
-            mode, _kind, sha = meta.split()
-            held[name] = (mode, sha)
+            meta, _, raw = row.partition(b"\t")
+            mode, _kind, sha = meta.decode("ascii").split()
+            held[os.fsdecode(raw)] = (mode, sha)
         return held
 
     def _head(self) -> str:
@@ -410,8 +417,8 @@ class History:
         return self._ask("rev-parse", "--verify", "--quiet", f"{revision}^")
 
     def _changed(self, revision: str) -> tuple[str, ...]:
-        said = self._say("diff-tree", "--no-commit-id", "--name-only", "-r", "--root", revision)
-        return tuple(line for line in said.splitlines() if line)
+        said = self._bytes("diff-tree", "--no-commit-id", "--name-only", "-r", "--root", "-z", revision)
+        return tuple(os.fsdecode(row) for row in said.split(b"\0") if row)
 
     def _undone(self, version: str, paths: tuple[str, ...], *, force: bool) -> Undone:
         """The rollback itself: refuse what would be lost, put the bytes back, record that it happened."""
@@ -422,45 +429,105 @@ class History:
         moved = paths or self._changed(undo)
         if not moved:
             raise Unreadable(Refusal.NOTHING_MOVED)
-        self._only_if_ours(undo, moved, force=force)
-        modes = self._held(target)
-        restored: list[str] = []
-        for name in moved:
-            leaf = self._inside(name)
-            mode, sha = modes.get(name, ("", ""))
-            if not sha:
-                if leaf.exists() or leaf.is_symlink():
+        # One rollback at a time with the commits: two undos of one tree must not interleave their
+        # checks with each other's writes, and a commit must not start between the restore and its record.
+        with self._writing:
+            self._only_if_ours(undo, moved, force=force)
+            modes = self._held(target)
+            leaves = {name: self._inside(name) for name in moved}
+            writes = {name: modes[name] for name in moved if name in modes}
+            removes = {name for name in moved if name not in modes}
+            self._clearable(leaves, writes, removes, undo)
+            restored: list[str] = []
+            for name in sorted(removes, key=lambda one: one.count("/"), reverse=True):
+                leaf = leaves[name]
+                if leaf.is_dir() and not leaf.is_symlink():
+                    _emptied(leaf)
+                    restored.append(name)
+                elif leaf.is_symlink() or leaf.exists():
                     leaf.unlink()
                     restored.append(name)
+            for name in sorted(writes, key=lambda one: one.count("/")):
+                mode, sha = writes[name]
+                leaf = leaves[name]
+                content = self._bytes("cat-file", "blob", sha)
+                if leaf.is_dir() and not leaf.is_symlink():
+                    _emptied(leaf)
+                elif leaf.is_symlink() or leaf.exists():
+                    leaf.unlink()
+                leaf.parent.mkdir(parents=True, exist_ok=True)
+                if mode == SYMLINK_MODE:
+                    _symlinked(leaf, content)
+                else:
+                    _ = leaf.write_bytes(content)
+                    leaf.chmod(0o755 if mode == EXEC_MODE else 0o644)
+                restored.append(name)
+            revision = (
+                self._committed([self.root / name for name in restored], f"rollback {undo[:8]}") if restored else ""
+            )
+            return Undone(revision=revision, target=target, restored=tuple(restored))
+
+    def _clearable(
+        self,
+        leaves: dict[str, Path],
+        writes: dict[str, tuple[str, str]],
+        removes: set[str],
+        undo: str,
+    ) -> None:
+        """Refuse a rollback whose paths cannot be put back without taking away something else."""
+        for name in writes:
+            for parent in Path(name).parents:
+                if parent == Path():
+                    break
+                above = self.root / parent
+                if above.exists() and not above.is_dir() and parent.as_posix() not in removes:
+                    raise Unwilling(Refusal.DISK_MOVED, path=name, version=undo)
+        for name, leaf in leaves.items():
+            if name not in writes and name not in removes:
                 continue
-            content = self._bytes("cat-file", "blob", sha)
-            leaf.parent.mkdir(parents=True, exist_ok=True)
-            if leaf.is_symlink() or leaf.exists():
-                leaf.unlink()
-            if mode == SYMLINK_MODE:
-                leaf.symlink_to(content.decode())
-            else:
-                _ = leaf.write_bytes(content)
-                leaf.chmod(0o755 if mode == EXEC_MODE else 0o644)
-            restored.append(name)
-        revision = self._recorded([self.root / name for name in restored], f"rollback {undo[:8]}") if restored else ""
-        return Undone(revision=revision, target=target, restored=tuple(restored))
+            if leaf.is_dir() and not leaf.is_symlink():
+                allowed = {other for other in removes if other.startswith(name + "/")}
+                stray = self._stray(leaf, allowed)
+                if stray:
+                    raise Unwilling(Refusal.DISK_MOVED, path=stray, version=undo)
+
+    def _stray(self, leaf: Path, allowed: set[str]) -> str:
+        """A path under ``leaf`` the rollback does not take away, or ``""`` when everything is accounted for."""
+        parents = {"/".join(one.split("/")[:count]) for one in allowed for count in range(1, one.count("/") + 1)}
+        for here, dirs, files in os.walk(leaf, followlinks=False):
+            for entry in (*dirs, *files):
+                path = Path(here) / entry
+                rel = _named(path, self.root)
+                expected = rel in allowed if entry in files or path.is_symlink() else rel in parents
+                if not expected:
+                    return rel
+        return ""
 
     def _only_if_ours(self, undo: str, names: tuple[str, ...], *, force: bool) -> None:
         """Refuse a rollback over bytes this version did not leave, unless the caller meant it."""
         held = self._held(undo)
         for name in names:
             leaf = self._inside(name)
-            here = self._hashed([leaf], write=False)[0] if (leaf.exists() or leaf.is_symlink()) else None
+            if leaf.is_dir() and not leaf.is_symlink():
+                here = None
+            elif leaf.exists() or leaf.is_symlink():
+                here = self._hashed([leaf], write=False)[0]
+            else:
+                here = None
             if force or here == held.get(name):
                 continue
             raise Unwilling(Refusal.DISK_MOVED, path=name, version=undo)
 
     def _inside(self, name: str) -> Path:
-        """The path a version names, refusing one that would land outside the tree it belongs to."""
+        """The path a version names, refusing one that is not the tree's or is behind a link."""
         named = Path(name)
         if named.is_absolute() or ".." in named.parts:
             raise Unwilling(Refusal.OUTSIDE, path=name)
+        for parent in named.parents:
+            if parent == Path():
+                break
+            if (self.root / parent).is_symlink():
+                raise Unwilling(Refusal.OUTSIDE, path=name)
         return self.root / named
 
     def _diff(self, older: str, newer: str, paths: tuple[str, ...], context: int) -> str:
@@ -496,11 +563,11 @@ class History:
     def _bytes(self, *args: str) -> bytes:
         return self._run(*args)
 
-    def _run(self, *args: str, stdin: str | None = None, at: Path | None = None) -> bytes:
+    def _run(self, *args: str, stdin: str | bytes | None = None, at: Path | None = None) -> bytes:
         """Start git once, in this store, with the environment this build always gives it."""
         done = subprocess.run(
             _git(self.path, *args),
-            input=None if stdin is None else stdin.encode(),
+            input=None if stdin is None else (stdin if isinstance(stdin, bytes) else os.fsencode(stdin)),
             cwd=str(at if at is not None else self.root),
             env=_environment(self.path),
             capture_output=True,
@@ -545,6 +612,24 @@ def _environment(git_dir: Path) -> dict[str, str]:
         "GIT_COMMITTER_EMAIL": f"{MADE_BY}@localhost",
         "LC_ALL": "C",
     }
+
+
+def _emptied(directory: Path) -> None:
+    """Remove a directory whose files the rollback has already taken away, deepest directory first."""
+    for here, dirs, _files in os.walk(directory, topdown=False, followlinks=False):
+        for child in dirs:
+            path = Path(here) / child
+            if not path.is_symlink():
+                path.rmdir()
+    directory.rmdir()
+
+
+def _symlinked(leaf: Path, target: bytes) -> None:
+    """Put a link back with the target bytes git kept, even when they are not text in this locale."""
+    try:
+        leaf.symlink_to(target.decode())
+    except UnicodeDecodeError:
+        leaf.symlink_to(target)
 
 
 def _absolute(path: Path) -> Path:
