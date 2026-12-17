@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import asyncio
 import io
+import shlex
 import sys
 from pathlib import Path
 from typing import TYPE_CHECKING, override
@@ -340,14 +341,15 @@ async def test_a_reading_is_a_program_on_the_terminal_and_the_conversation_comes
 
 
 @TERMINAL
-async def test_a_machine_with_no_pager_gets_the_block_written_out(monkeypatch: pytest.MonkeyPatch) -> None:
-    """No program to hold a screen: the block is written as rows, which is the one thing left.
+async def test_a_pager_that_exits_unsuccessfully_leaves_the_block_written_out(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A pager that fails is no reading: the block is written as rows, which is the one thing left.
 
-    The rows are history the moment they are written, so this is not a reading — it is this client saying it
-    has nothing better than the block itself, in the language that block was said to be written in.
+    A non-zero exit is a failure, while a zero exit is a reading that finished. The rows are history the
+    moment they are written, so this is not a reading — it is this client saying no program held the screen,
+    in the language that block was said to be written in.
     """
-    monkeypatch.setenv("PAGER", "")
-    monkeypatch.setattr("plyngent.cli.terminal.shutil.which", lambda _: None)
+    failing = shlex.join([sys.executable, "-c", "import sys; sys.exit(3)"])
+    monkeypatch.setenv("PAGER", failing)
     with Screenbox(width=WIDTH, height=HEIGHT) as box:
         terminal, drawing = await _drawing(box)
         await box.settle()
@@ -359,6 +361,49 @@ async def test_a_machine_with_no_pager_gets_the_block_written_out(monkeypatch: p
         stood = [row for row in box.standing() if row.strip()]
         assert stood[-2:] == ["first line", "second line"], f"the block was written out: {stood}"
         await _done(terminal, drawing)
+
+
+@TERMINAL
+async def test_a_pager_killed_by_a_signal_leaves_the_block_written_out(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A signal exit is not a finished reading, so the block is written out even when the pager wrote nothing."""
+    killed = shlex.join([sys.executable, "-c", "import os, signal; os.kill(os.getpid(), signal.SIGTERM)"])
+    monkeypatch.setenv("PAGER", killed)
+    with Screenbox(width=WIDTH, height=HEIGHT) as box:
+        terminal, drawing = await _drawing(box)
+        await box.settle()
+
+        took = await asyncio.wait_for(terminal.view(text="first line\nsecond line", language="sh"), timeout=PATIENCE)
+        await box.settle()
+
+        assert took == Took.SAID
+        stood = [row for row in box.standing() if row.strip()]
+        assert stood[-2:] == ["first line", "second line"], f"the block was written out: {stood}"
+        await _done(terminal, drawing)
+
+
+@TERMINAL
+async def test_a_pager_that_colors_its_own_block_is_handed_the_text_unchanged(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The parent passes the raw block when the pager paints it, so the text is never highlighted twice."""
+    captured = tmp_path / "input"
+    script = "import sys,pathlib;pathlib.Path(sys.argv[1]).write_bytes(sys.stdin.buffer.read())"
+    monkeypatch.setattr(
+        "plyngent.cli.terminal._pager",
+        lambda _language: ((sys.executable, "-c", script, str(captured)), False),
+    )
+    monkeypatch.delenv("NO_COLOR", raising=False)
+    body = "def greeting():\n    return '你好'\n\n"
+    with Screenbox(width=WIDTH, height=HEIGHT) as box:
+        box.watch()
+        terminal = Terminal(box.stream, box.stream, color=True, keys=box.keys(), output=box.output())
+        drawing = asyncio.create_task(terminal.run())
+        await terminal.started()
+        try:
+            assert await terminal.view(text=body, language="python") == Took.SAID
+            assert captured.read_bytes() == body.encode(), "the child receives the block with no parent ANSI"
+        finally:
+            await _done(terminal, drawing)
 
 
 @TERMINAL

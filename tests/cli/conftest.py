@@ -31,8 +31,8 @@ def _a_pager_the_test_drives(monkeypatch: pytest.MonkeyPatch) -> None:
     """Aim ``$PAGER`` at this repository's own pager-for-tests, whichever machine runs the suite.
 
     A reading is a program holding the screen, and a test has to say when it starts and when it is over — so
-    the program is one this repository keeps (:mod:`tests.cli.pager_child`) and not whatever pager the machine
-    happens to have, nor the ``less`` a machine without ``$PAGER`` falls back to.
+    the program is this repository's own (:mod:`tests.cli.pager_child`), whatever pager the machine has and
+    whichever built-in one the client would start without ``$PAGER``.
     """
     child = Path(__file__).with_name("pager_child.py")
     monkeypatch.setenv("PAGER", f"{shlex.quote(sys.executable)} {shlex.quote(str(child))}")

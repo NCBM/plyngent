@@ -387,6 +387,10 @@ def test_only_the_loader_reads_the_environment() -> None:
     not different behaviour. Any other reader — a value that quietly changed because of how the program
     was launched — arrives here as a failure.
 
+    ``builtin_pager.py:main`` runs as the child that reads a long block when ``$PAGER`` is absent, and it
+    reads ``NO_COLOR`` for the same reason ``terminal.py:_pager`` does: whether its terminal may be painted
+    is a fact about the stream in front of that run.
+
     ``argpaths.py:furniture`` reads for a reason of its own, and not one about this program: ``PATH`` is
     where *this machine* keeps programs, so it is where a path may be without being anybody's business.
     It says where things are, never what the program does, and it reads nothing else.
@@ -399,12 +403,14 @@ def test_only_the_loader_reads_the_environment() -> None:
         "history.py:_environment",
         "line.py:_composed",
         "terminal.py:_pager",
+        "builtin_pager.py:main",
         "__main__.py:_plainly_asked",
         "__main__.py:_color",
         "argpaths.py:furniture",
     }, (
         "the loader, the two places a child is handed an environment, the person's editor, the program a "
-        "long block is read by, the two facts about a stream, and where the machine keeps its programs"
+        "long block is read by and the built-in pager it starts, the two facts about a stream, and where the "
+        "machine keeps its programs"
     )
 
 

@@ -22,8 +22,8 @@ measurement lives:
   being typed, and a menu — and never more rows than the screen has actually left below the cursor;
 * **every final row leaves through the application's own hand-over**, into the terminal's history, where
   nothing is taken back: a row said is a row said, and the count of them is not this program's to keep;
-* **a reading hands the terminal to a program**, through that same hand-over: a pager somebody configured
-  knows how to read, and it can only be it that owns the keys of a screen it fills;
+* **a reading hands the terminal to a program**, through that same hand-over: a configured pager or the
+  client's own child pager knows how to read, and it can only be it that owns the keys of a screen it fills;
 * **a prompt and a menu are rows of that same layout**, so the region goes when one of them stands and comes
   back afterwards, and the two never interleave. A write of this client's own goes through the same
   hand-over, which is how a row said while somebody is typing lands above the prompt.
@@ -47,7 +47,6 @@ import asyncio
 import io
 import os
 import shlex
-import shutil
 import sys
 import time
 from contextlib import asynccontextmanager, contextmanager, suppress
@@ -196,20 +195,19 @@ def _one_device(left: TextIO, right: TextIO) -> bool:
     return (here.st_dev, here.st_ino) == (there.st_dev, there.st_ino)
 
 
-def _pager() -> tuple[tuple[str, ...] | None, bool]:
-    """The program this machine reads a long block with, or none when it has no pager at all.
+def _pager(language: str) -> tuple[tuple[str, ...], bool]:
+    """The program this machine reads a long block with, and whether the parent must color its input.
 
-    The variable ``$PAGER`` comes first: it is what ``git``, ``man`` and ``less`` itself read, so a person who
-    has configured a pager has configured this. Its fallback is ``less``, which is the program those tools fall
-    back to as well and the one every such block has always been read with. Nothing else is guessed — a machine
-    with neither has no pager, and :meth:`Terminal.view` writes the block out, which is the one thing left.
+    A configured ``$PAGER`` keeps priority and receives the highlighted text because it may not know how to
+    color anything. Without one, the client's own pager runs in its own process and colors the block from
+    ``--language``; the parent therefore passes the text unchanged.
     """
     chosen = shlex.split(os.environ.get("PAGER", ""))
     colors = not os.environ.get("NO_COLOR")
     if chosen:
         return tuple(chosen), colors
-    found = shutil.which("less")
-    return ((found, "-R") if found else None), colors
+    tint = language if colors else ""
+    return (sys.executable, "-m", "plyngent.cli.builtin_pager", "--language", tint), False
 
 
 def _colored_block(text: str, language: str) -> str:
@@ -710,15 +708,16 @@ class Terminal:
     async def view(self, *, text: str, language: str = "") -> Took:
         """Let a person read one block of text, and say how the reading ended.
 
-        A block is read by a pager — a program that knows how to read is better at it than this client is, and
-        it is the program the person already uses (:func:`_pager`). The terminal is handed over for the
-        reading (:meth:`giving_way`) and taken back afterwards, so the conversation comes out of it exactly as
-        it went in and nothing of the block reaches the scrollback. What a person answers *with* is never read
-        from here: the pager's keys are the pager's.
+        A block is read by a pager — a program that knows how to read is better at it than this client is.
+        A configured ``$PAGER`` is that program; without one the client runs its own pager in a child
+        process (:func:`_pager`), which paints the block from the language itself. The terminal is handed over
+        for the reading (:meth:`giving_way`) and taken back afterwards, so the conversation comes out of it
+        exactly as it went in and nothing of the block reaches the scrollback. What a person answers *with* is
+        never read from here: the pager's keys are the pager's.
 
-        A machine with no pager gets the block written out as rows, painted in the language it was said to be
-        written in. That is not a reading — those rows are history the moment they are written — and it is what
-        is left when there is no program to hold a screen.
+        A pager that cannot start or that ends unsuccessfully leaves the block written out as rows, painted
+        in the language it was said to be written in. That is not a reading — those rows are history the
+        moment they are written — and it is what is left when no program held a screen.
 
         :attr:`Took.SAID` is a person who has finished reading; anything else is the reading being taken
         away, which the caller may not answer a question with.
@@ -726,10 +725,8 @@ class Terminal:
         app = self._app
         assert app is not None, "a pager is a terminal's, and there is none"
         await self._ensure_going()
-        program, colors = _pager()
-        if program is None:
-            await self._written(text, language)
-            return Took.SAID
+        tint = language if self._color else ""
+        program, colors = _pager(tint)
         self._open()
         self._reading = True
         try:
@@ -746,7 +743,7 @@ class Terminal:
         return told
 
     async def _written(self, text: str, language: str) -> None:
-        """The block as rows, which is what a person gets when no program can hold a screen for them."""
+        """The block as rows, which is what a person gets when no pager could read it."""
         rows = code_spans(text, language)
         await self.tell(*(Shown("".join(one for _, one in row), "assistant", spans=row) for row in rows))
 
@@ -780,6 +777,10 @@ class Terminal:
         The child writes where *this client* writes and not where the process's first descriptor points: a run
         whose rows are painted on a device that was handed to it (a story's pty, a test's) has a ``print`` of
         the child's landing somewhere else entirely otherwise.
+
+        Only a child that exited zero is a reading that finished; a failure returns ``False`` so the caller
+        writes the block out instead. Withdrawal is the other task, and it ends the reading without an exit
+        code meaning anything.
         """
         async with self.giving_way():
             where = _onto(self._app)
@@ -807,7 +808,7 @@ class Terminal:
                         with suppress(ProcessLookupError):
                             child.kill()
                         _ = await child.wait()
-            return child.returncode in (0, -15)
+            return child.returncode == 0
 
     async def choose(
         self,
