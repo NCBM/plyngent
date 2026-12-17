@@ -279,6 +279,6 @@ async def test_one_host_cleans_up_its_own_scratch_space_only(tmp_path) -> None:
     with pytest.raises(OutsideWorkspace):
         _ = b.workspace.resolve(mine / "x", scratch="s1"), "one host does not hand out another's directories"
 
-    done = await assembly.stop(host_a, host_b)
+    done = await assembly.stop(*assembly.keys())
     assert done.ok, done.failed
     assert not mine.exists() and not theirs.exists()
