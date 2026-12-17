@@ -119,6 +119,7 @@ TOOLSCRIPT = ToolSpec(
     run=run_toolscript,
     uses=Res.EXEC | Res.PATHS | Res.DOCUMENT | Res.TOOLS,
     mutates=Mutation.OUTSIDE | Mutation.WORKSPACE,
+    delegates=True,
     # The baseline already reads `AUTO` for a tool that runs programs, and it is said here because the
     # question is this handler's own: the person agreeing to a program is agreeing to its text, and the
     # load that carries it is in the question. The level is the baseline's too — anything

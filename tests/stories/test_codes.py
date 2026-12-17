@@ -307,7 +307,7 @@ async def test_each_step_of_a_program_leaves_its_own_row(story_with: Scripted) -
 
 @pytest.mark.skipif(repositories.MISSING, reason="a version is kept by starting git")
 async def test_the_call_that_runs_a_program_adds_no_version(story_with: Scripted) -> None:
-    """The call changes no path of its own, so the sweep behind it finds what the last step left."""
+    """The call changes no path of its own, and every step beneath it already kept its own version."""
     story, steps = await _two_writes(story_with)
     assert all(row.revision for row in steps), "and each of them names the version its bytes are kept under"
 

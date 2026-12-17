@@ -281,6 +281,10 @@ class ToolSpec:
     run: Callable[[Env, Any], Awaitable[ToolResult]]
     uses: Res
     mutates: Mutation = Mutation.NONE
+    delegates: bool = False
+    """Whether every workspace change this tool makes is made by calls it dispatches: each of them keeps
+    its own version, so a sweep behind the call would only look at what those versions already hold.
+    """
     roles: Mapping[str, Role] | None = None
     holds: Callable[[Any], Iterable[Reach]] | None = None
     """Where this tool's paths are when they are not its own fields: ``roles`` names one argument per

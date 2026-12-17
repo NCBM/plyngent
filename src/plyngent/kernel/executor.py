@@ -412,7 +412,9 @@ class ToolExecutor:
                 # Inside the lock on purpose: a version has to be taken while the paths still hold what
                 # this call left, and a lock released first is a file another call may have written.
                 started = time.monotonic_ns()
-                final = await self._versioned(ctx, node, result, scope=env.scope())
+                final = await self._versioned(
+                    ctx, node, result, scope=env.scope(), accounted=bool(spec.delegates and env.steps_accounted)
+                )
                 timing.history = time.monotonic_ns() - started
                 return final
         except Cancelled:
@@ -420,7 +422,9 @@ class ToolExecutor:
             # handler normally records that, and a stopped call never gets as far as a result of its own.
             return ToolResult.of(Failure.LIMIT, "stopped", effects=_sent(spec, node.raw))
 
-    async def _versioned(self, ctx: TurnCtx, node: _Call, result: ToolResult, *, scope: Scope) -> ToolResult:
+    async def _versioned(
+        self, ctx: TurnCtx, node: _Call, result: ToolResult, *, scope: Scope, accounted: bool = False
+    ) -> ToolResult:
         """Keep what this call changed as one version, and answer the result that names it.
 
         A store that is not there, a call that changed no path, and a store that could not be written
@@ -443,7 +447,7 @@ class ToolExecutor:
             return result
         changed = result.effects.changed
         try:
-            if not changed and node.spec is not None and node.spec.mutates & Mutation.WORKSPACE:
+            if not changed and node.spec is not None and node.spec.mutates & Mutation.WORKSPACE and not accounted:
                 changed = await self._swept(ctx, store, scope=scope)
             if not changed:
                 return result

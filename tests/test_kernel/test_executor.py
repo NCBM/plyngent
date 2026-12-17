@@ -27,8 +27,9 @@ from plyngent.kernel.catalog import ToolCatalog, ToolTable
 from plyngent.kernel.env import Env
 from plyngent.kernel.events import NoSink
 from plyngent.kernel.executor import ToolExecutor, _fix, _paths
-from plyngent.kernel.failure import Retry
+from plyngent.kernel.failure import Failure, Retry
 from plyngent.kernel.history import History, HistoryLimits
+from plyngent.kernel.listing import walk
 from plyngent.kernel.lm.route import Route, Routes
 from plyngent.kernel.locks import Locks
 from plyngent.kernel.model import Call
@@ -515,6 +516,105 @@ async def test_a_sweep_at_exactly_every_bound_keeps_a_version(tmp_path) -> None:
     assert await executor.baselined(ctx, scope=scope)
     head = await store.head(scope=scope)
     assert await store.changed(head) == ("a", "b"), "each limit is a ceiling and not one below it"
+
+
+@pytest.mark.skipif(repositories.MISSING, reason="a version is kept by starting git")
+async def test_a_delegating_call_does_not_sweep_what_its_steps_already_kept(tmp_path, monkeypatch) -> None:
+    async def write(env: Env, args: object) -> ToolResult:
+        _ = args
+        leaf = env.workspace.root / "notes.txt"
+        leaf.write_text("hi\n", encoding="utf-8")
+        return ToolResult.ok("wrote", effects=Effects(changed=(leaf,)))
+
+    inner = ToolSpec(
+        name="write",
+        group=Group.FS,
+        args=_PathArgs,
+        run=write,
+        uses=Res.PATHS,
+        mutates=Mutation.WORKSPACE,
+        roles={"path": Role.WRITE},
+    )
+
+    async def program(env: Env, args: object) -> ToolResult:
+        _ = args
+        assert (await env.dispatch("write", json.dumps({"path": "notes.txt"}), step=1)).ok
+        return ToolResult.ok("printed it")
+
+    outer = ToolSpec(
+        name="program",
+        group=Group.FS,
+        args=_Word,
+        run=program,
+        uses=Res.TOOLS,
+        mutates=Mutation.WORKSPACE,
+        delegates=True,
+    )
+
+    def swept(*_args: object, **_kwargs: object) -> object:
+        raise AssertionError("the delegated call swept what its step had already kept")
+
+    monkeypatch.setattr("plyngent.kernel.executor.walk", swept)
+    store = History(tmp_path, tmp_path.parent / f"{tmp_path.name}-history.git")
+    executor = ToolExecutor(ToolTable(ToolCatalog([inner, outer])))
+    ctx = _ctx(tmp_path, history=store)
+
+    result = await executor.one(ctx, "program", json.dumps({"note": "x"}), segments=("tool-1",))
+
+    assert result.ok
+    assert result.effects.revision == "", "the call itself changed nothing, so it names no version"
+    head = await store.head(scope=ctx.scope())
+    assert await store.blob(head, "notes.txt") == b"hi\n", "the step's own version is what the store holds"
+
+
+@pytest.mark.skipif(repositories.MISSING, reason="a version is kept by starting git")
+async def test_a_delegating_call_still_sweeps_when_a_step_left_no_version(tmp_path, monkeypatch) -> None:
+    async def nothing(env: Env, args: object) -> ToolResult:
+        _ = (env, args)
+        return ToolResult.of(Failure.LIMIT, "stopped")
+
+    inner = ToolSpec(
+        name="write",
+        group=Group.FS,
+        args=_PathArgs,
+        run=nothing,
+        uses=Res.PATHS,
+        mutates=Mutation.WORKSPACE,
+        roles={"path": Role.WRITE},
+    )
+
+    async def program(env: Env, args: object) -> ToolResult:
+        _ = args
+        _ = await env.dispatch("write", json.dumps({"path": "notes.txt"}), step=1)
+        return ToolResult.ok("printed it")
+
+    outer = ToolSpec(
+        name="program",
+        group=Group.FS,
+        args=_Word,
+        run=program,
+        uses=Res.TOOLS,
+        mutates=Mutation.WORKSPACE,
+        delegates=True,
+    )
+
+    calls: list[str] = []
+
+    def counted(*args: object, **kwargs: object) -> object:
+        calls.append("walk")
+        return walk(*args, **kwargs)
+
+    monkeypatch.setattr("plyngent.kernel.executor.walk", counted)
+    store = History(tmp_path, tmp_path.parent / f"{tmp_path.name}-history.git")
+    executor = ToolExecutor(ToolTable(ToolCatalog([inner, outer])))
+    ctx = _ctx(tmp_path, history=store)
+    (tmp_path / "notes.txt").write_text("keep\n", encoding="utf-8")
+    _ = await store.record([tmp_path / "notes.txt"], scope=ctx.scope())
+
+    result = await executor.one(ctx, "program", json.dumps({"note": "x"}), segments=("tool-1",))
+
+    assert result.ok
+    assert len(calls) == 2, "one sweep behind the step that kept nothing, and one behind its caller"
 
 
 @pytest.mark.skipif(repositories.MISSING, reason="a version is kept by starting git")

@@ -20,7 +20,7 @@ from typing import TYPE_CHECKING, final, override
 from plyngent.kernel.access import AccessMode
 from plyngent.kernel.client import NO_CLIENT
 from plyngent.kernel.redact import Redaction
-from plyngent.kernel.toolspec import Res
+from plyngent.kernel.toolspec import Mutation, Res
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable, Mapping
@@ -125,7 +125,17 @@ class Env:
     the call would be a second way to reach the same resources that no declaration is checked against.
     """
 
-    __slots__ = ("_ctx", "_dispatch", "_materialise", "_segments", "_subagents", "_tool", "_tools", "_uses")
+    __slots__ = (
+        "_accounted",
+        "_ctx",
+        "_dispatch",
+        "_materialise",
+        "_segments",
+        "_subagents",
+        "_tool",
+        "_tools",
+        "_uses",
+    )
 
     def __init__(
         self,
@@ -161,6 +171,14 @@ class Env:
         # What a parent does with its children. Handed in for the reason every reach is: the kernel side of
         # making one is the host's, and a tool that opens a conversation says so in its declaration.
         self._subagents = subagents
+        # Whether every step dispatched from here that could change the workspace has kept its version.
+        # A step that changed something without one makes this false, and the caller sweeps behind it.
+        self._accounted = True
+
+    @property
+    def steps_accounted(self) -> bool:
+        """Whether the dispatched steps already keep every workspace change they could have made."""
+        return self._accounted
 
     # -- the address, which is not a resource --------------------------------------
 
@@ -346,7 +364,15 @@ class Env:
         if self._dispatch is None:
             msg = "dispatch is not reachable from an environment built without an executor behind it"
             raise AttributeError(msg)
-        return await self._dispatch.one(self._ctx, name, arguments, segments=(*self._segments, f"s{step}"))
+        result = await self._dispatch.one(self._ctx, name, arguments, segments=(*self._segments, f"s{step}"))
+        spec = self._tools.get(name)
+        if (
+            spec is not None
+            and spec.mutates & Mutation.WORKSPACE
+            and not (result.effects.revision or result.effects.unswept)
+        ):
+            self._accounted = False
+        return result
 
     @property
     def engines(self) -> Engines:
