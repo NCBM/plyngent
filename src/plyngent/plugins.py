@@ -101,6 +101,17 @@ def installed(names: Iterable[str]) -> tuple[Declaration, ...]:
     return tuple(brought)
 
 
+def _split_spec(spec: str) -> tuple[str, str]:
+    """Split ``PATH[:NAME]``, keeping a Windows drive letter in the path."""
+    if sys.platform == "win32" and spec[1:2] == ":" and spec[:1].isalpha():
+        written, sep, attribute = spec[2:].rpartition(":")
+        if not sep:
+            return spec, ""
+        return spec[:2] + written, attribute
+    written, _, attribute = spec.partition(":")
+    return written, attribute
+
+
 def from_file(spec: str) -> tuple[Declaration, ...]:
     """The declarations one module brings — ``PATH`` or ``PATH:NAME``, one file and one function.
 
@@ -108,7 +119,7 @@ def from_file(spec: str) -> tuple[Declaration, ...]:
     The module is executed here, at assembly, which is why a crash in it is a broken plugin
     traceback on somebody's terminal.
     """
-    written, _, attribute = spec.partition(":")
+    written, attribute = _split_spec(spec)
     path = Path(written).expanduser()
     if not path.is_file():
         msg = f"{path} is not a file"
