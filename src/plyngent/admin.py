@@ -185,6 +185,7 @@ def _debug_requests(desk: _Desk, root: Path, *, apply: bool, preview: bool) -> N
                 click.echo(f"{status} HTTP {code or '-'}: {count}")
             if apply:
                 deleted = db.execute("DELETE FROM request").rowcount
+                _ = db.execute("DROP TABLE IF EXISTS toolset")
                 db.commit()
                 click.echo(f"removed {deleted} attempts")
                 _ = db.execute("VACUUM")

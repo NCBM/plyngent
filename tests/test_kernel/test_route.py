@@ -31,7 +31,7 @@ from plyngent.kernel.failure import Failure, Retry
 from plyngent.kernel.lm import Caps, Route, Routes
 from plyngent.kernel.lm.caps import PromptUpdate, ToolUpdate
 from plyngent.kernel.lm.route import Listed, ModelEntry, Posted
-from plyngent.kernel.model import Delta, ModelFailed, Request, User
+from plyngent.kernel.model import Delta, ModelFailed, Request, ToolDecl, User
 from plyngent.kernel.toolresult import OUTCOMES
 from tests.loopback import Answer, answered, listed
 
@@ -545,6 +545,30 @@ async def test_debug_distinguishes_system_prompts_without_keeping_them(serve, tm
             assert shape["system_sha256"] == sha256(prompt.encode()).hexdigest()
         dump = "".join(db.iterdump())
         assert all(text not in dump for text in (*prompts, "private message"))
+    finally:
+        db.close()
+
+
+async def test_tool_snapshots_follow_wire_order_and_ignore_message_changes(serve, tmp_path: Path) -> None:
+    site = serve()
+    model = Posted(Routes([_route(site.says(_answered({}), _answered({}), _answered({})))]))
+    path = tmp_path / "debug.db"
+    tools = tuple(ToolDecl(name=name, schema='{"type":"object"}') for name in ("alpha", "beta"))
+    with location.set(Location(path, "main", 1, None)):
+        for index, offered in enumerate((tools, tools, tools[::-1])):
+            _ = await model.respond(
+                Request(messages=(User(text=f"private-{index}"),), tools=offered, route="local", model="m")
+            )
+    db = sqlite3.connect(path)
+    try:
+        snapshots = dict(db.execute("SELECT digest,body FROM toolset"))
+        assert len(snapshots) == 2
+        keys = db.execute("SELECT shape->>'tools_sha256' FROM request ORDER BY rowid")
+        for (key,), received in zip(keys, site.bodies, strict=True):
+            raw = snapshots[key]
+            assert sha256(raw).hexdigest() == key
+            assert json.loads(raw) == received["tools"]
+            assert b"private-" not in raw
     finally:
         db.close()
 

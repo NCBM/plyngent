@@ -34,7 +34,7 @@ class Location:
 location: ContextVar[Location | None] = ContextVar("location", default=None)
 
 
-async def _write(path: Path, sql: str, values: tuple[object, ...]) -> None:
+async def _write(path: Path, sql: str, values: tuple[object, ...], *, tools: tuple[str, bytes] | None = None) -> None:
     """Keep the write lock local to one observation. A locked or damaged sidecar can lose events."""
     with suppress(aiosqlite.Error, OSError, OverflowError):
         async with aiosqlite.connect(path, timeout=0.05) as db:
@@ -49,6 +49,9 @@ async def _write(path: Path, sql: str, values: tuple[object, ...]) -> None:
                 _ = await db.execute("ALTER TABLE request ADD COLUMN response TEXT")
             if "shape" not in names:
                 _ = await db.execute("ALTER TABLE request ADD COLUMN shape TEXT")
+            if tools is not None:
+                _ = await db.execute("CREATE TABLE IF NOT EXISTS toolset (digest TEXT PRIMARY KEY, body BLOB NOT NULL)")
+                _ = await db.execute("INSERT OR IGNORE INTO toolset VALUES (?, ?)", tools)
             _ = await db.execute(sql, values)
             await db.commit()
 
@@ -63,9 +66,10 @@ class _Shape(msgspec.Struct, omit_defaults=True):
     parallel_tool_calls: bool | None = None
 
 
-def _shape(body: bytes, system: str, where: Location) -> str | None:
-    """Fingerprint declarations in wire order. Provider schemas can contain private examples."""
+def _shape(body: bytes, system: str, where: Location) -> tuple[str | None, tuple[str, bytes] | None]:
+    """Keep the encoded declarations in wire order so a replay can verify the exact JSON."""
     with suppress(msgspec.DecodeError, RecursionError):
+        tools = None
         fields = msgspec.json.decode(body, type=dict[str, msgspec.Raw])
         parameters = msgspec.json.decode(body, type=_Shape)
         shape: dict[str, object] = {"parameters": parameters}
@@ -81,9 +85,12 @@ def _shape(body: bytes, system: str, where: Location) -> str | None:
                 raw = fields[name]
                 shape[name] = len(msgspec.json.decode(raw, type=list[msgspec.Raw]))
                 if name == "tools":
-                    shape["tools_sha256"] = sha256(bytes(raw)).hexdigest()
-        return msgspec.json.encode(shape).decode()
-    return None
+                    declarations = bytes(raw)
+                    digest = sha256(declarations).hexdigest()
+                    shape["tools_sha256"] = digest
+                    tools = digest, declarations
+        return msgspec.json.encode(shape).decode(), tools
+    return None, None
 
 
 class _Error(msgspec.Struct):
@@ -133,6 +140,7 @@ class Attempt:
         if where is None:
             return
         self.key = uuid4().hex
+        shape, tools = _shape(body, system, where)
         await _write(
             where.path,
             """INSERT INTO request
@@ -150,8 +158,9 @@ class Attempt:
                 streaming,
                 len(body),
                 sha256(body).hexdigest(),
-                _shape(body, system, where),
+                shape,
             ),
+            tools=tools,
         )
         self.started = time.monotonic_ns()
 
