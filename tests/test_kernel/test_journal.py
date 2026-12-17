@@ -293,7 +293,9 @@ async def test_thinking_travels_as_far_back_as_a_program_says_and_no_further(tmp
         )
 
         keep = await trail.derive("main", said.id)
-        eager = await trail.derive("main", said.id, thoughts=TrimOldThinking.EAGER)
+        sources: list[tuple[str, bool]] = []
+        eager = await trail.derive("main", said.id, thoughts=TrimOldThinking.EAGER, sources=sources)
+        assert sources == [("e1", False), ("e2", True), ("e3", False), ("e4", False)]
         lazy = await trail.derive("main", said.id, thoughts=TrimOldThinking.LAZY)
 
         assert _thoughts(keep) == ["first thought", "second thought"], (

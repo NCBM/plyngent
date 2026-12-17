@@ -28,6 +28,7 @@ class Location:
     session: str
     turn: int
     cursor: str | None
+    sources: tuple[tuple[str, bool], ...] = ()
 
 
 location: ContextVar[Location | None] = ContextVar("location", default=None)
@@ -62,12 +63,15 @@ class _Shape(msgspec.Struct, omit_defaults=True):
     parallel_tool_calls: bool | None = None
 
 
-def _shape(body: bytes, system: str) -> str | None:
+def _shape(body: bytes, system: str, where: Location) -> str | None:
     """Fingerprint declarations in wire order. Provider schemas can contain private examples."""
     with suppress(msgspec.DecodeError, RecursionError):
         fields = msgspec.json.decode(body, type=dict[str, msgspec.Raw])
         parameters = msgspec.json.decode(body, type=_Shape)
         shape: dict[str, object] = {"parameters": parameters}
+        if where.sources:
+            shape["entries"] = [entry for entry, _ in where.sources]
+            shape["trimmed"] = [entry for entry, cut in where.sources if cut]
         if system:
             prompt = system.encode()
             shape["system_bytes"] = len(prompt)
@@ -146,7 +150,7 @@ class Attempt:
                 streaming,
                 len(body),
                 sha256(body).hexdigest(),
-                _shape(body, system),
+                _shape(body, system, where),
             ),
         )
         self.started = time.monotonic_ns()

@@ -823,6 +823,7 @@ class Trail(ABC):
         begin_after: str | None,
         *,
         thoughts: TrimOldThinking = TrimOldThinking.NO,
+        sources: list[tuple[str, bool]] | None = None,
     ) -> tuple[AnyMessage, ...]:
         """The conversation a model is given, as the projection from ``begin_after`` to its root.
 

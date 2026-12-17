@@ -691,6 +691,7 @@ class SqliteTrail(Trail):
         begin_after: str | None,
         *,
         thoughts: TrimOldThinking = TrimOldThinking.NO,
+        sources: list[tuple[str, bool]] | None = None,
     ) -> tuple[AnyMessage, ...]:
         """Walk from ``begin_after`` to its root and answer the tags a model understands.
 
@@ -736,11 +737,15 @@ class SqliteTrail(Trail):
         kept = {record.turn for _entry, _turn, record in records if isinstance(record, Promoted)}
         apart = aside - kept
         old = trimmed(records, thoughts)
-        return tuple(
-            without_thinking(message) if entry in old else message
-            for entry, turn, record in records
-            if entry not in withheld and turn not in apart and (message := as_message(record)) is not None
-        )
+        messages: list[AnyMessage] = []
+        for entry, turn, record in records:
+            if entry in withheld or turn in apart or (message := as_message(record)) is None:
+                continue
+            projected = without_thinking(message) if entry in old else message
+            messages.append(projected)
+            if sources is not None:
+                sources.append((entry, projected is not message))
+        return tuple(messages)
 
     @override
     async def state_of(self, session: str) -> Mapping[str, str]:
@@ -1025,9 +1030,10 @@ class Journal(Component, Trail):
         begin_after: str | None,
         *,
         thoughts: TrimOldThinking = TrimOldThinking.NO,
+        sources: list[tuple[str, bool]] | None = None,
     ) -> tuple[AnyMessage, ...]:
         """The conversation a model is given, as the projection from ``begin_after`` to its root."""
-        return await self._backend.derive(session, begin_after, thoughts=thoughts)
+        return await self._backend.derive(session, begin_after, thoughts=thoughts, sources=sources)
 
     @override
     async def state_of(self, session: str) -> Mapping[str, str]:

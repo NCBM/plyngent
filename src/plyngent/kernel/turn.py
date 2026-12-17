@@ -374,6 +374,7 @@ class TurnState:
     cursor: str | None
     text: str = ""
     more: bool = False
+    sources: tuple[tuple[str, bool], ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -1051,7 +1052,7 @@ class TurnRunner:
         reject it, and it is not pruned to nothing.
         """
         room = self._room(state)
-        messages = await self._shown(state)
+        state, messages = await self._shown(state)
         size = self._measure(state, messages, system=system, tools=tools)
         if not room or size <= room:
             return state, messages
@@ -1083,7 +1084,7 @@ class TurnRunner:
         # has changed, and a key that did not move would claim a prefix nobody answered for.
         _ = await ctx.session.note_history()
         state = await self._told(replace(state, cursor=entry.id))
-        messages = await self._shown(state)
+        state, messages = await self._shown(state)
         left = self._measure(state, messages, system=system, tools=tools)
         if left > room:
             msg = (
@@ -1192,12 +1193,14 @@ class TurnRunner:
             left += 1
         return messages[left:], left
 
-    async def _shown(self, state: TurnState) -> tuple[AnyMessage, ...]:
+    async def _shown(self, state: TurnState) -> tuple[TurnState, tuple[AnyMessage, ...]]:
         """The conversation as this route can read it, pictures and all — the value a request carries."""
         ctx = state.ctx
-        return await self._seen(
-            ctx, await ctx.host.trail.derive(ctx.session.session_id, state.cursor, thoughts=ctx.host.trim_old_thinking)
+        sources: list[tuple[str, bool]] = []
+        messages = await ctx.host.trail.derive(
+            ctx.session.session_id, state.cursor, thoughts=ctx.host.trim_old_thinking, sources=sources
         )
+        return replace(state, sources=tuple(sources)), await self._seen(ctx, messages)
 
     def _carrying_on(self, state: TurnState) -> str:
         """The section a turn the kernel started itself carries, and nothing for any other turn.
@@ -1268,7 +1271,9 @@ class TurnRunner:
         """
         ctx = state.ctx
         path = ctx.host.trail.debug_path
-        with location.set(Location(path, ctx.session.session_id, ctx.turn_id, state.cursor) if path else None):
+        with location.set(
+            Location(path, ctx.session.session_id, ctx.turn_id, state.cursor, state.sources) if path else None
+        ):
             reply = await ctx.round_scope().guard(self._answered(state, request))
         if reply.usage.reported:
             await self._cost(state, reply, request)

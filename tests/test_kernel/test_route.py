@@ -503,7 +503,7 @@ async def test_debug_keeps_each_http_attempt_without_the_conversation(serve, tmp
     base = site.says(rejected, _answered({}))
     route = _route(base, attempts=(0.0,), secret="secret-credential")
     path = tmp_path / "debug.db"
-    with location.set(Location(path, "main", 435, "e7")):
+    with location.set(Location(path, "main", 435, "e7", (("e7", False),))):
         reply = await Posted(Routes([route])).respond(_request())
     assert reply.text == "hello"
     db = sqlite3.connect(path)
@@ -511,6 +511,7 @@ async def test_debug_keeps_each_http_attempt_without_the_conversation(serve, tmp
         rows = db.execute("SELECT status,http_status,sha256 FROM request ORDER BY rowid").fetchall()
         assert [row[:2] for row in rows] == [("rate", 429), ("ok", 200)]
         assert rows[0][2] == rows[1][2]
+        assert [json.loads(raw)["entries"] for (raw,) in db.execute("SELECT shape FROM request")] == [["e7"], ["e7"]]
         shapes = db.execute(
             "SELECT shape->>'messages', shape->>'parameters'->>'max_completion_tokens' FROM request ORDER BY rowid"
         ).fetchall()
