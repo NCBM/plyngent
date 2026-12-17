@@ -60,6 +60,9 @@ invocation, and ``/etc`` is the line that is deliberately drawn outside it.
 FURNISHING_VARIABLES: tuple[str, ...] = ("PATH", "LD_LIBRARY_PATH")
 """The environment names whose entries are places programs live, so they are the machine's furniture."""
 
+SEPARATORS: tuple[str, ...] = ("/", "\\") if os.name == "nt" else ("/",)
+"""What glues a path to the rest of a word: a backslash only where Windows reads it as one."""
+
 
 @dataclass(frozen=True, slots=True)
 class Named:
@@ -118,9 +121,16 @@ def spellings(word: str) -> tuple[str, ...]:
         _head, equals, value = word.partition("=")
         return (value,) if equals and value else ()
     if word.startswith("-"):
-        cut = word.find("/")
-        return (word[cut:],) if cut > 0 else ()
-    if word.startswith((".", "~")) or "/" in word:
+        cuts = [index for sep in SEPARATORS if (index := word.find(sep)) > 0]
+        if not cuts:
+            return ()
+        cut = min(cuts)
+        # A drive letter right before the separator belongs to the path, not to the switch.
+        head = word[:cut]
+        if os.name == "nt" and head[-2:-1].isalpha() and head.endswith(":"):
+            cut -= 2
+        return (word[cut:],)
+    if word.startswith((".", "~")) or any(sep in word for sep in SEPARATORS):
         return (word,)
     return ()
 

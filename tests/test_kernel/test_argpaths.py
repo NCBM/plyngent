@@ -8,7 +8,10 @@ than about how it is spelled.
 
 from __future__ import annotations
 
+import sys
 from pathlib import Path
+
+import pytest
 
 from plyngent.kernel.access import AccessMode
 from plyngent.kernel.argpaths import Named, furniture, named_paths, on_the_machine, spellings
@@ -28,6 +31,13 @@ def test_a_path_hides_after_an_equals_and_after_a_glued_letter() -> None:
     assert spellings("--output") == ()
     assert spellings("-I/usr/include") == ("/usr/include",)
     assert spellings("-Wall") == (), "a flag with a slash-less tail is a flag"
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="a backslash separates a path only on Windows")
+def test_a_backslash_glues_a_path_where_windows_reads_it_as_a_separator() -> None:
+    assert spellings("C:\\Users\\me\\notes.txt") == ("C:\\Users\\me\\notes.txt",)
+    assert spellings("-IC:\\Users\\me") == ("C:\\Users\\me",)
+    assert spellings("-Wall") == (), "a flag with neither separator is still a flag"
 
 
 def test_the_word_that_is_there_is_read_and_the_place_that_is_not_is_written(tmp_path: Path) -> None:
@@ -56,6 +66,7 @@ def test_a_word_with_nothing_behind_it_is_carried_and_resolved_by_nobody(tmp_pat
     )
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="the furniture is a POSIX path list")
 def test_the_machine_s_furniture_is_not_anybody_s_question(tmp_path: Path) -> None:
     machine = (Path("/bin"), Path("/usr"))
 
@@ -78,6 +89,7 @@ def test_a_link_is_judged_by_where_it_lands(tmp_path: Path) -> None:
     )
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="the furniture is a POSIX path list")
 def test_the_furniture_is_read_off_the_environment_as_well_as_the_prefixes() -> None:
     roots = furniture({"PATH": "/opt/tools/bin:/usr/bin", "LD_LIBRARY_PATH": "/opt/lib"})
 
@@ -86,7 +98,8 @@ def test_the_furniture_is_read_off_the_environment_as_well_as_the_prefixes() -> 
 
 
 def test_a_word_naming_a_directory_root_is_a_path(tmp_path: Path) -> None:
-    assert [named.path for named in named_paths(["ls", "/"], cwd=tmp_path, exempt=())] == [str(Path("/"))], (
+    root = Path(tmp_path.anchor)
+    assert [named.path for named in named_paths(["ls", root.as_posix()], cwd=tmp_path, exempt=())] == [str(root)], (
         "the root is a path, and a check that skipped it would skip the widest one"
     )
 
