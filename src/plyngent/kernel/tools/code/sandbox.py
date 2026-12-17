@@ -81,6 +81,12 @@ import builtins, io, json, keyword, sys
 
 _real_out = sys.stdout
 _real_in = sys.stdin
+if hasattr(_real_in, "reconfigure"):
+    _real_in.reconfigure(encoding="utf-8", errors="strict", newline="\n")
+if hasattr(_real_out, "reconfigure"):
+    _real_out.reconfigure(encoding="utf-8", newline="\n")
+if hasattr(sys.stderr, "reconfigure"):
+    sys.stderr.reconfigure(encoding="utf-8", errors="replace")
 _number = 0
 
 

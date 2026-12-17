@@ -89,6 +89,24 @@ async def test_a_program_calls_the_tools_in_its_plan_and_prints_what_it_found(st
     assert any(line.startswith("run_toolscript ok: the program printed") for line in story.screen()), story.screen()
 
 
+async def test_a_program_carries_text_that_is_not_ascii_through_both_pipes(story_with: Scripted) -> None:
+    """The program's pipes speak UTF-8, so the machine's code page never touches what it read or printed."""
+    code = 'print("标记：" + str(read(path="笔记.txt")))\n'
+    story = await story_with(
+        _GROUP,
+        calling("run_toolscript", {"code": code, "tools": ["read"], "intention": "读一份中文笔记"}),
+        text("读完了"),
+    )
+    _file(story, "笔记.txt", "内容——带标点。“引号”")
+
+    await story.type("read the note")
+    await story.finished()
+
+    answered = told(story.requests()[-1])
+    assert "标记：" in answered, "what the program printed came back as the characters it wrote"
+    assert "内容——带标点" in answered, answered
+
+
 _BOTH = """\
 try:
     read(path="missing.txt")
