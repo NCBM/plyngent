@@ -618,6 +618,56 @@ async def test_a_delegating_call_still_sweeps_when_a_step_left_no_version(tmp_pa
 
 
 @pytest.mark.skipif(repositories.MISSING, reason="a version is kept by starting git")
+async def test_auto_sweep_can_be_turned_off_without_stopping_explicit_versions(tmp_path, monkeypatch) -> None:
+    async def ran(env: Env, args: object) -> ToolResult:
+        _ = args
+        (env.workspace.root / "built.txt").write_text("made by a program\n", encoding="utf-8")
+        return ToolResult.ok("ran", effects=Effects(external=("ran: make",)))
+
+    async def write(env: Env, args: object) -> ToolResult:
+        _ = args
+        leaf = env.workspace.root / "notes.txt"
+        leaf.write_text("hi\n", encoding="utf-8")
+        return ToolResult.ok("wrote", effects=Effects(changed=(leaf,)))
+
+    execute = ToolSpec(
+        name="execute",
+        group=Group.PROCESS,
+        args=_CommandArgs,
+        run=ran,
+        uses=Res.EXEC | Res.PATHS,
+        mutates=Mutation.WORKSPACE,
+        posture=Posture.AUTO,
+    )
+    writing = ToolSpec(
+        name="write",
+        group=Group.FS,
+        args=_PathArgs,
+        run=write,
+        uses=Res.PATHS,
+        mutates=Mutation.WORKSPACE,
+        roles={"path": Role.WRITE},
+        posture=Posture.AUTO,
+    )
+
+    def swept(*_args: object, **_kwargs: object) -> object:
+        raise AssertionError("auto sweep is off, and nothing here asked for one")
+
+    monkeypatch.setattr("plyngent.kernel.executor.walk", swept)
+    store = History(tmp_path, tmp_path.parent / f"{tmp_path.name}-history.git", limits=HistoryLimits(auto_sweep=False))
+    executor = ToolExecutor(ToolTable(ToolCatalog([execute, writing])))
+    ctx = _ctx(tmp_path, history=store)
+
+    assert await executor.baselined(ctx, scope=ctx.scope("baseline")), "no sweep to fail on an unread tree"
+    ran_result = (await executor.batch(ctx, [_asked("tool-1", "execute", "x")]))[0]
+    wrote_result = (await executor.batch(ctx, [_asked("tool-2", "write", "notes.txt")]))[0]
+
+    assert ran_result.effects.revision == "" and ran_result.effects.unswept == 0, "an untracked tree is no claim"
+    assert wrote_result.effects.revision, "a path the call named is still kept under its own version"
+    assert await store.blob(wrote_result.effects.revision, "notes.txt") == b"hi\n"
+
+
+@pytest.mark.skipif(repositories.MISSING, reason="a version is kept by starting git")
 @pytest.mark.parametrize(
     ("limits", "reason", "count"),
     [

@@ -447,7 +447,13 @@ class ToolExecutor:
             return result
         changed = result.effects.changed
         try:
-            if not changed and node.spec is not None and node.spec.mutates & Mutation.WORKSPACE and not accounted:
+            if (
+                not changed
+                and node.spec is not None
+                and node.spec.mutates & Mutation.WORKSPACE
+                and not accounted
+                and store.limits.auto_sweep
+            ):
                 changed = await self._swept(ctx, store, scope=scope)
             if not changed:
                 return result
@@ -471,6 +477,8 @@ class ToolExecutor:
         store = ctx.host.history
         if store is None:
             return False
+        if not store.limits.auto_sweep:
+            return True
         try:
             stray = await self._swept(ctx, store, scope=scope)
             if not stray:

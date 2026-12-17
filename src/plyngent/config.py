@@ -151,9 +151,10 @@ class HistoryFile(Struct, forbid_unknown_fields=True, kw_only=True):
     max_files: Annotated[int, msgspec.Meta(ge=1)] = DEFAULT_HISTORY_LIMITS.max_files
     max_file_bytes: Annotated[int, msgspec.Meta(ge=1)] = DEFAULT_HISTORY_LIMITS.max_file_bytes
     max_sweep_bytes: Annotated[int, msgspec.Meta(ge=1)] = DEFAULT_HISTORY_LIMITS.max_sweep_bytes
+    auto_sweep: bool = DEFAULT_HISTORY_LIMITS.auto_sweep
 
     def into_kernel(self) -> HistoryLimits:
-        return HistoryLimits(self.max_files, self.max_file_bytes, self.max_sweep_bytes)
+        return HistoryLimits(self.max_files, self.max_file_bytes, self.max_sweep_bytes, self.auto_sweep)
 
 
 class SandboxFile(Struct, forbid_unknown_fields=True, kw_only=True):

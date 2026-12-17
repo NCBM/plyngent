@@ -116,6 +116,10 @@ class HistoryLimits:
     max_files: int = 5_000
     max_file_bytes: int = 64 << 20
     max_sweep_bytes: int = 256 << 20
+    auto_sweep: bool = True
+    """Whether a call that cannot say what it changed compares the tree to find out. Off, an explicit
+    path is still kept, and a program's own changes go untracked.
+    """
 
 
 DEFAULT_HISTORY_LIMITS = HistoryLimits()

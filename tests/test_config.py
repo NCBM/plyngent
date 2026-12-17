@@ -1331,8 +1331,14 @@ def test_a_command_that_has_a_tool_is_remarked_on_until_a_person_turns_it_off(tm
 
 
 def test_history_budgets_are_positive_and_independent(tmp_path: Path) -> None:
-    chosen = config.load(_written(tmp_path, "[history]\nmax_files = 2\nmax_file_bytes = 3\nmax_sweep_bytes = 4\n"))
+    chosen = config.load(
+        _written(tmp_path, "[history]\nmax_files = 2\nmax_file_bytes = 3\nmax_sweep_bytes = 4\nauto_sweep = false\n")
+    )
     assert (chosen.history.max_files, chosen.history.max_file_bytes, chosen.history.max_sweep_bytes) == (2, 3, 4)
+    assert chosen.history.auto_sweep is False
+    assert config.load(_written(tmp_path, "")).history.auto_sweep is True, "a tree is swept unless somebody says no"
     for key in ("max_files", "max_file_bytes", "max_sweep_bytes"):
         with pytest.raises(config.ConfigError, match=key):
             _ = config.load(_written(tmp_path, f"[history]\n{key} = 0\n"))
+    with pytest.raises(config.ConfigError, match="auto_sweep"):
+        _ = config.load(_written(tmp_path, "[history]\nauto_sweep = 1\n"))
