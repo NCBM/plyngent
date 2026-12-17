@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 from plyngent.kernel.cancel import CancelToken
-from plyngent.kernel.history import BRANCH, History, HistoryLimitError, HistoryLimits, history_path
+from plyngent.kernel.history import BRANCH, History, HistoryLimitError, HistoryLimits, SweepBudget, history_path
 from tests import repositories
 
 if TYPE_CHECKING:
@@ -211,6 +211,71 @@ async def test_two_conversations_committing_at_once_are_still_one_line(tmp_path,
     assert {head, behind} == {first, second}, "two versions, and the second continues from the first"
     assert await store.blob(head, "a.txt") == b"a\n"
     assert await store.blob(head, "b.txt") == b"b\n", "and the later one holds what the earlier one kept"
+
+
+async def test_a_version_may_hold_files_that_exactly_reach_every_bound(tmp_path) -> None:
+    root = tmp_path / "ws"
+    root.mkdir()
+    limits = HistoryLimits(max_files=2, max_file_bytes=5, max_sweep_bytes=10)
+    store = History(root, tmp_path / "history.git", limits=limits)
+    a, b = root / "a", root / "b"
+    a.write_bytes(b"12345")
+    b.write_bytes(b"12345")
+    budget = SweepBudget(limits)
+    assert [p for p in (a, b) if budget.visit(p)] == [a, b], "a bound is a ceiling and not a limit before it"
+
+    revision = await store.record([a, b], scope=_SCOPE)
+
+    assert await store.changed(revision) == ("a", "b")
+
+
+async def test_a_symbolic_link_is_judged_by_its_target_text_and_not_what_it_points_at(tmp_path) -> None:
+    root = tmp_path / "ws"
+    root.mkdir()
+    (root / "big").write_bytes(b"x" * 100)
+    link = root / "link"
+    link.symlink_to("big")
+    broken = root / "broken"
+    broken.symlink_to("missing")
+    limits = HistoryLimits(max_file_bytes=7)
+    store = History(root, tmp_path / "history.git", limits=limits)
+    budget = SweepBudget(limits)
+
+    assert budget.visit(link), "what git keeps of a link is the target's text, never the bytes behind it"
+    assert budget.visit(broken)
+
+    revision = await store.record([link, broken], scope=_SCOPE)
+
+    assert await store.changed(revision) == ("broken", "link")
+
+
+async def test_a_tracked_file_past_the_bound_stays_tracked_until_it_is_deleted(tmp_path) -> None:
+    root = tmp_path / "ws"
+    root.mkdir()
+    limits = HistoryLimits(max_file_bytes=3)
+    store = History(root, tmp_path / "history.git", limits=limits)
+    a = root / "a"
+    a.write_bytes(b"one")
+    first = await store.record([a], scope=_SCOPE)
+    a.write_bytes(b"longer")
+    budget = SweepBudget(limits)
+    assert budget.visit(a) is False, "the sweep goes past it rather than recording it again"
+    assert await store.differing(first, (), scope=_SCOPE) == (), "and the version it had stays where it was"
+
+    a.unlink()
+    gone = await store.differing(first, (), scope=_SCOPE)
+
+    assert gone == (a,), "a deletion is still the sweep's to keep, whichever way the file was sized"
+    second = await store.record(gone, scope=_SCOPE)
+    assert await store.changed(second) == ("a",)
+    assert await store.blob(second, "a") is None, "and the version without it holds no file there"
+
+
+def test_a_path_gone_before_it_is_measured_is_not_charged(tmp_path) -> None:
+    budget = SweepBudget(HistoryLimits(max_file_bytes=1, max_sweep_bytes=1))
+
+    assert budget.visit(tmp_path / "gone"), "a path that disappeared is left for the version to report"
+    assert budget.total == 0
 
 
 async def test_one_oversized_path_leaves_the_whole_version_at_its_previous_head(tmp_path) -> None:

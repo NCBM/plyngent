@@ -150,7 +150,9 @@ class SweepBudget:
 
 def _size(path: Path) -> int:
     try:
-        return path.stat().st_size
+        return path.lstat().st_size
+    except FileNotFoundError:
+        return 0
     except OSError as exc:
         raise Unreadable(Refusal.STORE, detail=str(exc)) from exc
 
@@ -292,7 +294,7 @@ class History:
     # -- the pieces, off the loop ---------------------------------------------------
 
     def _recorded(self, changed: Sequence[Path], says: str) -> str:
-        kept = [Path(one).resolve() for one in changed]
+        kept = [_absolute(one) for one in changed]
         ours = [one for one in kept if one.is_relative_to(self.root)]
         if not ours:
             return ""
@@ -373,7 +375,7 @@ class History:
         known = self._held(revision)
         ours: dict[str, Path] = {}
         for one in paths:
-            here = Path(one).resolve()
+            here = _absolute(one)
             if here.is_relative_to(self.root):
                 ours[_named(here, self.root)] = here
         present = [one for one in ours.values() if one.exists() or one.is_symlink()]
@@ -539,6 +541,11 @@ def _environment(git_dir: Path) -> dict[str, str]:
         "GIT_COMMITTER_EMAIL": f"{MADE_BY}@localhost",
         "LC_ALL": "C",
     }
+
+
+def _absolute(path: Path) -> Path:
+    """The path with its parent resolved, so a link is named by its own path and not its target."""
+    return Path(path).parent.resolve() / Path(path).name
 
 
 def _named(path: Path, root: Path) -> str:

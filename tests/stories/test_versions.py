@@ -103,3 +103,24 @@ async def test_a_rollback_leaves_a_file_somebody_wrote_over_alone(story_with: Sc
 
     await story.until("Rollback refused")
     assert (story.workspace / "notes.txt").read_text(encoding="utf-8") == "typed by a person\n"
+
+
+async def test_a_program_in_a_tree_past_the_bound_keeps_only_the_path_it_wrote(story_with: Scripted) -> None:
+    """The sweep gives up on the bound, and the call's own path is still kept as a version of one."""
+    code = 'print(write_file(path="new.txt", content="hi"))\n'
+    story = await story_with(
+        calling("tool_require", {"group": "code"}),
+        calling("run_toolscript", {"code": code, "tools": ["write_file"], "intention": "make a note"}),
+        text("done"),
+    )
+    for index in range(5_001):
+        _ = (story.workspace / f"n{index}.txt").write_text("x", encoding="utf-8")
+
+    await story.type("write one note")
+    await story.answer("y")
+    await story.finished()
+
+    assert (story.workspace / "new.txt").read_text(encoding="utf-8") == "hi"
+    screen = "\n".join(story.screen())
+    assert "write_file changed 1 path" in screen, "the path it wrote is the one the version holds"
+    assert "+hi" in screen

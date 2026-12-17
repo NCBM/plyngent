@@ -496,6 +496,20 @@ async def test_a_sweep_keeps_files_after_an_oversized_file(tmp_path) -> None:
 
 
 @pytest.mark.skipif(repositories.MISSING, reason="a version is kept by starting git")
+async def test_a_sweep_at_exactly_every_bound_keeps_a_version(tmp_path) -> None:
+    limits = HistoryLimits(max_files=2, max_file_bytes=5, max_sweep_bytes=10)
+    store = History(tmp_path, tmp_path.parent / f"{tmp_path.name}-history.git", limits=limits)
+    executor = ToolExecutor(ToolTable(ToolCatalog([])))
+    ctx = _ctx(tmp_path, history=store)
+    scope = ctx.scope("baseline")
+    for name in ("a", "b"):
+        (tmp_path / name).write_bytes(b"12345")
+    assert await executor.baselined(ctx, scope=scope)
+    head = await store.head(scope=scope)
+    assert await store.changed(head) == ("a", "b"), "each limit is a ceiling and not one below it"
+
+
+@pytest.mark.skipif(repositories.MISSING, reason="a version is kept by starting git")
 @pytest.mark.parametrize(
     ("limits", "reason", "count"),
     [
