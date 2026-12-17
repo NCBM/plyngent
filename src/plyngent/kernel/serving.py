@@ -1902,6 +1902,7 @@ class Serving:
         except BaseException:
             placement.drop()
             raise
+        found.host.workspace.temps.relate(session_id, parent)
         child = nursery.settle(parent, placement.kept().number, State.RUNNING, session=session_id)
         found.inbox.append(initial)
         giving = _ChildGiving(_reading_table(self.table()[0]), self)

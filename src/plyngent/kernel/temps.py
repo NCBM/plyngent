@@ -23,6 +23,8 @@ import tempfile
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from plyngent.kernel.access import AccessMode
+
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
@@ -54,10 +56,37 @@ class TempWorkspaces:
 
     limit: int
     _owned: dict[Path, str]
+    _parents: dict[str, str]
 
     def __init__(self, limit: int = MAX_TEMPORARY_WORKSPACES) -> None:
         self.limit = limit
         self._owned = {}
+        self._parents = {}
+
+    def relate(self, child: str, parent: str) -> None:
+        """Record the direct parent whose calls may read a child's scratch directories."""
+        self._parents[child] = parent
+
+    def is_child(self, owner: str | None) -> bool:
+        """Whether *owner* is a child conversation whose capability to write is confined to its scratch."""
+        return owner is not None and owner in self._parents
+
+    def access_to(self, resolved: Path, owner: str | None, need: AccessMode) -> bool | None:
+        """Whether *owner* may use a path under a registered scratch, or ``None`` when it is elsewhere.
+
+        A child owns its directories for every need. Its direct parent may read them and nothing more.
+        Other conversations and grants cannot reach them.
+        """
+        matched = False
+        for root, held in self._owned.items():
+            if not (resolved == root or resolved.is_relative_to(root)):
+                continue
+            matched = True
+            if owner is not None and held == owner:
+                return True
+            if need <= AccessMode.READ and owner is not None and self._parents.get(held) == owner:
+                return True
+        return False if matched else None
 
     def paths(self, owner: str) -> tuple[Path, ...]:
         """The directories one conversation may reach."""

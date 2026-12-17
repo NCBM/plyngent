@@ -9,6 +9,7 @@ import pytest
 from composat import Assembly, ComponentKey, ComponentRegistry, Declaration
 from composat.std.root import ancestors, answering_from_the_root
 
+from plyngent.kernel.access import AccessMode
 from plyngent.kernel.cancel import CancelToken
 from plyngent.kernel.client import Offers
 from plyngent.kernel.documents import Documents
@@ -19,7 +20,7 @@ from plyngent.kernel.model import ModelChannel
 from plyngent.kernel.pty.broker import PtyBroker
 from plyngent.kernel.pty.registry import PtyRegistry
 from plyngent.kernel.temps import TempWorkspaces, TooManyWorkspacesError, under_system_temp
-from plyngent.kernel.workspace import OutsideWorkspace, Workspace
+from plyngent.kernel.workspace import Confined, OutsideWorkspace, ScratchRefused, Workspace
 
 
 def _assembly(*declarations: Declaration) -> Assembly:
@@ -146,14 +147,43 @@ async def test_a_scratch_directory_is_reachable_by_the_conversation_that_asked_f
 
     assert workspace.resolve(created / "scratch.txt", scratch="s1") == created / "scratch.txt"
     assert not workspace.under_roots(created), "a scratch is not a root every conversation works in"
-    with pytest.raises(OutsideWorkspace):
+    with pytest.raises(ScratchRefused):
         _ = workspace.resolve(created / "scratch.txt"), "a caller with no conversation reaches nothing"
-    with pytest.raises(OutsideWorkspace):
+    with pytest.raises(ScratchRefused):
         _ = workspace.resolve(created / "scratch.txt", scratch="s2")
 
     workspace.close()
     with pytest.raises(OutsideWorkspace):
         _ = workspace.resolve(created / "scratch.txt", scratch="s1"), "and not after the host took it back"
+
+
+async def test_a_parent_reads_a_child_scratch_and_changes_nothing_there(tmp_path) -> None:
+    """The parent reviews a deliverable; it does not edit the member's work in place."""
+    workspace = Workspace(tmp_path / "ws")
+    workspace.temps.relate("child", "parent")
+    made = await _create(workspace.temps, "notes", owner="child")
+
+    assert workspace.resolve(made / "result.txt", AccessMode.READ, scratch="parent") == made / "result.txt"
+    assert workspace.resolve(made / "result.txt", AccessMode.WRITE, scratch="child") == made / "result.txt"
+    for need in (AccessMode.WRITE, AccessMode.EXEC):
+        with pytest.raises(ScratchRefused):
+            _ = workspace.resolve(made / "result.txt", need, scratch="parent")
+    with pytest.raises(ScratchRefused):
+        _ = workspace.resolve(made / "result.txt", AccessMode.READ, scratch="sibling")
+    with pytest.raises(ScratchRefused):
+        _ = workspace.resolve(made / "result.txt", AccessMode.WRITE, scratch="parent", grants={made: AccessMode.WRITE})
+
+
+async def test_a_child_changes_only_its_own_scratch_even_when_the_root_is_temp(tmp_path) -> None:
+    """The root is where ``tmp_path`` lives, and that is still not a place a child may write."""
+    workspace = Workspace(tmp_path)
+    workspace.temps.relate("child", "parent")
+    made = await _create(workspace.temps, owner="child")
+
+    assert workspace.resolve(made / "draft.txt", AccessMode.WRITE, scratch="child") == made / "draft.txt"
+    assert workspace.resolve(tmp_path / "main.txt", AccessMode.READ, scratch="child") == tmp_path / "main.txt"
+    with pytest.raises(Confined):
+        _ = workspace.resolve(tmp_path / "main.txt", AccessMode.WRITE, scratch="child")
 
 
 def _two_hosts(tmp_path) -> Assembly:

@@ -45,7 +45,7 @@ from plyngent.kernel.toolspec import (
 )
 from plyngent.kernel.trash import Kind, Trouble, to_trash
 from plyngent.kernel.words import counted
-from plyngent.kernel.workspace import Denied, PathRefused
+from plyngent.kernel.workspace import Confined, Denied, PathRefused, ScratchRefused
 from plyngent.wire.ask import Confirmation, Severity, as_agreed
 
 if TYPE_CHECKING:
@@ -327,11 +327,10 @@ async def request_directory_access(env: Env, args: AccessArgs) -> ToolResult:
         return lifted(Denied(target, denied))
     need = _MODES[args.mode]
     shown = display(target, root=workspace.root)
-    if (
-        workspace.under_roots(target)
-        or workspace.under_scratch(target, env.scratch)
-        or covers(env.grants, target, need)
-    ):
+    access = workspace.scratch_access(target, env.scratch, need)
+    if access is False or (access is None and workspace.temps.is_child(env.scratch) and need > AccessMode.READ):
+        return lifted(ScratchRefused(target) if access is False else Confined(target))
+    if access is True or workspace.under_roots(target) or covers(env.grants, target, need):
         return ToolResult.ok(f"already accessible: {shown}")
     if len(env.grants) >= MAX_GRANTS:
         return ToolResult.of(

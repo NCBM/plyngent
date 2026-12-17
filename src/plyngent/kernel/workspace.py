@@ -104,6 +104,20 @@ class OutsideWorkspace(PathRefused):
         )
 
 
+class ScratchRefused(PathRefused):
+    """A temporary workspace belongs to its owner and, for reading, the owner's direct parent."""
+
+    def __init__(self, path: Path) -> None:
+        super().__init__(f"temporary workspace is not reachable from this conversation: {path}")
+
+
+class Confined(PathRefused):
+    """A child conversation may change files only inside its own temporary workspaces."""
+
+    def __init__(self, path: Path) -> None:
+        super().__init__(f"a child may write only inside its own temporary workspace: {path}")
+
+
 class Denied(PathRefused):
     """The path denylist matches; nothing lifts it, so it is not offered as a thing to ask for."""
 
@@ -218,11 +232,12 @@ class Workspace:
         else's.
         """
         resolved = normalize(path, base=self.root)
-        if (
-            not self.under_roots(resolved)
-            and not self.under_scratch(resolved, scratch)
-            and not covers(grants, resolved, need)
-        ):
+        access = self.temps.access_to(resolved, scratch, need)
+        if access is False:
+            raise ScratchRefused(resolved)
+        if self.temps.is_child(scratch) and need > AccessMode.READ and access is not True:
+            raise Confined(resolved)
+        if access is None and not self.under_roots(resolved) and not covers(grants, resolved, need):
             raise OutsideWorkspace(
                 Path(path),
                 resolved=resolved,
@@ -247,15 +262,13 @@ class Workspace:
         """Whether *resolved* is under one of the trees the space has gathered."""
         return any(resolved == one or resolved.is_relative_to(one) for one in self.members)
 
-    def under_scratch(self, resolved: Path, owner: str | None) -> bool:
-        """Whether *resolved* is under one of the temporary workspaces one conversation asked for.
+    def scratch_access(self, resolved: Path, owner: str | None, need: AccessMode) -> bool | None:
+        """Whether the scratch table allows this path, or ``None`` when it is not scratch space."""
+        return self.temps.access_to(resolved, owner, need)
 
-        ``None`` is a caller with no conversation of its own — nothing here is reachable then, which is
-        the strict half of "a scratch belongs to whoever asked for it".
-        """
-        if owner is None:
-            return False
-        return any(resolved == one or resolved.is_relative_to(one) for one in self.temps.paths(owner))
+    def under_scratch(self, resolved: Path, owner: str | None, need: AccessMode = AccessMode.READ) -> bool:
+        """Whether *resolved* is readable by *owner* as the owner or direct parent of a scratch directory."""
+        return bool(self.temps.access_to(resolved, owner, need))
 
     def denied_by(self, resolved: Path, *, directory: bool = False) -> str | None:
         """The denylist pattern *resolved* matches, or ``None``.
