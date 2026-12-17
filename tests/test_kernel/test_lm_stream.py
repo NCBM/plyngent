@@ -137,6 +137,16 @@ RESPONSES_SSE = (
 """One streamed ``responses`` answer: the parts of it as named events, and the whole of it last."""
 
 
+async def test_a_responses_summary_streams_before_the_answer() -> None:
+    stream = RESPONSES_SSE.replace(b"reasoning_text.delta", b"reasoning_summary_text.delta")
+    stream = stream.replace(b'"content":[{"type":"reasoning_text"', b'"summary":[{"type":"summary_text"')
+    pieces = [piece async for piece in Responses().stream(_chunks(stream))]
+    assert pieces[0] == Delta(text="hm", part=Part.THOUGHT)
+    answer = pieces[-1]
+    assert isinstance(answer, Reply)
+    assert answer.thoughts == (Thought(text="hm"),)
+
+
 async def test_a_responses_stream_is_the_same_fragments_and_reply_as_any_other() -> None:
     """The dialect names its frames differently and means the same two things by them."""
     pieces = [piece async for piece in Responses().stream(_chunks(RESPONSES_SSE))]

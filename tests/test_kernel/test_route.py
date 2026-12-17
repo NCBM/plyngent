@@ -34,7 +34,7 @@ from plyngent.kernel.failure import Failure, Retry
 from plyngent.kernel.lm import Caps, Route, Routes
 from plyngent.kernel.lm.caps import PromptUpdate, ToolUpdate
 from plyngent.kernel.lm.route import Listed, ModelEntry, Posted
-from plyngent.kernel.model import Assistant, Delta, ModelFailed, Request, ToolDecl, User
+from plyngent.kernel.model import Assistant, Delta, ModelFailed, Part, Request, ToolDecl, User
 from plyngent.kernel.toolresult import OUTCOMES
 from tests.loopback import Answer, answered, listed
 
@@ -488,6 +488,78 @@ async def test_a_broken_stream_keeps_progress_without_its_text(serve, tmp_path: 
         assert "private-fragment" not in raw
     finally:
         db.close()
+
+
+class _SummaryStream:
+    """A responses endpoint that writes a thought summary, and holds its answer until the thought is read."""
+
+    base: str
+    _server: ThreadingHTTPServer
+
+    def __init__(self, read: threading.Event) -> None:
+        class Handler(BaseHTTPRequestHandler):
+            protocol_version = "HTTP/1.1"
+
+            def do_POST(self) -> None:
+                length = int(self.headers.get("Content-Length") or 0)
+                _ = self.rfile.read(length)
+                self.send_response(200)
+                self.send_header("Content-Type", "text/event-stream")
+                self.send_header("Connection", "close")
+                self.end_headers()
+                self._event("response.reasoning_summary_text.delta", {"delta": "thought"})
+                said = "said" if read.wait(timeout=PATIENCE) else "late"
+                self._event("response.output_text.delta", {"delta": said})
+                whole = {
+                    "status": "completed",
+                    "output": [
+                        {
+                            "type": "message",
+                            "role": "assistant",
+                            "content": [{"type": "output_text", "text": said}],
+                        }
+                    ],
+                }
+                self._event("response.completed", {"response": whole})
+                self.wfile.flush()
+
+            def _event(self, name: str, data: dict[str, object]) -> None:
+                line = f"event: {name}\ndata: {json.dumps({'type': name, **data})}\n\n"
+                self.wfile.write(line.encode())
+                self.wfile.flush()
+
+            @override
+            def log_message(self, format: str, *args: object) -> None:
+                del format, args
+
+        self._server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.base = f"http://127.0.0.1:{self._server.server_port}"
+        _ = threading.Thread(target=self._server.serve_forever, daemon=True).start()
+
+    def close(self) -> None:
+        _ = self._server.shutdown()
+        _ = self._server.server_close()
+
+
+async def test_a_responses_summary_reaches_the_caller_before_the_answer_is_written() -> None:
+    read = threading.Event()
+    server = _SummaryStream(read)
+    route = Route(
+        name="local",
+        dialect="responses",
+        base=server.base,
+        models=(ModelEntry(name="m", caps=_caps()),),
+    )
+    seen: list[tuple[Part, str]] = []
+    try:
+        async for piece in Posted(Routes([route])).stream(_request()):
+            if isinstance(piece, Delta):
+                seen.append((piece.part, piece.text))
+                read.set()
+    finally:
+        server.close()
+
+    assert seen == [(Part.THOUGHT, "thought"), (Part.TEXT, "said")], "the summary arrives while the answer is held"
 
 
 async def test_a_streamed_answer_is_read_as_it_arrives_and_not_when_it_is_over() -> None:

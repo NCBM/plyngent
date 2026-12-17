@@ -39,6 +39,10 @@ class Answer:
     """Whether this body may also be sent as frames when the request asked for a stream. A listing is not
     an answer to a turn, so it is never framed however the request reads; an answer always is.
     """
+    frames: tuple[tuple[bytes, threading.Event | None], ...] = ()
+    """Raw server-sent pieces when this answer is streamed, each optionally held back by a gate after it
+    was written. Empty is the ordinary frames the body is cut into.
+    """
     headers: dict[str, str] = field(default_factory=dict)
     """The headers this answer carries beyond the two the framing needs — ``Retry-After`` is the one a
     test asserts, because a wait the endpoint names is a number only the other side knows.
@@ -90,18 +94,11 @@ def handler(site: Site) -> type[BaseHTTPRequestHandler]:
             if answer.gate is not None:
                 answer.gate.wait()
             asked = site.bodies[-1] if site.bodies else {}
+            if asked.get("stream") and answer.streamable and answer.frames:
+                self._stream(answer)
+                return
             if asked.get("stream") and answer.streamable:
-                # A streamed request is answered in frames, the way a real endpoint answers one: the
-                # whole body is what the last frame carries, and the rest is the same answer said in
-                # pieces. Steering a test back to a whole body would test a request nobody sends.
-                said = _framed(answer.body)
-                self.send_response(answer.status)
-                self.send_header("Content-Type", "text/event-stream")
-                self.send_header("Content-Length", str(len(said)))
-                for name, value in answer.headers.items():
-                    self.send_header(name, value)
-                self.end_headers()
-                self.wfile.write(said)
+                self._whole_frames(answer)
                 return
             self.send_response(answer.status)
             self.send_header("Content-Type", "application/json")
@@ -110,6 +107,38 @@ def handler(site: Site) -> type[BaseHTTPRequestHandler]:
                 self.send_header(name, value)
             self.end_headers()
             self.wfile.write(answer.body)
+
+        def _whole_frames(self, answer: Answer) -> None:
+            # A streamed request is answered in frames, the way a real endpoint answers one: the
+            # whole body is what the last frame carries, and the rest is the same answer said in
+            # pieces. Steering a test back to a whole body would test a request nobody sends.
+            said = _framed(answer.body)
+            self.send_response(answer.status)
+            self.send_header("Content-Type", "text/event-stream")
+            self.send_header("Content-Length", str(len(said)))
+            for name, value in answer.headers.items():
+                self.send_header(name, value)
+            self.end_headers()
+            self.wfile.write(said)
+
+        def _stream(self, answer: Answer) -> None:
+            """Write the answer's own frames, holding after one when its gate says to."""
+            self.close_connection = True
+            self.send_response(answer.status)
+            self.send_header("Content-Type", "text/event-stream")
+            self.send_header("Connection", "close")
+            for name, value in answer.headers.items():
+                self.send_header(name, value)
+            self.end_headers()
+            try:
+                for piece, hold in answer.frames:
+                    self.wfile.write(piece)
+                    self.wfile.flush()
+                    if hold is not None:
+                        hold.wait()
+            except OSError:
+                # The reader went away while a gate was held; the test's own gate is still released.
+                return
 
         @override
         def log_message(self, format: str, *args: object) -> None:
@@ -148,6 +177,11 @@ def _framed(body: bytes) -> bytes:
 def _frame(document: dict[str, object]) -> bytes:
     """One frame of a server-sent-events body."""
     return b"data: " + json.dumps(document).encode() + b"\n\n"
+
+
+def sse(event: str, document: Mapping[str, object]) -> bytes:
+    """One named server-sent event, as a streamed endpoint writes it."""
+    return f"event: {event}\ndata: {json.dumps(document)}\n\n".encode()
 
 
 def answered(body: dict[str, object], *, say: str = "hello") -> Answer:

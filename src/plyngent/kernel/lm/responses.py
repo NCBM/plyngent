@@ -166,7 +166,7 @@ class Responses(Codec):
                 if text:
                     said.append(text)
                     yield Delta(text=text)
-            elif name.endswith("reasoning_text.delta"):
+            elif name.endswith(("reasoning_text.delta", "reasoning_summary_text.delta")):
                 piece = as_text(as_dict(document(data, where=f"{self.name} stream")).get("delta"))
                 if piece:
                     thought.append(piece)

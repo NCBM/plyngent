@@ -15,17 +15,20 @@ stays where it was written — and the trim's, which is about a request and neve
 from __future__ import annotations
 
 import asyncio
+import threading
+from pathlib import Path
 from typing import TYPE_CHECKING
 
+from plyngent.config import load
 from plyngent.kernel.model import Assistant, Call, Reply, Thought
 from plyngent.kernel.trail import TrimOldThinking
 from plyngent.kernel.turn import Turn
 from plyngent_creative.model import Streamed, text
+from tests.loopback import Answer, sse
+from tests.stories.driver import Story
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
-
-    from tests.stories.driver import Story
 
     type Scripted = Callable[..., Awaitable[Story]]
 
@@ -211,3 +214,58 @@ async def test_a_run_that_drew_thinking_owes_no_explanation_under_debug(story_wi
     await story.finished()
 
     assert "carried no thinking" not in "\n".join(story.notices()), "there was something to draw, and it was drawn"
+
+
+async def test_a_responses_stream_is_read_on_the_screen_while_it_is_thought(
+    tmp_path: Path, transport: str, serve
+) -> None:
+    """A real endpoint's frames reach the rows this screen drew while the thought is still arriving.
+
+    The endpoint holds the stream open after the first line it thought, so the screen showing that line
+    before the answer exists is the only explanation of how it got there. The request is a ``responses``
+    one, with the effort the file declared, and the completed answer is its own last frame.
+    """
+    gate = threading.Event()
+    thought = "looking first\nstill looking"
+    said = "the answer"
+    whole = {
+        "status": "completed",
+        "output": [
+            {"type": "reasoning", "content": [{"type": "reasoning_text", "text": thought}]},
+            {"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": said}]},
+        ],
+    }
+    frames = (
+        (sse("response.reasoning_text.delta", {"delta": "looking first\n"}), None),
+        (sse("response.reasoning_text.delta", {"delta": "still looking"}), gate),
+        (sse("response.output_text.delta", {"delta": said}), None),
+        (sse("response.completed", {"response": whole}), None),
+    )
+    site = serve()
+    base = site.says(Answer(frames=frames))
+    config = tmp_path / "config.toml"
+    _ = config.write_text(
+        f'[[route]]\nname = "local"\ndialect = "responses"\nbase = "{base}"\n'
+        '[route.models."m"]\nmax_output = 64\n'
+        '[route.models."m".thinking]\nshape = "effort"\nlevel = "high"\n'
+        f'\n[journal]\npath = "{(tmp_path / "journal.db").as_posix()}"\n',
+        encoding="utf-8",
+    )
+
+    story = await Story.start(tmp_path / "workspace", transport=transport, config=load(config), markdown=True)
+    try:
+        await story.type("say something")
+        await story.until("looking first")
+        assert "the answer" not in "\n".join(story.screen()), "the answer could not be on the screen before it was sent"
+        gate.set()
+        await story.finished()
+        read = "\n".join(story.screen())
+        assert read.index("looking first") < read.index("the answer"), (
+            "the thought is drawn before the answer it led to"
+        )
+        assert site.asked == ["/responses"]
+        assert site.bodies[0]["stream"] is True
+        assert site.bodies[0]["reasoning"] == {"effort": "high"}
+    finally:
+        gate.set()
+        await story.close()
