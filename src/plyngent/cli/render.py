@@ -740,7 +740,11 @@ def workspace_label(root: str, /, *, home: str | None = None) -> str:
     """
     place = Path(root)
     house = Path(home) if home is not None else Path.home()
-    said = "~/" + place.relative_to(house).as_posix() if place.is_relative_to(house) and place != house else str(place)
+    said = (
+        "~/" + place.relative_to(house).as_posix()
+        if place.is_relative_to(house) and place != house
+        else place.as_posix()
+    )
     if len(said) <= WORKSPACE_COLUMNS:
         return said
     parts = Path(said).parts
