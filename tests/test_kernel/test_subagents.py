@@ -29,7 +29,9 @@ def test_the_table_a_child_is_given_holds_reads_and_its_own_scratch_writes() -> 
     kept = set(child.catalog.names())
 
     assert "listdir" in kept, "reading is what a child is for"
-    assert {"write_file", "edit_replace", "new_temporary_workspace"} <= kept, "its scratch is its own to fill"
+    assert {"write_file", "edit_replace", "new_temporary_workspace", "run_toolscript"} <= kept, (
+        "its scratch is its own to fill, and a program over this table reaches no more"
+    )
     assert not kept & {"execute", "open_pty", "client_fetch", "request_directory_access"}, (
         "a tool that runs or reaches out is not handed to a child"
     )

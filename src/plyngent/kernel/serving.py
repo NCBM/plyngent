@@ -2199,7 +2199,9 @@ def _reading_table(parent: ToolTable) -> ToolTable:
     Everything kept is resident, so the whole set arrives in the child's first request. Disclosure is about a
     catalog too large to send; this one is a handful of tools, and a child spending a round asking for
     ``fs`` would be spending a model request on what the parent already decided. A writing tool is kept only
-    when the whole of its reach is a path, because the executor confines those to the child's scratch.
+    when the whole of its reach is a path, because the executor confines those to the child's scratch. A
+    tool script is kept because its program can call only the tools in this table, with every step coming
+    back through the same confinement and approval checks.
     """
     catalog = parent.catalog
     kept = tuple(spec for name in catalog.names() if (spec := catalog.get(name)) is not None and _child_may(spec))
@@ -2233,6 +2235,11 @@ def _child_may(spec: ToolSpec) -> bool:
     """Whether one tool may be handed to a child: it reaches nobody but this machine, and any writes it
     makes are confined to the child's own scratch."""
     if spec.name in CONSULTS:
+        return True
+    if spec.name == "run_toolscript":
+        # Its program can call only the tools in this table, and every step returns through the same
+        # confinement and approval checks; a plan that writes still puts its one DANGER question, which
+        # a child has nobody to answer.
         return True
     if spec.name in SCRATCH_WRITES:
         return spec.uses == Res.PATHS

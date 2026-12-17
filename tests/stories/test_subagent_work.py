@@ -132,7 +132,9 @@ async def test_a_child_runs_its_own_turn_with_a_table_that_only_reads(tmp_path: 
         assert len(model.by_parent) == 2, "and the parent's turn went on beside it"
 
         offered = {tool.name for tool in model.by_child[0].tools}
-        assert {"listdir", "write_file", "new_temporary_workspace"} <= offered, "a child can read and keep its own work"
+        assert {"listdir", "write_file", "new_temporary_workspace", "run_toolscript"} <= offered, (
+            "a child can read, keep its own work, and run a program over the table it was given"
+        )
         assert not offered & {"execute", "open_pty", "tool_require", "request_directory_access"}, (
             f"and nothing that runs, opens, or widens its reach: {sorted(offered)}"
         )
@@ -146,6 +148,136 @@ async def test_a_child_runs_its_own_turn_with_a_table_that_only_reads(tmp_path: 
         assert "subagent 1" in model.by_parent[1].messages[-1].text, (
             "the parent was told the number it calls the child by"
         )
+    finally:
+        await story.close()
+
+
+async def test_a_child_tool_script_reads_its_scratch_and_cannot_write_without_a_person(
+    tmp_path: Path, transport: str
+) -> None:
+    """A read-only program over the child's table runs, and a write plan still waits for a person."""
+    from tests.stories.driver import Story
+
+    made: list[Path] = []
+
+    def scratch(request: Request) -> Reply:
+        said = request.messages[-1]
+        assert isinstance(said, Result)
+        found = re.search(r"temporary workspace: (.+)", said.text)
+        assert found is not None, said.text
+        made.append(Path(found.group(1).strip()))
+        return calling("write_file", {"path": str(made[0] / "notes.txt"), "content": "kept"})
+
+    def read_script(_request: Request) -> Reply:
+        code = f"print(str(read(path={str(made[0] / 'notes.txt')!r})))"
+        return calling("run_toolscript", {"code": code, "tools": ["read"], "intention": "read the draft"})
+
+    def write_script(_request: Request) -> Reply:
+        code = f"print(str(write_file(path={str(made[0] / 'no.txt')!r}, content='no')))"
+        return calling("run_toolscript", {"code": code, "tools": ["write_file"], "intention": "try to write"})
+
+    model = _TwoSided(
+        "script over the draft",
+        parent=[
+            calling("subagent_open", {"intention": "script over the draft", "prompt": "script over the draft"}),
+            calling("subagent_status", {"numbers": [1], "wait": 3}),
+            text("reviewed the script results"),
+        ],
+        child=[
+            calling("new_temporary_workspace", {"prefix": "member"}),
+            scratch,
+            read_script,
+            write_script,
+            text("scripts done"),
+        ],
+    )
+    story = await Story.start(tmp_path / "workspace", transport=transport, model=model, journal=tmp_path / "journal.db")
+    try:
+        await story.require("subagent")
+        await story.type("run a script for me")
+        await story.until("reviewed the script results")
+
+        assert len(made) == 1
+        assert (made[0] / "notes.txt").read_bytes() == b"kept"
+        assert not (made[0] / "no.txt").exists(), "a write plan still needs a person, and the child has nobody"
+        answers = [request.messages[-1] for request in model.by_child if isinstance(request.messages[-1], Result)]
+        assert answers[-2].status is Status.OK and "kept" in answers[-2].text, answers[-2].text
+        assert answers[-1].status is not Status.OK, "the write plan is refused before any step runs"
+        assert story.questions() == (), "the child's missing person did not fall through to the parent's prompt"
+    finally:
+        await story.close()
+
+
+async def test_a_child_cannot_escalate_a_scratch_change_past_its_approval(tmp_path: Path, transport: str) -> None:
+    """A heavy argument still asks a person, and a child has nobody, so nothing it asks for changes."""
+    from tests.stories.driver import Story
+
+    made: list[Path] = []
+
+    def target(request: Request) -> Reply:
+        said = request.messages[-1]
+        assert isinstance(said, Result)
+        found = re.search(r"temporary workspace: (.+)", said.text)
+        assert found is not None, said.text
+        made.append(Path(found.group(1).strip()))
+        return calling("write_file", {"path": str(made[0] / "target.txt"), "content": "original"})
+
+    def source(_request: Request) -> Reply:
+        return calling("write_file", {"path": str(made[0] / "source.txt"), "content": "source"})
+
+    def replace_copy(_request: Request) -> Reply:
+        return calling(
+            "copy_path",
+            {
+                "src": str(made[0] / "source.txt"),
+                "dst": str(made[0] / "target.txt"),
+                "overwrite": True,
+            },
+        )
+
+    def permanent_delete(_request: Request) -> Reply:
+        return calling("delete_path", {"path": str(made[0] / "target.txt"), "permanent": True, "intention": "erase it"})
+
+    def replace_move(_request: Request) -> Reply:
+        return calling(
+            "move_path",
+            {
+                "src": str(made[0] / "source.txt"),
+                "dst": str(made[0] / "target.txt"),
+                "overwrite": True,
+                "intention": "replace the target",
+            },
+        )
+
+    model = _TwoSided(
+        "change the draft",
+        parent=[
+            calling("subagent_open", {"intention": "change the draft", "prompt": "change the draft"}),
+            calling("subagent_status", {"numbers": [1], "wait": 3}),
+            text("checked the refusals"),
+        ],
+        child=[
+            calling("new_temporary_workspace", {"prefix": "member"}),
+            target,
+            source,
+            replace_copy,
+            permanent_delete,
+            replace_move,
+            text("refused all three"),
+        ],
+    )
+    story = await Story.start(tmp_path / "workspace", transport=transport, model=model, journal=tmp_path / "journal.db")
+    try:
+        await story.require("subagent")
+        await story.type("change it in the scratch")
+        await story.until("checked the refusals")
+
+        assert len(made) == 1
+        assert (made[0] / "target.txt").read_bytes() == b"original", "replacement and deletion left the target alone"
+        assert (made[0] / "source.txt").read_bytes() == b"source", "and the refused move kept its source"
+        answers = [request.messages[-1] for request in model.by_child if isinstance(request.messages[-1], Result)]
+        assert all(answer.status is not Status.OK for answer in answers[-3:]), "the heavy calls were refused"
+        assert story.questions() == (), "a child's missing person did not reach the parent's prompt"
     finally:
         await story.close()
 
