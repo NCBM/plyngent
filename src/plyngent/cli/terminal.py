@@ -72,6 +72,7 @@ from prompt_toolkit.layout.controls import BufferControl, FormattedTextControl
 from prompt_toolkit.layout.dimension import Dimension
 from prompt_toolkit.layout.processors import PasswordProcessor
 from prompt_toolkit.output import ColorDepth, create_output
+from prompt_toolkit.output.plain_text import PlainTextOutput
 from prompt_toolkit.output.vt100 import Vt100_Output
 from prompt_toolkit.patch_stdout import patch_stdout
 from prompt_toolkit.utils import get_cwidth
@@ -175,6 +176,18 @@ def _believe_the_device(output: Output) -> None:
     except AttributeError, OSError, ValueError:
         # No descriptor: this is a buffer with a terminal's answer to ``isatty``, and it will never reply.
         output.enable_cpr = False  # pyright: ignore[reportAttributeAccessIssue] — the flag is the library's own
+
+
+def _output_for(stream: TextIO) -> Output:
+    """The output a stream is written through: plain text when no terminal stands behind it.
+
+    :func:`~prompt_toolkit.output.create_output` answers the same on POSIX, and on Windows it reaches
+    for the console before asking whether the stream is one. A buffer or a redirected file is not, so
+    the question is settled here for both.
+    """
+    if not stream.isatty():
+        return PlainTextOutput(stream)
+    return create_output(stream)
 
 
 def _one_device(left: TextIO, right: TextIO) -> bool:
@@ -356,7 +369,7 @@ class Terminal:
             self._line = Buffer()
             self._editing = BufferControl(self._line)
             return
-        device = (create_output(events) if markdown else create_output(notices)) if output is None else output
+        device = (_output_for(events) if markdown else _output_for(notices)) if output is None else output
         _believe_the_device(device)
         self._device = device
         # The line a person types is part of the same screen, so its buffer is this terminal's: the history
@@ -1172,7 +1185,7 @@ class Terminal:
         """
         found = self._outs.get(stream)
         if found is None:
-            found = create_output(stream)
+            found = _output_for(stream)
             self._outs[stream] = found
         return found
 

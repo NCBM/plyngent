@@ -34,6 +34,7 @@ from plyngent.cli.grammar import Catalog
 from plyngent.cli.line import PlainEditor, PromptEditor
 from plyngent.cli.profile import NAME as PROFILE_FILE
 from plyngent.cli.profile import Notify
+from plyngent.cli.terminal import Terminal
 from plyngent.kernel import space
 from plyngent.kernel.net import web
 from plyngent.kernel.providing import ToolSet
@@ -47,6 +48,11 @@ class _Terminal:
         return True
 
 
+def _headless() -> Terminal:
+    """A console with two buffers and no keys, so a prompt can exist without this machine's own."""
+    return Terminal(io.StringIO(), io.StringIO())
+
+
 def test_a_pipe_is_read_plainly() -> None:
     chosen = _editor(session="main", catalog=Catalog(), stream=io.StringIO())
 
@@ -54,7 +60,7 @@ def test_a_pipe_is_read_plainly() -> None:
 
 
 def test_a_terminal_is_read_by_the_prompt() -> None:
-    chosen = _editor(session="main", catalog=Catalog(), stream=_Terminal())
+    chosen = _editor(session="main", catalog=Catalog(), screen=_headless(), stream=_Terminal())
 
     assert isinstance(chosen, PromptEditor)
 
@@ -70,7 +76,7 @@ def test_a_run_can_ask_for_the_plain_lane_whatever_its_input_is(monkeypatch: pyt
 def test_saying_no_to_the_plain_lane_leaves_the_choice_to_the_stream(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("PLYNGENT_PLAIN", "0")
 
-    chosen = _editor(session="main", catalog=Catalog(), stream=_Terminal())
+    chosen = _editor(session="main", catalog=Catalog(), screen=_headless(), stream=_Terminal())
 
     assert isinstance(chosen, PromptEditor), "unset and off are the same thing: the stream decides"
 
