@@ -195,12 +195,12 @@ class Child:
     @staticmethod
     def _asked(process: asyncio.subprocess.Process) -> None:
         """Ask the child's whole group to stop, which is the graceful half of stopping it."""
-        _signalled(process, signal.SIGTERM)
+        _signalled(process, kill=False)
 
     @staticmethod
     def _killed(process: asyncio.subprocess.Process) -> None:
         """Take the child's whole group down, which is the half that cannot be declined."""
-        _signalled(process, signal.SIGKILL)
+        _signalled(process, kill=True)
 
 
 class _Tail:
@@ -223,18 +223,19 @@ class _Tail:
         self._text = (self._text + text)[-self.most :]
 
 
-def _signalled(process: asyncio.subprocess.Process, number: int) -> None:
-    """Send *number* to the child's process group, and to the child alone where there is no group.
+def _signalled(process: asyncio.subprocess.Process, *, kill: bool) -> None:
+    """Stop the child's process group, and the child itself where there is no group to signal.
 
-    The group, because a program started in a session of its own is the leader of one:
-    killing only the leader leaves behind exactly what stopping it was meant to stop.
+    A program started in a session of its own is the leader of one, so the group is what stopping it
+    reaches. Windows has no process group call here, so the two halves stop the child alone.
     """
     if process.returncode is not None:
         return
     try:
         if os.name == "posix":
+            number = getattr(signal, "SIGKILL", signal.SIGTERM) if kill else signal.SIGTERM
             os.killpg(process.pid, number)
-        elif number == signal.SIGKILL:
+        elif kill:
             _ = process.kill()
         else:
             _ = process.terminate()

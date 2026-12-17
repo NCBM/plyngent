@@ -148,6 +148,7 @@ async def test_a_program_that_is_not_there_is_a_refusal_to_start(tmp_path: Path)
         await child.stop()
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows has no POSIX process group to signal")
 async def test_stopping_a_child_takes_its_whole_group_with_it(tmp_path: Path) -> None:
     """What the child started is still the child's: a worker that outlives its server is an orphan."""
     ticking = _script(tmp_path, "ticking.py", TICKING)
