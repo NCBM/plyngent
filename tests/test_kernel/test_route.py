@@ -428,6 +428,28 @@ def test_what_the_endpoint_said_about_a_model_outranks_what_the_file_guessed() -
     assert described[1].caps.prompt_update is PromptUpdate.UNKNOWN, "neither of the two"
 
 
+async def test_a_broken_stream_keeps_progress_without_its_text(serve, tmp_path: Path) -> None:
+    body = b'data: {"choices":[{"delta":{"content":"private-fragment"},"index":0}]}\n\n'
+    body += b'data: {"choices":\n\n'
+    site = serve()
+    route = _route(site.says(Answer(status=200, body=body)))
+    path = tmp_path / "debug.db"
+    with location.set(Location(path, "main", 1, None)), pytest.raises(ModelFailed):
+        async for _ in Posted(Routes([route])).stream(_request()):
+            pass
+    db = sqlite3.connect(path)
+    try:
+        status, raw, elapsed = db.execute("SELECT status,response,elapsed_ns FROM request").fetchone()
+        progress = json.loads(raw)
+        assert status == "protocol"
+        assert progress["stream_bytes"] == len(body)
+        assert progress["deltas"] == 1
+        assert progress["headers_ns"] <= progress["first_chunk_ns"] <= progress["first_delta_ns"] <= elapsed
+        assert "private-fragment" not in raw
+    finally:
+        db.close()
+
+
 async def test_a_streamed_answer_is_read_as_it_arrives_and_not_when_it_is_over() -> None:
     """Each frame reaches the turn when the endpoint writes it, which is the whole of what streaming is.
 

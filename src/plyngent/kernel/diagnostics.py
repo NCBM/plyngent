@@ -118,6 +118,25 @@ class Attempt:
         request_id = headers.get("x-request-id") or headers.get("request-id")
         self._keep("request_id", request_id, secret)
 
+    received_bytes: int = 0
+    deltas: int = 0
+
+    def chunk(self, size: int) -> None:
+        if self.response is None or not size:
+            return
+        if not self.received_bytes:
+            self.response["first_chunk_ns"] = time.monotonic_ns() - self.started
+        self.received_bytes += size
+        self.response["stream_bytes"] = self.received_bytes
+
+    def delta(self) -> None:
+        if self.response is None:
+            return
+        if not self.deltas:
+            self.response["first_delta_ns"] = time.monotonic_ns() - self.started
+        self.deltas += 1
+        self.response["deltas"] = self.deltas
+
     def rejected(self, body: bytes, *, secret: str) -> None:
         """Providers can quote a whole prompt in the message. Keep only short identifiers."""
         if self.response is None:

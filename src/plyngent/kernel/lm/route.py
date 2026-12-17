@@ -607,7 +607,9 @@ class Posted(Model):
                 attempt.rejected(payload, secret=route.secret)
                 raise refused(codec, payload, status=status, where=route.name, headers=response.headers)
             try:
-                async for piece in codec.stream(_chunks(response)):
+                async for piece in codec.stream(_chunks(response, attempt)):
+                    if isinstance(piece, Delta):
+                        attempt.delta()
                     yield piece
             except niquests.RequestException as exc:
                 raise _trouble(exc, url=url, seconds=route.timeout) from exc
@@ -681,7 +683,7 @@ def _told(one: Listed, caps: Caps) -> Caps:
     return caps
 
 
-async def _chunks(response: Any) -> AsyncIterator[bytes]:
+async def _chunks(response: Any, attempt: Attempt) -> AsyncIterator[bytes]:
     """The bytes of one answer as they arrive, whichever way this client hands them over.
 
     The same shape :func:`_content` has and for the same reason: a client that answers a streamed request
@@ -696,9 +698,11 @@ async def _chunks(response: Any) -> AsyncIterator[bytes]:
         found = await found
     if hasattr(found, "__aiter__"):
         async for chunk in found:
+            attempt.chunk(len(chunk))
             yield chunk if isinstance(chunk, bytes) else bytes(chunk)
         return
     for chunk in found:
+        attempt.chunk(len(chunk))
         yield chunk if isinstance(chunk, bytes) else bytes(chunk)
 
 
