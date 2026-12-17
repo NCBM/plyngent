@@ -9,6 +9,7 @@ saying the wrong thing is the typo a person cannot see.
 
 from __future__ import annotations
 
+import re
 from typing import TYPE_CHECKING
 
 import pytest
@@ -37,7 +38,7 @@ def test_a_profile_that_cannot_be_read_is_nothing_remembered(tmp_path: Path) -> 
 
     assert read(path) == Profile(), "a convenience file may not hold a run hostage"
     # A run that starts with it says which file it could not read.
-    with pytest.raises(ProfileError, match=str(path)):
+    with pytest.raises(ProfileError, match=re.escape(str(path))):
         _ = load(path)
 
 

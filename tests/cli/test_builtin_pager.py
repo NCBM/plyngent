@@ -2,15 +2,11 @@
 
 from __future__ import annotations
 
-import fcntl
 import os
-import pty
 import select
 import signal
-import struct
 import subprocess
 import sys
-import termios
 import time
 
 import pytest
@@ -18,10 +14,18 @@ import pytest
 from plyngent.cli.terminal import _pager
 from tests.cli.screenbox import SUPPORTED, Grid
 
-if not SUPPORTED:  # pragma: no cover - a pty is a POSIX device
-    pytestmark = pytest.mark.skip(reason="a pty is a POSIX device; Windows would need a broker for it")
-
 PATIENCE = 5.0
+
+_NEEDS_PTY = pytest.mark.skipif(not SUPPORTED, reason="a pty is a POSIX device")
+
+
+def _resize(master: int, *, width: int, height: int) -> None:
+    """Tell the device how big it is, so the pager reads the size the grid has."""
+    import fcntl
+    import struct
+    import termios
+
+    _ = fcntl.ioctl(master, termios.TIOCSWINSZ, struct.pack("HHHH", height, width, 0, 0))
 
 
 class _Running:
@@ -36,8 +40,10 @@ class _Running:
         language: str = "python",
         plain: bool = False,
     ) -> None:
+        import pty
+
         master, slave = pty.openpty()
-        _ = fcntl.ioctl(master, termios.TIOCSWINSZ, struct.pack("HHHH", height, width, 0, 0))
+        _resize(master, width=width, height=height)
         environment = os.environ.copy()
         environment["TERM"] = "xterm-256color"
         if plain:
@@ -124,6 +130,7 @@ def test_a_configured_pager_keeps_priority(monkeypatch: pytest.MonkeyPatch) -> N
     assert colors is True, "the parent colors its input when the terminal has color"
 
 
+@_NEEDS_PTY
 async def test_the_builtin_pager_scrolls_pages_moves_to_the_ends_and_quits() -> None:
     text = "\n".join(f"print({number})" for number in range(20)) + "\n"
     running = _Running(text)
@@ -150,6 +157,7 @@ async def test_the_builtin_pager_scrolls_pages_moves_to_the_ends_and_quits() -> 
         running.close()
 
 
+@_NEEDS_PTY
 async def test_the_builtin_pager_wraps_one_wide_line_into_page_rows() -> None:
     text = "".join(f"{number:03d}|" for number in range(80))
     running = _Running(text, width=20, height=4)
@@ -167,6 +175,7 @@ async def test_the_builtin_pager_wraps_one_wide_line_into_page_rows() -> None:
         running.close()
 
 
+@_NEEDS_PTY
 async def test_the_builtin_pager_clamps_to_the_end_when_the_screen_grows() -> None:
     text = "\n".join(f"print({number})" for number in range(20)) + "\n"
     running = _Running(text, width=40, height=4)
@@ -174,7 +183,7 @@ async def test_the_builtin_pager_clamps_to_the_end_when_the_screen_grows() -> No
         running.wait_shown("1-3/21")
         running.send("G")
         running.wait_shown("19-21/21")
-        _ = fcntl.ioctl(running._master, termios.TIOCSWINSZ, struct.pack("HHHH", 8, 40, 0, 0))
+        _resize(running._master, width=40, height=8)
         running.process.send_signal(signal.SIGWINCH)
         running.wait_shown("15-21/21")
         assert any("print(19)" in row for row in running._grid.standing())
@@ -184,12 +193,13 @@ async def test_the_builtin_pager_clamps_to_the_end_when_the_screen_grows() -> No
         running.close()
 
 
+@_NEEDS_PTY
 async def test_the_builtin_pager_recolors_on_resize_and_obeys_no_color() -> None:
     text = "\n".join(f"print({number})" for number in range(20)) + "\n"
     running = _Running(text, width=40, height=4)
     try:
         running.wait_shown("1-3/21")
-        _ = fcntl.ioctl(running._master, termios.TIOCSWINSZ, struct.pack("HHHH", 8, 40, 0, 0))
+        _resize(running._master, width=40, height=8)
         running.process.send_signal(signal.SIGWINCH)
         running.wait_shown("print(6)")
         running.wait_shown("1-7/21")

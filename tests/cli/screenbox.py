@@ -29,12 +29,13 @@ import os
 from typing import TYPE_CHECKING
 
 from prompt_toolkit.data_structures import Size
-from prompt_toolkit.input.vt100 import Vt100Input
-from prompt_toolkit.output.vt100 import Vt100_Output
 from prompt_toolkit.utils import get_cwidth
 
 if TYPE_CHECKING:
     from typing import Self
+
+    from prompt_toolkit.input.vt100 import Vt100Input
+    from prompt_toolkit.output.vt100 import Vt100_Output
 
 if os.name != "nt":
     import fcntl
@@ -322,12 +323,16 @@ class Screenbox:
 
     def output(self) -> Vt100_Output:
         """The output the display draws through: the size it reads is the size the grid has."""
+        from prompt_toolkit.output.vt100 import Vt100_Output
+
         written = _writer(os.dup(self._slave))
         self._opened.append(written)
         return Vt100_Output(written, lambda: Size(rows=self.height, columns=self.width), term="xterm")
 
     def keys(self) -> Vt100Input:
         """The input a prompt reads keys from: the same device, another descriptor."""
+        from prompt_toolkit.input.vt100 import Vt100Input
+
         read = _reader(os.dup(self._slave))
         self._opened.append(read)
         return Vt100Input(read)

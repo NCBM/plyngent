@@ -13,6 +13,9 @@ from __future__ import annotations
 import asyncio
 import os
 import signal
+import sys
+
+import pytest
 
 from plyngent.cli.app import _a_signal_is_a_stop
 
@@ -23,6 +26,7 @@ def _sent() -> int:
     return 0
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows event loops cannot add a signal handler")
 def test_a_signal_is_the_stop_a_keyboard_makes() -> None:
     """One signal, one call: the loop is asked to do what Ctrl+C as a line asks it to do."""
     stopped: list[int] = []
