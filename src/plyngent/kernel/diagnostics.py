@@ -4,6 +4,7 @@ caller supplies the destination through the task context. Only metadata crosses 
 
 from __future__ import annotations
 
+import asyncio
 import json
 import re
 import time
@@ -13,6 +14,7 @@ from dataclasses import dataclass
 from hashlib import sha256
 from typing import TYPE_CHECKING
 from uuid import uuid4
+from weakref import WeakValueDictionary
 
 import aiosqlite
 import msgspec
@@ -34,10 +36,15 @@ class Location:
 location: ContextVar[Location | None] = ContextVar("location", default=None)
 
 
+# Concurrent turns share one SQLite writer. Only external contention should spend the busy timeout.
+_writers: WeakValueDictionary[tuple[asyncio.AbstractEventLoop, Path], asyncio.Lock] = WeakValueDictionary()
+
+
 async def _write(path: Path, sql: str, values: tuple[object, ...], *, tools: tuple[str, bytes] | None = None) -> None:
     """Keep the write lock local to one observation. A locked or damaged sidecar can lose events."""
     with suppress(aiosqlite.Error, OSError, OverflowError):
-        async with aiosqlite.connect(path, timeout=0.05) as db:
+        key = (asyncio.get_running_loop(), path)
+        async with _writers.setdefault(key, asyncio.Lock()), aiosqlite.connect(path, timeout=0.05) as db:
             _ = await db.execute("BEGIN IMMEDIATE")
             _ = await db.execute("""CREATE TABLE IF NOT EXISTS request (
                 id TEXT PRIMARY KEY, session TEXT, turn INTEGER, cursor TEXT, started_ns INTEGER,

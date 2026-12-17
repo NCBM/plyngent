@@ -16,6 +16,7 @@ arrives as it is written by *when* each frame was read, so the wait has to outla
 
 from __future__ import annotations
 
+import asyncio
 import json
 import sqlite3
 import threading
@@ -634,6 +635,36 @@ async def test_a_live_observer_can_fail_without_losing_the_reply(serve) -> None:
         ("ok", 200),
     ]
     assert seen[0].key == seen[1].key != seen[2].key == seen[3].key
+
+
+async def test_concurrent_turns_keep_separate_transport_records(serve, tmp_path: Path) -> None:
+    path = tmp_path / "debug.db"
+    turns = range(1, 9)
+    model = Posted(Routes([_route(serve().says(*(_answered({}) for _ in turns)))]))
+
+    async def ask(turn: int) -> None:
+        with location.set(Location(path, f"child-{turn}", turn, None)):
+            assert (await model.respond(_request())).text == "hello"
+
+    await asyncio.gather(*(ask(turn) for turn in turns))
+    db = sqlite3.connect(path)
+    try:
+        rows = db.execute("SELECT session,turn,status FROM request ORDER BY turn").fetchall()
+        assert rows == [(f"child-{turn}", turn, "ok") for turn in turns]
+    finally:
+        db.close()
+
+
+async def test_a_locked_debug_database_leaves_the_answer_intact(serve, tmp_path: Path) -> None:
+    path = tmp_path / "debug.db"
+    model = Posted(Routes([_route(serve().says(_answered({})))]))
+    db = sqlite3.connect(path)
+    try:
+        _ = db.execute("BEGIN IMMEDIATE")
+        with location.set(Location(path, "main", 1, None)):
+            assert (await model.respond(_request())).text == "hello"
+    finally:
+        db.close()
 
 
 async def test_a_damaged_debug_database_leaves_the_answer_intact(serve, tmp_path: Path) -> None:
