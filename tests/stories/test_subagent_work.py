@@ -199,6 +199,92 @@ async def test_a_child_writes_in_its_scratch_and_its_parent_reads_after_close(tm
         await story.close()
 
 
+async def test_a_child_delivers_selected_files_after_the_parent_refuses_one_copy(
+    tmp_path: Path, transport: str
+) -> None:
+    """The whole delivery path: prepare a tree, change it incrementally, and receive selected files."""
+    from tests.stories.driver import Story
+
+    made: list[Path] = []
+
+    def incoming(request: Request) -> Reply:
+        said = request.messages[-1]
+        assert isinstance(said, Result)
+        found = re.search(r"temporary workspace: (.+)", said.text)
+        assert found is not None, said.text
+        made.append(Path(found.group(1).strip()))
+        return calling("copy_path", {"src": "project", "dst": str(made[0] / "incoming")})
+
+    def edit(_request: Request) -> Reply:
+        return calling(
+            "edit_replace",
+            {"path": str(made[0] / "incoming" / "base.txt"), "old_string": "alpha", "new_string": "beta"},
+        )
+
+    def outgoing(_request: Request) -> Reply:
+        return calling("create_directory", {"path": str(made[0] / "outgoing")})
+
+    def select(_request: Request) -> Reply:
+        return calling("copy_path", {"src": str(made[0] / "incoming" / "base.txt"), "dst": str(made[0] / "outgoing")})
+
+    def notes(_request: Request) -> Reply:
+        return calling("write_file", {"path": str(made[0] / "notes.txt"), "content": "second deliverable\n"})
+
+    def reject(_request: Request) -> Reply:
+        return calling("copy_path", {"src": str(made[0] / "outgoing" / "base.txt"), "dst": "rejected.txt"})
+
+    def accept(_request: Request) -> Reply:
+        return calling("copy_path", {"src": str(made[0] / "outgoing" / "base.txt"), "dst": "accepted.txt"})
+
+    model = _TwoSided(
+        "prepare the draft",
+        parent=[
+            calling("subagent_open", {"intention": "prepare the draft", "prompt": "prepare the draft"}),
+            calling("subagent_status", {"numbers": [1], "wait": 1}),
+            calling("subagent_close", {"number": 1}),
+            calling("tool_require", {"group": "fs"}),
+            reject,
+            accept,
+            text("reviewed the selected draft"),
+        ],
+        child=[
+            calling("new_temporary_workspace", {"prefix": "member"}),
+            incoming,
+            edit,
+            outgoing,
+            select,
+            notes,
+            text("delivered both files"),
+        ],
+    )
+    story = await Story.start(tmp_path / "workspace", transport=transport, model=model, journal=tmp_path / "journal.db")
+    try:
+        base = story.workspace / "project" / "base.txt"
+        base.parent.mkdir()
+        _ = base.write_text("alpha\n", encoding="utf-8")
+        await story.require("subagent")
+        await story.type("make a draft for me")
+
+        await story.asked_a_question()
+        await story.answer("n")
+        await story.asked_a_question(2)
+        await story.answer("y")
+        await story.until("reviewed the selected draft")
+
+        assert len(made) == 1
+        assert base.read_bytes() == b"alpha\n", "the source the member copied stays untouched"
+        assert (made[0] / "incoming" / "base.txt").read_bytes() == b"beta\n"
+        assert (made[0] / "outgoing" / "base.txt").read_bytes() == b"beta\n"
+        assert (made[0] / "notes.txt").read_bytes() == b"second deliverable\n"
+        assert not (story.workspace / "rejected.txt").exists(), "a refused receive writes nothing"
+        assert (story.workspace / "accepted.txt").read_bytes() == b"beta\n", "the selected file arrives byte for byte"
+        assert model.by_parent[5].messages[-1].status is not Status.OK, "the first copy was refused"
+        assert model.by_parent[6].messages[-1].status is Status.OK, "and the second was accepted"
+        assert len(story.questions()) == 2, "only the parent's receives asked a person"
+    finally:
+        await story.close()
+
+
 async def test_one_child_cannot_read_or_change_a_siblings_scratch(tmp_path: Path, transport: str) -> None:
     """Siblings share a parent, and nothing else: the directory one was given stays its own."""
     from tests.stories.driver import Story
