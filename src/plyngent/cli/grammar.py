@@ -38,6 +38,7 @@ manifest or a read.
 
 from __future__ import annotations
 
+import os
 import shlex
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, cast, final, override
@@ -414,6 +415,15 @@ class _Typed:
     catalog: Catalog
 
 
+def _words(rest: str) -> list[str]:
+    """One line's arguments, split the way a shell splits one.
+
+    A backslash is a path character on Windows rather than an escape, so a typed path keeps its
+    separators instead of losing them to shlex's own quoting rules.
+    """
+    return shlex.split(rest.replace("\\", "\\\\") if os.name == "nt" else rest)
+
+
 def _parsed(command: click.Command, rest: str, typed: _Typed) -> click.Context | Intent:
     """One command's context, or the answer to a line that asked for help or could not be read at all.
 
@@ -427,7 +437,7 @@ def _parsed(command: click.Command, rest: str, typed: _Typed) -> click.Context |
     """
     name = command.name or ""
     try:
-        args = shlex.split(rest)
+        args = _words(rest)
     except ValueError as exc:
         return Wrong(text=f"{SLASH}{name}: {exc}")
     shape = _named_shape(command, args)

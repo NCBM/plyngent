@@ -9,9 +9,13 @@ person is shown while they are still typing it.
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+
+import pytest
 from prompt_toolkit.completion import CompleteEvent
 from prompt_toolkit.document import Document
 
+from plyngent.cli import grammar
 from plyngent.cli.grammar import (
     YOLO,
     Answers,
@@ -39,6 +43,7 @@ from plyngent.wire.command import (
     SetModel,
     SetRoute,
     Submit,
+    Ungrant,
 )
 from plyngent.wire.event import GoalMode
 from plyngent.wire.manifest import KernelManifest, command_specs
@@ -61,6 +66,17 @@ def test_an_unclosed_quote_is_a_sentence_rather_than_a_crash() -> None:
 
     assert isinstance(intent, Wrong), "the person is still typing; the line is answered, not thrown"
     assert "quotation" in intent.text
+
+
+def test_a_windows_path_in_a_word_keeps_its_backslashes(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A backslash separates a path on Windows, so a typed path reaches the word as it was written."""
+    monkeypatch.setattr(grammar, "os", SimpleNamespace(name="nt"))
+
+    intent = decode(r"/ungrant --path C:\notes\elsewhere", _catalog(), session="main")
+
+    assert intent == Runs(command=Ungrant(session="main", path=r"C:\notes\elsewhere")), (
+        "the separators of the path are characters, not an escape shlex took away"
+    )
 
 
 def test_an_empty_argument_is_still_an_argument() -> None:
