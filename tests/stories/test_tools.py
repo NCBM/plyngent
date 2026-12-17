@@ -645,6 +645,23 @@ async def test_a_move_into_itself_is_the_arguments_and_not_the_rules(story_with:
     assert _told_of(story.requests()[-1]) == "cannot move src inside itself", "nothing moved, and the arguments are why"
 
 
+async def test_a_copy_into_itself_is_the_arguments_and_not_the_rules(story_with: Scripted) -> None:
+    story = await story_with(
+        calling("copy_path", {"src": "src", "dst": "src/nested"}),
+        text("fair"),
+    )
+    _ = _file(story, "src/a.txt", "x")
+
+    await story.require("fs")
+
+    await story.type("copy it inside itself")
+    await story.answer("y")
+    await story.finished()
+
+    assert _told_of(story.requests()[-1]) == "cannot copy src inside itself", "nothing was copied"
+    assert not (story.workspace / "src" / "nested").exists(), "and no destination was made"
+
+
 async def test_taking_away_a_directory_has_to_be_asked_for_and_the_root_never_is(story_with: Scripted) -> None:
     story = await story_with(
         calling("delete_path", {"path": "sub", "intention": "clear it out"}),

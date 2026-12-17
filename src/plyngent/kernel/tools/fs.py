@@ -216,13 +216,10 @@ async def tree(env: Env, args: TreeArgs) -> ToolResult:
 
 async def copy_path(env: Env, args: CopyArgs) -> ToolResult:
     workspace = env.workspace
-    try:
-        source = env.resolve(args.src, AccessMode.READ)
-        destination = env.resolve(args.dst, AccessMode.WRITE)
-    except PathRefused as exc:
-        return lifted(exc)
-    if not _present(source):
-        return ToolResult.of(Failure.MISSING, f"source does not exist: {args.src}")
+    pair = _copiable(env, args)
+    if isinstance(pair, ToolResult):
+        return pair
+    source, destination = pair
 
     try:
         target = _prepare(env, source, destination, overwrite=args.overwrite)
@@ -666,6 +663,20 @@ def _prepare(env: Env, source: Path, destination: Path, *, overwrite: bool) -> P
         _destroy(target)
     target.parent.mkdir(parents=True, exist_ok=True)
     return target
+
+
+def _copiable(env: Env, args: CopyArgs) -> ToolResult | tuple[Path, Path]:
+    """The source and destination of a copy, or the result that says why there is no copy."""
+    try:
+        source = env.resolve(args.src, AccessMode.READ)
+        destination = env.resolve(args.dst, AccessMode.WRITE)
+    except PathRefused as exc:
+        return lifted(exc)
+    if not _present(source):
+        return ToolResult.of(Failure.MISSING, f"source does not exist: {args.src}")
+    if source.is_dir() and destination.is_relative_to(source):
+        return ToolResult.of(Failure.ARGS, f"cannot copy {args.src} inside itself")
+    return source, destination
 
 
 def _movable(env: Env, args: MoveArgs) -> ToolResult | tuple[Path, Path]:
