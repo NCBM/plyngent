@@ -657,7 +657,7 @@ def test_an_answer_that_thought_nothing_says_so_with_a_blank_line() -> None:
     assert "reasoning_content" not in _body(Chat(), request, caps=_caps())["messages"][2]
     assert _body(Responses(), request, caps=_caps())["input"][1:] == [
         {"type": "reasoning", "content": [{"type": "reasoning_text", "text": " "}]},
-        {"role": "assistant", "content": [{"type": "output_text", "text": "calling"}]},
+        {"role": "assistant", "content": "calling"},
         {"type": "function_call", "call_id": "c1", "name": "go", "arguments": "{}"},
     ], "the blank reasoning item, the answer, and the call it asked for"
     assert _body(Messages(), request, caps=_caps())["messages"][1]["content"] == [
@@ -752,7 +752,7 @@ def test_another_dialect_is_one_more_file_and_one_more_row() -> None:
     assert body["input"][1] == {"type": "reasoning", "content": [{"type": "reasoning_text", "text": " "}]}, (
         "the round's reasoning item comes first, blank because this round thought nothing"
     )
-    assert body["input"][2] == {"role": "assistant", "content": [{"type": "output_text", "text": "looking"}]}
+    assert body["input"][2] == {"role": "assistant", "content": "looking"}
     assert body["input"][3] == {
         "type": "function_call",
         "call_id": "c1",

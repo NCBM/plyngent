@@ -250,7 +250,8 @@ def _items(message: AnyMessage, tools: Mapping[str, ToolDecl]) -> list[Body]:
         if message.thoughts or message.text or message.calls:
             said.append(_thinked(message.thoughts))
         if message.text:
-            said.append({"role": "assistant", "content": [{"type": "output_text", "text": message.text}]})
+            # Reconstructed history lacks the id and status of a complete output message.
+            said.append({"role": "assistant", "content": message.text})
         said.extend(
             {"type": "function_call", "call_id": call.id, "name": call.tool, "arguments": call.arguments or "{}"}
             for call in message.calls

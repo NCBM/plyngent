@@ -34,7 +34,7 @@ from plyngent.kernel.failure import Failure, Retry
 from plyngent.kernel.lm import Caps, Route, Routes
 from plyngent.kernel.lm.caps import PromptUpdate, ToolUpdate
 from plyngent.kernel.lm.route import Listed, ModelEntry, Posted
-from plyngent.kernel.model import Delta, ModelFailed, Request, ToolDecl, User
+from plyngent.kernel.model import Assistant, Delta, ModelFailed, Request, ToolDecl, User
 from plyngent.kernel.toolresult import OUTCOMES
 from tests.loopback import Answer, answered, listed
 
@@ -65,6 +65,22 @@ def _route(base: str, **given: object) -> Route:
         models=(ModelEntry(name="m", caps=_caps()),),
         **given,  # type: ignore[arg-type]
     )
+
+
+async def test_responses_carries_output_text_into_the_next_turn_as_a_string(serve) -> None:
+    site = serve()
+    answer = Answer(
+        status=200,
+        body=b'{"status":"completed","output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"Done."}]}]}',
+    )
+    route = Route(
+        name="local", dialect="responses", base=site.says(answer, answer), models=(ModelEntry(name="m", caps=_caps()),)
+    )
+    model = Posted(Routes([route]))
+    reply = await model.respond(_request())
+    history = (*_request().messages, Assistant(text=reply.text), User(text="next"))
+    _ = await model.respond(Request(route="local", model="m", messages=history))
+    assert site.bodies[1]["input"][-2] == {"role": "assistant", "content": "Done."}
 
 
 async def test_a_route_posts_the_dialects_body_to_the_dialects_path(serve) -> None:
