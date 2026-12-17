@@ -4,6 +4,8 @@ caller supplies the destination through the task context. Only metadata crosses 
 
 from __future__ import annotations
 
+import json
+import re
 import time
 from contextlib import suppress
 from contextvars import ContextVar
@@ -13,8 +15,10 @@ from typing import TYPE_CHECKING
 from uuid import uuid4
 
 import aiosqlite
+import msgspec
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
     from pathlib import Path
 
 
@@ -37,8 +41,21 @@ async def _write(path: Path, sql: str, values: tuple[object, ...]) -> None:
                 id TEXT PRIMARY KEY, session TEXT, turn INTEGER, cursor TEXT, started_ns INTEGER,
                 route TEXT, model TEXT, dialect TEXT, streaming INTEGER, bytes INTEGER, sha256 TEXT,
                 status TEXT DEFAULT 'pending', http_status INTEGER, elapsed_ns INTEGER)""")
+            async with db.execute("PRAGMA table_info(request)") as columns:
+                if not any(row[1] == "response" for row in await columns.fetchall()):
+                    _ = await db.execute("ALTER TABLE request ADD COLUMN response TEXT")
             _ = await db.execute(sql, values)
             await db.commit()
+
+
+class _Error(msgspec.Struct):
+    type: object = None
+    code: object = None
+    param: object = None
+
+
+class _Envelope(msgspec.Struct):
+    error: _Error
 
 
 @dataclass(slots=True)
@@ -46,6 +63,31 @@ class Attempt:
     key: str = ""
     started: int = 0
     status: int | None = None
+    response: dict[str, str | int] | None = None
+
+    def received(self, status: int, headers: Mapping[str, str], *, secret: str) -> None:
+        if not self.key:
+            return
+        self.status = status
+        self.response = {"headers_ns": time.monotonic_ns() - self.started}
+        request_id = headers.get("x-request-id") or headers.get("request-id")
+        self._keep("request_id", request_id, secret)
+
+    def rejected(self, body: bytes, *, secret: str) -> None:
+        """Providers can quote a whole prompt in the message. Keep only short identifiers."""
+        if self.response is None:
+            return
+        with suppress(msgspec.DecodeError, RecursionError):
+            error = msgspec.json.decode(body, type=_Envelope).error
+            self._keep("type", error.type, secret)
+            self._keep("code", error.code, secret)
+            self._keep("param", error.param, secret)
+
+    def _keep(self, name: str, value: object, secret: str) -> None:
+        if self.response is None or not isinstance(value, str) or (secret and secret in value):
+            return
+        if re.fullmatch(r"[a-zA-Z0-9_.:\[\]-]{1,128}", value):
+            self.response[name] = value
 
     async def begin(self, body: bytes, *, route: str, model: str, dialect: str, streaming: bool) -> None:
         """Commit before the network wait so an interrupted send leaves an unsettled row."""
@@ -79,6 +121,6 @@ class Attempt:
         if where is not None and self.key:
             await _write(
                 where.path,
-                "UPDATE request SET status=?, http_status=?, elapsed_ns=? WHERE id=?",
-                (outcome, self.status, time.monotonic_ns() - self.started, self.key),
+                "UPDATE request SET status=?, http_status=?, elapsed_ns=?, response=? WHERE id=?",
+                (outcome, self.status, time.monotonic_ns() - self.started, json.dumps(self.response), self.key),
             )

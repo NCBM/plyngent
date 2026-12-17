@@ -494,7 +494,12 @@ class _Held:
 
 async def test_debug_keeps_each_http_attempt_without_the_conversation(serve, tmp_path: Path) -> None:
     site = serve()
-    base = site.says(Answer(status=429, body=b"{}"), _answered({}))
+    rejected = Answer(
+        status=429,
+        headers={"X-Request-ID": "req-435", "X-Private": "private-header"},
+        body=b'{"error":{"type":"rate_limit","param":"input[3]","code":"secret-credential","message":"private-text"}}',
+    )
+    base = site.says(rejected, _answered({}))
     route = _route(base, attempts=(0.0,), secret="secret-credential")
     path = tmp_path / "debug.db"
     with location.set(Location(path, "main", 435, "e7")):
@@ -505,7 +510,11 @@ async def test_debug_keeps_each_http_attempt_without_the_conversation(serve, tmp
         rows = db.execute("SELECT status,http_status,sha256 FROM request ORDER BY rowid").fetchall()
         assert [row[:2] for row in rows] == [("rate", 429), ("ok", 200)]
         assert rows[0][2] == rows[1][2]
+        assert db.execute(
+            "SELECT response->>'request_id', response->>'type', response->>'param' FROM request WHERE http_status=429"
+        ).fetchone() == ("req-435", "rate_limit", "input[3]")
         dump = "".join(db.iterdump())
+        assert "private-text" not in dump and "private-header" not in dump
         assert "secret-credential" not in dump and "hello" not in dump
     finally:
         db.close()

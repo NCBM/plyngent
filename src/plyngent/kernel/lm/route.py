@@ -556,11 +556,11 @@ class Posted(Model):
             except niquests.RequestException as exc:
                 raise _trouble(exc, url=url, seconds=route.timeout) from exc
             status = int(getattr(response, "status_code", 0) or 0)
-            attempt.status = status
+            attempt.received(status, response.headers, secret=route.secret)
             if status >= FAILURE_STATUS:
-                raise refused(
-                    codec, await _content(response), status=status, where=route.name, headers=response.headers
-                )
+                payload = await _content(response)
+                attempt.rejected(payload, secret=route.secret)
+                raise refused(codec, payload, status=status, where=route.name, headers=response.headers)
             return codec.decode(await _content(response))
 
     async def _once_streamed(
@@ -587,11 +587,11 @@ class Posted(Model):
             except niquests.RequestException as exc:
                 raise _trouble(exc, url=url, seconds=route.timeout) from exc
             status = int(getattr(response, "status_code", 0) or 0)
-            attempt.status = status
+            attempt.received(status, response.headers, secret=route.secret)
             if status >= FAILURE_STATUS:
-                raise refused(
-                    codec, await _content(response), status=status, where=route.name, headers=response.headers
-                )
+                payload = await _content(response)
+                attempt.rejected(payload, secret=route.secret)
+                raise refused(codec, payload, status=status, where=route.name, headers=response.headers)
             try:
                 async for piece in codec.stream(_chunks(response)):
                     yield piece
