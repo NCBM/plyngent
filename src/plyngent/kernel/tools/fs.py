@@ -546,9 +546,21 @@ def _column(path: Path, wanted: Stat) -> str:
             return datetime.fromtimestamp(info.st_mtime, UTC).isoformat(timespec="seconds")
         if wanted == "mode":
             return format(S_IMODE(info.st_mode), "03o")
-        return path.readlink().as_posix() if path.is_symlink() else "-"
+        return _link_of(path) if path.is_symlink() else "-"
     except OSError:
         return "-"
+
+
+def _link_of(path: Path) -> str:
+    """Where a symlink points, in the posix spelling the model reads.
+
+    Windows answers ``readlink`` with an extended-length prefix, which is no spelling a model can hand
+    back to another tool; the prefix says how the system stored the target, not where it points.
+    """
+    written = path.readlink().as_posix()
+    if written.startswith("//?/UNC/"):
+        return "//" + written.removeprefix("//?/UNC/")
+    return written.removeprefix("//?/")
 
 
 def _draw(format: str, entries: list[Entry], *, label: str, more: int) -> list[str]:  # noqa: A002 — the model's name

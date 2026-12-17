@@ -109,7 +109,7 @@ async def test_a_listing_says_the_columns_it_was_asked_for(story_with: Scripted)
     assert len(rows["notes.txt"][0]) == 3, "the permission bits, octal"
     assert rows["notes.txt"][1] == "5", "size in bytes"
     assert rows["notes.txt"][2] == "-", "a file that is not a symlink has nothing to point at"
-    assert rows["link"][2] == str((story.workspace / "notes.txt").resolve()), "a symlink says where it points"
+    assert rows["link"][2] == (story.workspace / "notes.txt").resolve().as_posix(), "a symlink says where it points"
 
 
 async def test_a_listing_of_something_that_is_not_a_directory_is_the_worlds_answer(story_with: Scripted) -> None:
