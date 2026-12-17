@@ -363,6 +363,7 @@ async def test_a_program_that_cannot_say_what_it_wrote_is_swept(tmp_path) -> Non
     assert await store.blob(revision, "built.txt") == b"made by a program\n"
 
 
+@pytest.mark.skipif(repositories.MISSING, reason="a version is kept by starting git")
 async def test_what_somebody_else_wrote_before_a_round_is_not_blamed_on_its_call(tmp_path) -> None:
     """A tree can be written between two runs of this program, and the first sweep must not claim it.
 

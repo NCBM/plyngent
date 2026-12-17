@@ -57,13 +57,15 @@ def the_kernel_does_not_fork(monkeypatch: pytest.MonkeyPatch) -> None:
     The kernel hands its terminals to a process of its own, and this is the assertion that it
     does: anything that forks from inside the kernel — directly, or through something it calls — fails
     on the call, and leaves no hazard to a warning nobody reads. The broker is a process of its
-    own, so the one fork this design has still happens; it just does not happen in here.
+    own, so the one fork this design has still happens; it just does not happen in here. Windows has no
+    fork, so the fixture has nothing to replace there.
     """
 
     def refuse(*_args: object, **_kwargs: object) -> int:
         raise AssertionError("the kernel called os.fork(); terminals fork in the broker")
 
-    monkeypatch.setattr(os, "fork", refuse)
+    if hasattr(os, "fork"):
+        monkeypatch.setattr(os, "fork", refuse)
 
 
 @pytest.fixture(autouse=True)

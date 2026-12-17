@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from plyngent.kernel import local
 from plyngent.kernel.local import EndpointTakenError, Listening, SocketChannel, temporary_endpoint
 from plyngent.wire.command import Submit
 from plyngent.wire.event import Batch, TurnStarted
@@ -105,6 +106,7 @@ async def test_what_was_queued_is_written_before_the_stream_ends() -> None:
         await _shut(far)
 
 
+@pytest.mark.skipif(not local.AVAILABLE, reason="a Unix socket is a POSIX address")
 async def test_an_address_somebody_answers_on_is_refused() -> None:
     """Two kernels at one path is a client talking to whichever it reached, so the second is turned away."""
     endpoint = temporary_endpoint()
@@ -116,6 +118,7 @@ async def test_an_address_somebody_answers_on_is_refused() -> None:
         await listening.stop()
 
 
+@pytest.mark.skipif(not local.AVAILABLE, reason="a Unix socket is a POSIX address")
 async def test_an_address_nobody_answers_on_is_taken_over() -> None:
     """A path left by a run that ended badly is not a kernel: one connection attempt says which it is."""
     endpoint = temporary_endpoint()
@@ -128,6 +131,7 @@ async def test_an_address_nobody_answers_on_is_taken_over() -> None:
         await listening.stop()
 
 
+@pytest.mark.skipif(not local.AVAILABLE, reason="a Unix socket is a POSIX address")
 async def test_a_connection_that_arrives_is_served_as_one_channel() -> None:
     """The listening socket hands each arrival over whole: what the far end sends is what this reads."""
     endpoint = temporary_endpoint()

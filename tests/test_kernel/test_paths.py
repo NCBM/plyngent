@@ -28,6 +28,7 @@ def test_a_home_directory_is_expanded_wherever_it_is_written(tmp_path, monkeypat
     home = tmp_path / "home"
     (home / "proj").mkdir(parents=True)
     monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))
 
     assert paths.normalize("~/proj", base=tmp_path) == (home / "proj").resolve()
 

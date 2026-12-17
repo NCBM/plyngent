@@ -12,8 +12,11 @@ Everything else is a story now (:mod:`tests.stories.test_programs`). Three thing
 
 from __future__ import annotations
 
+import sys
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, cast
+
+import pytest
 
 from plyngent.kernel.cancel import CancelToken, Scope, Segments
 from plyngent.kernel.catalog import ToolCatalog
@@ -230,6 +233,7 @@ async def test_a_destination_nobody_has_made_yet_is_judged_by_its_directory(tmp_
     assert result.failure is Failure.BLOCKED, "a file that does not exist is still a place"
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="the OS furniture and the true program are POSIX")
 async def test_the_paths_this_machine_is_made_of_are_not_a_question(tmp_path) -> None:
     result = await execution.execute(
         _env(tmp_path), execution.ExecuteArgs(steps=[Execution(argv=["true", "/bin/sh", "/usr/lib"])])
