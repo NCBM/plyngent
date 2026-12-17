@@ -409,11 +409,13 @@ class App:
         opened = self._send(Open(session=self.session))
         if opened is None:
             return GONE
-        # The opening is what this conversation is placed by: until it is answered, where it stands is
-        # unknown, and the first message waits for that answer.
+        # The opening is what this conversation is placed by, and the listing is where it ends: until both
+        # are answered, where a message continues from is unknown, and the first message waits for them.
         self._awaiting.add(opened)
-        if self._send(ListSessions(), asked=_Asked.SEED) is None:
+        seeded = self._send(ListSessions(), asked=_Asked.SEED)
+        if seeded is None:
             return GONE
+        self._awaiting.add(seeded)
         # The terminal is the first task and the last thing let go: it owns the cursor, so a row written
         # before it is running would be written beside the region. ``strays`` takes
         # in the rest of the run, because a line written by something that is not this client — a banner, a
@@ -519,33 +521,46 @@ class App:
         async for event in self.client.events():
             self._seen = max(self._seen, event.seq)
             self._stirred.set()
-            await self._arriving(event)
-            self._known.heard(event)
+            items: tuple[AnyEvent, ...] = event.items if isinstance(event, Batch) else (event,)
+            for one in items:
+                await self._arriving(one)
+                self._known.heard(one)
             self._retold()
-            if not self._swallowed(event):
-                await self._drawn(event)
-                if isinstance(event, TurnFinished) and event.ends_at is not None:
-                    self._cursor = event.ends_at
-                if isinstance(event, TurnFinished) and event.failure:
-                    # A turn that broke is an error for the whole run, whatever the loop does afterwards:
-                    # the number this program exits with is the one thing a script can act on.
-                    self._failed = True
-                if isinstance(event, Compacted) and event.session == self.session:
-                    # A summary is a place to continue from, so this client's place moves to it: what is
-                    # written after a compaction goes past it. A compaction of
-                    # another session says nothing about where this one stands.
-                    self._cursor = event.entry
-                if isinstance(event, Pruned) and event.session == self.session:
-                    # Same reason, opposite direction: a prune hides what it names from the branch that
-                    # continues past it, so a client that stayed on the entry before it would be handed
-                    # the stretch the person just asked to stop seeing.
-                    self._cursor = event.entry
+            kept = tuple(one for one in items if not self._swallowed(one))
+            if kept:
+                await self._drawn(event if len(kept) == len(items) else Batch(seq=event.seq, items=kept))
+                for one in kept:
+                    self._continued(one)
             self.client.ack(Ack(marks=(self._mark(event.seq),)))
             # Drawn, and only now: a question waiting in ``_caught_up`` is let go the moment the event
             # in front of it has its rows, so a prompt never lands in a row still being written.
             self._drawn_to = max(self._drawn_to, event.seq)
             self._stirred.set()
         self._leaving.set()
+
+    def _continued(self, event: AnyEvent) -> None:
+        """Move the cursor and the exit code a drawn event settles, one event of the lane at a time.
+
+        A batch is several events on the lane and one message on the wire, so where this client goes
+        next is read off each event it carries: a turn ends at an entry, and a compaction or a prune is
+        one place the conversation continues from.
+        """
+        if isinstance(event, TurnFinished) and event.ends_at is not None:
+            self._cursor = event.ends_at
+        if isinstance(event, TurnFinished) and event.failure:
+            # A turn that broke is an error for the whole run, whatever the loop does afterwards:
+            # the number this program exits with is the one thing a script can act on.
+            self._failed = True
+        if isinstance(event, Compacted) and event.session == self.session:
+            # A summary is a place to continue from, so this client's place moves to it: what is
+            # written after a compaction goes past it. A compaction of
+            # another session says nothing about where this one stands.
+            self._cursor = event.entry
+        if isinstance(event, Pruned) and event.session == self.session:
+            # Same reason, opposite direction: a prune hides what it names from the branch that
+            # continues past it, so a client that stayed on the entry before it would be handed
+            # the stretch the person just asked to stop seeing.
+            self._cursor = event.entry
 
     async def _arriving(self, event: AnyEvent) -> None:
         """Take what one event says about where this conversation stands, before it is drawn.
@@ -576,7 +591,15 @@ class App:
         # A route is the one answer that is not the last word: the model line that follows it is said
         # against the endpoint it just moved to, and reading the pair as one answer is why a change is
         # waited for until that second line is in hand.
-        if isinstance(event, Answer) and not isinstance(event, Routed) and event.cause in self._awaiting:
+        if (
+            isinstance(event, Answer)
+            and not isinstance(event, Routed)
+            and event.cause in self._awaiting
+            and event.cause not in self._owed
+        ):
+            # A listing this client keeps a number for settles in :meth:`_swallowed`, where its cursor is
+            # read off the answer first: letting the line go before that is a message written with no
+            # place in the conversation.
             self._awaiting.discard(event.cause)
         self._settled()
 
@@ -598,6 +621,8 @@ class App:
         match asked:
             case _Asked.SEED:
                 self._cursor = _ends_at(event, self.session)
+                self._awaiting.discard(event.cause)
+                self._settled()
             case _Asked.GOODBYE:
                 self._goodbye.set()
             case _Asked.LINE | None:
@@ -1594,6 +1619,9 @@ class App:
         shaped = self._continuing(command)
         if isinstance(shaped, Submit | Retry):
             await self._pointed_or_gone()
+            # Where the conversation stands is learned while this waits: the listing that says where is
+            # answered and read before the line goes, so the place is taken again now that it is known.
+            shaped = self._continuing(command)
         return self._send(shaped)
 
     def _continuing(self, command: AnyCommand) -> AnyCommand:
