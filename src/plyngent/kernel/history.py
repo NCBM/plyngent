@@ -614,6 +614,68 @@ def _environment(git_dir: Path) -> dict[str, str]:
     }
 
 
+@dataclass(frozen=True, slots=True)
+class Capacity:
+    """What one version store costs on disk and how much of it there is, read without writing to it."""
+
+    path: Path
+    bytes: int
+    versions: int
+    head: str = ""
+    loose: int = 0
+    loose_bytes: int = 0
+    packed: int = 0
+    packed_bytes: int = 0
+
+
+def capacity(store: Path) -> Capacity:
+    """Read a version store's size and counts, leaving every file it is made of as it was."""
+    if not store.is_dir():
+        return Capacity(store, 0, 0)
+    if shutil.which("git") is None:
+        raise Unreadable(Refusal.STORE, detail="git is not available on this machine")
+    try:
+        total = sum(one.stat().st_size for one in store.rglob("*") if one.is_file())
+    except OSError as exc:
+        raise Unreadable(Refusal.STORE, detail=str(exc)) from exc
+    counted = _captured(store, "count-objects", "-v")
+    numbers: dict[str, int] = {}
+    for line in counted.decode("utf-8", "replace").splitlines():
+        key, _, value = line.partition(": ")
+        if value.isdigit():
+            numbers[key] = int(value)
+    head = _captured(store, "rev-parse", "--verify", "--quiet", f"refs/heads/{BRANCH}", quiet=True)
+    head = head.decode("ascii", "replace").strip()
+    versions = int(_captured(store, "rev-list", "--count", head).decode("ascii").strip() or "0") if head else 0
+    return Capacity(
+        path=store,
+        bytes=total,
+        versions=versions,
+        head=head,
+        loose=numbers.get("count", 0),
+        loose_bytes=numbers.get("size", 0) * 1024,
+        packed=numbers.get("in-pack", 0),
+        packed_bytes=numbers.get("size-pack", 0) * 1024,
+    )
+
+
+def _captured(store: Path, *args: str, quiet: bool = False) -> bytes:
+    """One read-only git question about a store that needs no workspace, and its answer."""
+    done = subprocess.run(
+        _git(store, *args),
+        cwd=str(store),
+        env=_environment(store),
+        capture_output=True,
+        check=False,
+    )
+    if done.returncode != 0:
+        if quiet:
+            return b""
+        says = done.stderr.decode("utf-8", "replace").strip()
+        raise Unreadable(Refusal.STORE, detail=says or f"git {args[0]} answered {done.returncode}")
+    return done.stdout
+
+
 def _emptied(directory: Path) -> None:
     """Remove a directory whose files the rollback has already taken away, deepest directory first."""
     for here, dirs, _files in os.walk(directory, topdown=False, followlinks=False):

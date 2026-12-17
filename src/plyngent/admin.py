@@ -34,6 +34,7 @@ import click
 from platformdirs import user_data_path
 
 from plyngent import boot, places
+from plyngent.kernel.history import Unreadable, capacity
 from plyngent.kernel.journal import label, label_of
 from plyngent.kernel.trail import DELETED_TAG
 
@@ -193,6 +194,31 @@ def _debug_requests(desk: _Desk, root: Path, *, apply: bool, preview: bool) -> N
                 click.echo("say --apply to remove all attempts")
     except (sqlite3.Error, OSError) as exc:
         _stop(f"{path}: {exc}")
+
+
+@main.command("history")
+@click.argument("root", type=click.Path(file_okay=False, path_type=Path))
+@click.pass_obj
+def history(desk: _Desk, root: Path) -> None:
+    """Say how much room one tree's version store takes, without changing it.
+
+    The store is a bare repository beside the ledger. This asks it what it holds through read-only git
+    questions and the directory's own file sizes: no version is made, moved, packed or pruned.
+    """
+    path = desk.journal(root).with_name("history.git")
+    if not path.is_dir():
+        _stop(f"no version store for {root}: this tree has kept no versions")
+    try:
+        found = capacity(path)
+    except Unreadable as exc:
+        _stop(f"{path}: {exc.detail or exc.reason}")
+        return
+    click.echo(f"{found.path}  {found.bytes} bytes  {found.versions} versions")
+    if found.head:
+        click.echo(f"head {found.head[:12]}")
+    click.echo(
+        f"loose objects {found.loose} ({found.loose_bytes} bytes), packed {found.packed} ({found.packed_bytes} bytes)"
+    )
 
 
 @main.command("sessions")

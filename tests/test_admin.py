@@ -18,10 +18,13 @@ from click.testing import CliRunner
 
 from plyngent import admin, boot, places
 from plyngent.admin import FAILED, main
+from plyngent.kernel.cancel import CancelToken
 from plyngent.kernel.documents import Documents
+from plyngent.kernel.history import History
 from plyngent.kernel.journal import MIGRATIONS, SqliteTrail, label, label_of
 from plyngent.kernel.model import User
 from plyngent.kernel.trail import BY_BUDGET, Deleted, Withheld
+from tests import repositories
 
 
 async def _ledger(data: Path, root: Path, *, weigh: bool = True, room: int = 8000, gone: str | None = None) -> Path:
@@ -91,6 +94,41 @@ def _ran(*argv: str) -> tuple[int, str]:
     """What the program came to, and everything it wrote."""
     result = CliRunner().invoke(main, list(argv))
     return result.exit_code, result.output
+
+
+def _snapshot(store: Path) -> dict[str, tuple[int, int]]:
+    """Every file of a store as an outside reader sees it: its size and its modification time."""
+    return {
+        one.relative_to(store).as_posix(): (one.stat().st_size, one.stat().st_mtime_ns)
+        for one in store.rglob("*")
+        if one.is_file()
+    }
+
+
+@pytest.mark.skipif(repositories.MISSING, reason="a version store is built on git, and this machine has none")
+async def test_history_capacity_is_read_without_changing_the_store(tmp_path: Path) -> None:
+    data, tree = tmp_path / "data", tmp_path / "tree"
+    journal = await _ledger(data, tree)
+    store_path = journal.with_name("history.git")
+
+    code, said = _ran("--data-dir", str(data), "history", str(tree))
+    assert code == FAILED and "no version store for" in said
+
+    leaf = tree / "a.txt"
+    leaf.write_text("one\n", encoding="utf-8")
+    store = History(tree, store_path)
+    scope = CancelToken().at("s")
+    _ = await store.record([leaf], scope=scope)
+    leaf.write_text("two\n", encoding="utf-8")
+    second = await store.record([leaf], scope=scope)
+    before = _snapshot(store_path)
+
+    code, said = _ran("--data-dir", str(data), "history", str(tree))
+
+    assert code == 0
+    assert f"{store_path}  " in said and "2 versions" in said and f"head {second[:12]}" in said, said
+    assert "loose objects" in said and "packed " in said
+    assert _snapshot(store_path) == before, "a read leaves every file of the store as it was"
 
 
 def _untouched(path: Path) -> tuple[int, int, int]:
