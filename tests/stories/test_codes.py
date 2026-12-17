@@ -14,10 +14,13 @@ import re
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+import pytest
+
 from plyngent.kernel.cancel import CancelToken
 from plyngent.kernel.trail import Effect
 from plyngent.wire.ask import Severity
 from plyngent_creative.model import calling, text, told
+from tests import repositories
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
@@ -275,13 +278,8 @@ async def test_a_step_that_failed_ends_the_program_and_what_it_printed_still_arr
     assert any(line.startswith("run_toolscript failed:") for line in story.screen()), story.screen()
 
 
-async def test_each_step_of_a_program_leaves_its_own_row_and_the_call_adds_no_version(story_with: Scripted) -> None:
-    """A step has no result in the history to hang below, so its row is a root with its own address.
-
-    The call that ran the program changes no path of its own, so the sweep behind it compares the tree
-    with the version the last step left and finds nothing: two writes are two versions, and the third
-    thing in the conversation is one text.
-    """
+async def _two_writes(story_with: Scripted) -> tuple[Story, list[Effect]]:
+    """One program that writes two notes, its two step rows, and the story it ran in."""
     code = 'write_file(path="first.txt", content="one")\nwrite_file(path="second.txt", content="two")\nprint("both")\n'
     story = await story_with(
         _GROUP,
@@ -294,11 +292,23 @@ async def test_each_step_of_a_program_leaves_its_own_row_and_the_call_adds_no_ve
     await story.finished()
 
     rows = [row.payload for row in await story.host.trail.entries(story.session)]
-    steps = [row for row in rows if isinstance(row, Effect)]
+    return story, [row for row in rows if isinstance(row, Effect)]
+
+
+async def test_each_step_of_a_program_leaves_its_own_row(story_with: Scripted) -> None:
+    """A step has no result in the history to hang below, so its row is a root with its own address."""
+    _story, steps = await _two_writes(story_with)
+
     assert [(row.call, row.tool, tuple(Path(one).name for one in row.changed)) for row in steps] == [
         ("tool-2/s1", "write_file", ("first.txt",)),
         ("tool-2/s2", "write_file", ("second.txt",)),
     ], "one row per step, under the call that ran the program, and nothing for the call itself"
+
+
+@pytest.mark.skipif(repositories.MISSING, reason="a version is kept by starting git")
+async def test_the_call_that_runs_a_program_adds_no_version(story_with: Scripted) -> None:
+    """The call changes no path of its own, so the sweep behind it finds what the last step left."""
+    story, steps = await _two_writes(story_with)
     assert all(row.revision for row in steps), "and each of them names the version its bytes are kept under"
 
     store = story.host.history
