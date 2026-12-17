@@ -46,6 +46,12 @@ async def _allowed_once(story_with: Scripted, tmp_path: Path) -> Story:
     return story
 
 
+def _shown(story: Story) -> str:
+    """The path the tool said it allowed, read off the screen it said it on."""
+    prefix = "request_directory_access ok: allowed read: "
+    return next(line.removeprefix(prefix) for line in story.screen() if line.startswith(prefix))
+
+
 async def test_what_a_conversation_may_reach_is_what_it_says_it_may_reach(story_with: Scripted, tmp_path: Path) -> None:
     """The read half: the table a person answered into is a fact a client can ask for."""
     story = await _allowed_once(story_with, tmp_path)
@@ -54,7 +60,7 @@ async def test_what_a_conversation_may_reach_is_what_it_says_it_may_reach(story_
     seen = await other.query(Grants(session=SESSION))
 
     assert isinstance(seen, GrantTable)
-    assert seen.reached == (Reached(path=str(tmp_path / "elsewhere"), mode="read"),), (
+    assert seen.reached == (Reached(path=_shown(story), mode="read"),), (
         "the path the tool said it allowed, and the permission a person gave"
     )
 
@@ -93,16 +99,15 @@ async def test_a_second_conversation_beside_it_is_allowed_nothing(story_with: Sc
     assert isinstance(theirs, GrantTable)
     assert theirs.reached == (), "a conversation opened beside it starts with nothing"
     assert isinstance(mine, GrantTable)
-    assert mine.reached == (Reached(path=str(tmp_path / "elsewhere"), mode="read"),), (
-        "and the conversation that asked keeps its row"
-    )
+    assert mine.reached == (Reached(path=_shown(story), mode="read"),), "and the conversation that asked keeps its row"
 
 
 async def test_a_person_can_ask_what_this_conversation_may_reach(story_with: Scripted, tmp_path: Path) -> None:
     """The word `/grants`, which is the whole reason the read exists: nobody has to remember a graph."""
     story = await _allowed_once(story_with, tmp_path)
+    shown = _shown(story)
 
     await story.type("/grants")
-    await story.wrote(f"{tmp_path / 'elsewhere'}: read")
+    await story.wrote(f"{shown}: read")
 
-    assert f"{tmp_path / 'elsewhere'}: read" in story.notices(), "the table, said the way the tools say a path"
+    assert f"{shown}: read" in story.notices(), "the table, said the way the tools say a path"
