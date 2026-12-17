@@ -8,18 +8,30 @@ that — which question appears, how often, and what a no does.
 
 from __future__ import annotations
 
+import asyncio
+import shlex
+import sys
 import time
+from pathlib import Path
 from typing import TYPE_CHECKING
 
+import pytest
+
+from plyngent.boot import Configured, install
+from plyngent.cli.app import App
+from plyngent.cli.grammar import build
+from plyngent.cli.line import PromptEditor
+from plyngent.cli.menu import POINTER
+from plyngent.cli.terminal import Terminal
 from plyngent.kernel.model import Call, Reply, Result
 from plyngent.kernel.trail import Consent
 from plyngent.wire.ask import Confirmation, Grades
 from plyngent.wire.command import Inherit, Open, Submit
-from plyngent_creative.model import calling, text
+from plyngent_creative.model import ScriptedModel, calling, text, told
+from tests.cli.screenbox import SUPPORTED, Screenbox
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
-    from pathlib import Path
 
     from plyngent.kernel.trail import Entry
     from tests.stories.driver import Story
@@ -412,6 +424,79 @@ async def test_a_long_sed_invocation_keeps_every_argument_in_the_block(story_wit
     assert "word 119" not in asked.prompt
     assert shlex.split(asked.executable_code) == argv
     assert asked.language == "sh"
+
+
+@pytest.mark.skipif(not SUPPORTED, reason="a pty is a POSIX device; Windows would need a broker for it")
+async def test_a_long_sed_command_reaches_the_terminal_and_runs_after_a_yes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, transport: str
+) -> None:
+    """The whole approvals lane on a real terminal: model call, question, View, and the answer reaches the kernel.
+
+    The command line is longer than the screen, so the question is the sentence and the menu it stands with;
+    the block is not printed until View hands the terminal to a pager. The completed turn proves the yes went
+    back through the kernel and the sed substitutions produced their output.
+    """
+    argv = ["sed", *(word for n in range(120) for word in ("-e", f"s/word {n}/new {n}/g")), "a file"]
+    model = ScriptedModel(
+        [
+            calling("execute", {"steps": [{"argv": argv}], "intention": "replace words"}),
+            text("done"),
+        ]
+    )
+    root = tmp_path / f"workspace-{transport}"
+    root.mkdir(parents=True, exist_ok=True)
+    _ = (root / "a file").write_text("word 119\n", encoding="utf-8")
+    pager = Path(__file__).parents[1] / "cli" / "pager_child.py"
+    monkeypatch.setenv("PAGER", shlex.join([sys.executable, str(pager)]))
+    kernel = await install(
+        root,
+        transport=transport,
+        model=model,
+        program=Configured(journal=tmp_path / f"journal-{transport}.db"),
+    )
+    try:
+        with Screenbox(width=80, height=24) as box:
+            box.watch()
+            terminal = Terminal(box.stream, box.stream, markdown=True, keys=box.keys(), output=box.output())
+            catalog = build(kernel.client.manifest)
+            editor = PromptEditor(session="main", screen=terminal, catalog=catalog)
+            app = App(kernel.client, session="main", catalog=catalog, editor=editor, screen=terminal)
+            running = asyncio.create_task(app.run())
+            try:
+                await terminal.started()
+                await box.settle()
+                box.type("replace words\r")
+                await _screen_has(box, "Run the command below")
+                stood = _stood(box)
+                assert not any("word 119" in row for row in stood), "the long command is not printed in the sentence"
+                assert stood[-3:] == ["  Yes", "  View", f"{POINTER} No"], f"the question offers both ways: {stood}"
+
+                box.type("\x1b[A\r")
+                await _screen_has(box, "word 119")
+                await _screen_has(box, f"{POINTER} View")
+
+                box.type("\x1b[A\r")
+                await _screen_has(box, "done")
+                assert len(model.asked) == 2, "the model was asked again only after the command ran"
+                assert "new 119" in told(model.asked[-1]), told(model.asked[-1])
+            finally:
+                _ = running.cancel()
+                _ = await asyncio.gather(running, return_exceptions=True)
+    finally:
+        await kernel.close()
+
+
+async def _screen_has(box: Screenbox, wanted: str) -> None:
+    """Wait until a row of this terminal shows ``wanted``, with the bounded patience a story uses."""
+    deadline = time.monotonic() + 10.0
+    while not any(wanted in row for row in box.standing()):
+        if time.monotonic() > deadline:
+            raise AssertionError(f"{wanted!r} never stood on the screen; it showed {box.standing()!r}")
+        await asyncio.sleep(0.05)
+
+
+def _stood(box: Screenbox) -> list[str]:
+    return [row for row in box.standing() if row.strip()]
 
 
 async def test_a_program_on_the_command_line_is_a_block_below_the_sentence(story_with: Scripted) -> None:
