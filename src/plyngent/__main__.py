@@ -47,6 +47,7 @@ from plyngent.cli.profile import load as load_profile
 from plyngent.cli.render import Thoughts, workspace_label
 from plyngent.cli.terminal import Terminal
 from plyngent.kernel import space
+from plyngent.kernel.lm.route import Posted
 from plyngent.wire.bind import Bind
 
 if TYPE_CHECKING:
@@ -56,6 +57,7 @@ if TYPE_CHECKING:
 
     from plyngent.cli.grammar import Catalog
     from plyngent.cli.line import LineEditor
+    from plyngent.kernel.diagnostics import TransportEvent
     from plyngent.kernel.net import web
     from plyngent.wire.link import KernelLink
     from plyngent.wire.manifest import WorkspaceRow
@@ -154,7 +156,7 @@ connection is made to something it has no tree to say about.
     is_flag=True,
     help=(
         "say more about this run: the traceback behind a failure, what a frontend noticed instead of"
-        " drawing, and which engines a search would use"
+        " drawing, search engines and model requests sent by this process"
     ),
 )
 # The number is the installed distribution's own, read when the option is given: a constant here would be a
@@ -359,7 +361,7 @@ async def _serve(
     if connect_at is None:
         _say_engines(settings.web, debug=debug)
     if serve_at is not None:
-        return await _serving(settings=settings, endpoint=_address(serve_at), components=components)
+        return await _serving(settings=settings, endpoint=_address(serve_at), components=components, debug=debug)
     if connect_at is not None:
         return await _connected(
             session=session,
@@ -378,7 +380,7 @@ async def _serve(
     workspace = Path.cwd() if root is None else root
     # What this kernel is was decided by the file, and it is handed over as one value: which routes exist,
     # which of them answers, where skills are looked for, and where the conversation is kept.
-    installed = await config.install(workspace, settings, components=components)
+    installed = await config.install(workspace, settings, components=components, model=_observed(settings, debug=debug))
     try:
         return await _talk(
             installed.client,
@@ -668,7 +670,23 @@ def _say_engines(web: web.Web, *, debug: bool) -> None:
     _ = sys.stderr.flush()
 
 
-async def _serving(*, settings: config.Settings, endpoint: Path, components: tuple[Declaration, ...] = ()) -> int:
+def _observed(settings: config.Settings, *, debug: bool) -> Posted | None:
+    if debug and settings.routes.routes:
+        return Posted(settings.routes, debug=_transport)
+    return None
+
+
+def _transport(event: TransportEvent) -> None:
+    status = f" HTTP {event.status}" if event.status else ""
+    elapsed = f" {event.elapsed_ns / 1_000_000:.1f} ms" if event.elapsed_ns else ""
+    click.echo(
+        f"[debug] {event.session!a}:{event.turn} request {event.key[:8]} {event.outcome}{status}{elapsed}", err=True
+    )
+
+
+async def _serving(
+    *, debug: bool = False, settings: config.Settings, endpoint: Path, components: tuple[Declaration, ...] = ()
+) -> int:
     """Be the kernel at one address, until this program is interrupted (``--serve``).
 
     Nothing is drawn and nothing is read: a daemon has no terminal in front of it, and the only thing it
@@ -678,7 +696,9 @@ async def _serving(*, settings: config.Settings, endpoint: Path, components: tup
     daemon declares them like any other program does.
     """
     try:
-        daemon = await config.serve(settings, endpoint=endpoint, components=components)
+        daemon = await config.serve(
+            settings, endpoint=endpoint, components=components, model=_observed(settings, debug=debug)
+        )
     except (OSError, ValueError) as exc:
         raise click.ClickException(str(exc)) from exc
     _ = sys.stderr.write(f"Serving at {endpoint}, for as long as this program runs\n")

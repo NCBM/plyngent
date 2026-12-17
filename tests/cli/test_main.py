@@ -239,6 +239,29 @@ def test_a_question_is_put_elsewhere_only_where_this_run_has_somewhere_else(
     assert _announcements(said) is None, "and a build with no extra has nowhere to put a question either"
 
 
+def test_only_debug_shows_the_model_transport_on_stderr(serve, tmp_path: Path) -> None:
+    from tests.loopback import Answer
+
+    site = serve()
+    refusal = Answer(status=400, body=b'{"error":{"message":"bad request"}}')
+    base = site.says(refusal, refusal)
+    config = tmp_path / "routes.toml"
+    _ = config.write_text(
+        f'[[route]]\nname="local"\ndialect="chat-completions"\nbase="{base}"\n[route.models.m]\nmax_output=64\n',
+        encoding="utf-8",
+    )
+    profile = places.config() / PROFILE_FILE
+    profile.parent.mkdir(parents=True, exist_ok=True)
+    _ = profile.write_text('[last]\nroute="local"\nmodel="m"\n', encoding="utf-8")
+    for flags in ([], ["--debug"]):
+        result = CliRunner().invoke(main, [*flags, "--workspace", str(tmp_path), "--config", str(config), "-p", "hi"])
+        assert ("[debug]" in result.stderr) == bool(flags), result.output
+        assert "[debug]" not in result.stdout
+        if flags:
+            assert "args HTTP 400" in result.stderr
+    assert len(site.bodies) == 2
+
+
 def test_a_profile_this_build_cannot_read_is_a_sentence_and_an_exit_code() -> None:
     """The client's own file is read before anything starts, and a table it cannot use is said at the start.
 
