@@ -5,16 +5,18 @@ kernel hands out. A story cannot write that number down before the run, so these
 the last thing the model was read — which is the other half of a scripted model, a step decided by the
 request it answers (:data:`~plyngent_creative.model.Step`).
 
-The children here are a shell that reads one line and repeats it, and ``cat`` for the terminal that has
-to stay alive while something is written into it. Every story ends with the kernel going down, and that
-is what closes the terminals a story left running.
+Most children are host-interpreter scripts that print, echo or sleep; the live one is a platform
+process for a terminal that has to stay open while something is written into it. Every story ends with
+the kernel going down, and that is what closes the terminals a story left running.
 """
 
 from __future__ import annotations
 
+import asyncio
 import re
 import shlex
 import sys
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
@@ -23,6 +25,7 @@ from plyngent.kernel.pty.registry import Limits
 from plyngent.kernel.trail import Consent
 from plyngent.wire.ask import Severity
 from plyngent_creative.model import calling, text, told
+from tests import terminal_programs as programs
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
@@ -33,7 +36,12 @@ if TYPE_CHECKING:
 
     type Scripted = Callable[..., Awaitable[Story]]
 
-pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="the terminal under these stories is POSIX fork")
+
+_ANSI = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
+
+
+def _plain(text: str) -> str:
+    return _ANSI.sub("", text.replace("\\x1b", "\x1b"))
 
 
 def _session_id(request: Request) -> int:
@@ -50,10 +58,10 @@ def _by_session(tool: str, **arguments: object) -> Step:
 
 async def test_a_program_on_a_terminal_is_written_to_and_read_back(story_with: Scripted) -> None:
     """Two terminals, so the calls after the second one have to have read *that* session out of an answer."""
-    shell = ["sh", "-c", "read line; echo got:$line"]
+    child = programs.echoing_stdin("got:")
     story = await story_with(
-        calling("open_pty", {"command": shell, "intention": "say it back"}),
-        calling("open_pty", {"command": shell, "intention": "one more, so the two cannot be guessed apart"}),
+        calling("open_pty", {"command": child, "intention": "say it back"}),
+        calling("open_pty", {"command": child, "intention": "one more, so the two cannot be guessed apart"}),
         _by_session("write_pty", data="hello\n"),
         _by_session("read_pty", until="got:hello"),
         _by_session("close_pty"),
@@ -73,15 +81,15 @@ async def test_a_program_on_a_terminal_is_written_to_and_read_back(story_with: S
     opened, used = _session_id(first), _session_id(second)
     assert used != opened, "two terminals were opened, so neither number is the only one that could work"
     asked = (
-        f"Run {shlex.join([*shell[:-1], '<script>'])} on a terminal? sh runs code given on its own command line, "
-        "and its code is below"
+        f"Run {shlex.join([*child[:-1], '<script>'])} on a terminal? "
+        "python runs code given on its own command line, and its code is below"
     )
     assert [question.prompt for question in story.questions()] == [
         asked,
         asked,
         f"Change PTY session {used}, which is still running?",
     ], "the two shells are asked about as code, and the write once"
-    assert [question.executable_code for question in story.questions()][:2] == [shell[-1], shell[-1]], (
+    assert [question.executable_code for question in story.questions()][:2] == [child[-1], child[-1]], (
         "what the shell will read is in the question, so the person reads the program they allow"
     )
     assert told(written) == (f"wrote 6 chars to session {used}\nsession_id={used}\nwrote=6 chars"), (
@@ -107,7 +115,7 @@ async def test_a_terminal_that_has_said_too_much_says_what_it_lost(story_with: S
     story = await story_with(
         calling(
             "open_pty",
-            {"command": ["/bin/sh", "-c", "yes zz | head -c 2000; echo MARK; sleep 300"], "intention": "flood"},
+            {"command": programs.flooding("zz", repeat=1000, mark="MARK\n", then_sleep=300), "intention": "flood"},
         ),
         _by_session("read_pty", max_bytes=8192, timeout=5.0, until="MARK"),
         _by_session("read_pty", max_bytes=64, timeout=0.5),
@@ -126,10 +134,12 @@ async def test_a_terminal_that_has_said_too_much_says_what_it_lost(story_with: S
 
     (_, _, first, second, closed) = story.requests()
     assert "matched=true" in told(first).splitlines(), "the mark at the end of the flood was still there"
-    assert told(first).split("--- data ---\n")[-1].rstrip().endswith("MARK"), told(first)
+    assert _plain(told(first).split("--- data ---\n")[-1]).rstrip().endswith("MARK"), told(first)
     assert "dropped=0" not in told(first).splitlines(), "and what fell out of the window is a number"
     assert "truncated=true" in told(first).splitlines(), "the window is not everything the child said"
-    assert told(second).split("--- data ---\n")[-1] == "", "a quiet terminal says nothing, and nothing is guessed"
+    assert _plain(told(second).split("--- data ---\n")[-1]).strip() == "", (
+        "a quiet terminal says nothing, and nothing is guessed"
+    )
     assert "dropped=0" in told(second).splitlines(), "and it lost nothing while it was empty"
     assert "closed PTY session" in told(closed)
 
@@ -137,7 +147,7 @@ async def test_a_terminal_that_has_said_too_much_says_what_it_lost(story_with: S
 async def test_closing_hands_back_what_the_child_said_last(story_with: Scripted) -> None:
     """A close is the last chance for the bytes nobody read: the tail goes out with the answer."""
     story = await story_with(
-        calling("open_pty", {"command": ["/bin/sh", "-c", "echo last words; sleep 300"], "intention": "leave a tail"}),
+        calling("open_pty", {"command": programs.saying("last words"), "intention": "leave a tail"}),
         _by_session("close_pty"),
         text("it said something before it went"),
     )
@@ -145,9 +155,10 @@ async def test_closing_hands_back_what_the_child_said_last(story_with: Scripted)
     await story.require("process")
 
     await story.type("close it")
-    # A shell is a danger-level question, and closing a child that is still running is another one.
-    for _ in range(2):
-        await story.answer("y")
+    # The first answer lets the child start; the pause gives it time to say its line before closing.
+    await story.answer("y")
+    await asyncio.sleep(0.5)
+    await story.answer("y")
     await story.finished()
 
     (_, _, closed) = story.requests()
@@ -155,6 +166,7 @@ async def test_closing_hands_back_what_the_child_said_last(story_with: Scripted)
     assert "last words" in told(closed), "the bytes were in the tty buffer, and the close is where they come out"
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="ConPTY refuses to spawn a missing program")
 async def test_a_program_that_is_not_there_opens_a_terminal_that_says_so(story_with: Scripted) -> None:
     """A terminal whose command cannot start is a terminal: the complaint is output."""
     story = await story_with(
@@ -198,11 +210,12 @@ async def test_a_terminal_that_was_never_opened_is_not_a_session(story_with: Scr
 
 
 async def test_keys_are_what_a_terminal_reads_and_a_typo_is_reported(story_with: Scripted) -> None:
+    child = programs.echoing_lines(2)
     story = await story_with(
-        calling("open_pty", {"command": ["cat"], "intention": "a terminal that keeps reading"}),
+        calling("open_pty", {"command": child, "intention": "a terminal that keeps reading"}),
         _by_session("write_pty_keys", data="hi<enter>"),
         _by_session("write_pty", data="there\n"),
-        _by_session("read_pty", until="there"),
+        _by_session("read_pty", until="line2:there"),
         _by_session("write_pty_keys", data="<nope>"),
         text("done"),
     )
@@ -210,19 +223,26 @@ async def test_keys_are_what_a_terminal_reads_and_a_typo_is_reported(story_with:
     await story.require("process")
 
     await story.type("type into it")
-    await story.answer("y")
+    for _ in range(2):
+        await story.answer("y")
     await story.finished()
 
     opened, keys, written, read, bad = story.requests()[1:6]
     session = _session_id(opened)
+    asked = (
+        f"Run {shlex.join([*child[:-1], '<script>'])} on a terminal? "
+        "python runs code given on its own command line, and its code is below"
+    )
     assert [question.prompt for question in story.questions()] == [
-        f"Change PTY session {session}, which is still running?"
-    ], "the first write into a live process is agreed to, and the second one is not asked about again"
+        asked,
+        f"Change PTY session {session}, which is still running?",
+    ], "the child is asked about as code, and the first write into a live process once"
     assert told(keys) == (f"wrote 3 chars to session {session}\nsession_id={session}\nwrote=3 chars"), (
         "a marker is a key, not the four characters"
     )
     assert told(written) == f"wrote 6 chars to session {session}\nsession_id={session}\nwrote=6 chars"
-    assert "there" in told(read), told(read)
+    assert "line1:hi" in told(read), "the key sequence typed its own line first"
+    assert "line2:there" in told(read), "and the plain write supplied the second line"
     assert told(bad) == "unknown key <nope> (see the write_pty_keys docs for the names)", (
         "a typo is reported, not typed into somebody's terminal"
     )
@@ -230,7 +250,7 @@ async def test_keys_are_what_a_terminal_reads_and_a_typo_is_reported(story_with:
 
 async def test_closing_a_terminal_that_is_still_running_is_a_question(story_with: Scripted) -> None:
     story = await story_with(
-        calling("open_pty", {"command": ["cat"], "intention": "a terminal that keeps reading"}),
+        calling("open_pty", {"command": programs.live(), "intention": "a terminal that keeps reading"}),
         _by_session("close_pty"),
         text("left it running"),
     )
@@ -254,7 +274,7 @@ async def test_closing_a_terminal_that_is_still_running_is_a_question(story_with
 
 async def test_a_terminal_outside_the_workspace_never_starts(story_with: Scripted) -> None:
     story = await story_with(
-        calling("open_pty", {"command": ["cat"], "cwd": "../elsewhere", "intention": "run it next door"}),
+        calling("open_pty", {"command": programs.live(), "cwd": "../elsewhere", "intention": "run it next door"}),
         text("oh"),
     )
 
@@ -265,7 +285,7 @@ async def test_a_terminal_outside_the_workspace_never_starts(story_with: Scripte
 
     (_, refused) = story.requests()
     assert "escapes workspace root" in told(refused), told(refused)
-    assert "../elsewhere" in told(refused), "the refusal quotes what was asked for"
+    assert str(Path("../elsewhere")) in told(refused), "the refusal quotes what was asked for"
     assert story.questions() == (), "a directory it may not use is not a question for the person"
 
 
@@ -292,10 +312,10 @@ async def test_a_denylisted_program_is_asked_about_before_a_terminal_starts(stor
 async def test_a_conversation_s_own_room_is_a_question_asked_once(story_with: Scripted) -> None:
     """The third terminal is a question, and one yes is remembered for the conversation."""
     story = await story_with(
-        calling("open_pty", {"command": ["cat"], "intention": "the first one"}),
-        calling("open_pty", {"command": ["cat"], "intention": "the second one"}),
-        calling("open_pty", {"command": ["cat"], "intention": "and one more than its room"}),
-        calling("open_pty", {"command": ["cat"], "intention": "and one after that"}),
+        calling("open_pty", {"command": programs.live(), "intention": "the first one"}),
+        calling("open_pty", {"command": programs.live(), "intention": "the second one"}),
+        calling("open_pty", {"command": programs.live(), "intention": "and one more than its room"}),
+        calling("open_pty", {"command": programs.live(), "intention": "and one after that"}),
         text("four terminals, one question"),
     )
 
@@ -314,9 +334,9 @@ async def test_a_conversation_s_own_room_is_a_question_asked_once(story_with: Sc
 
 async def test_refusing_the_third_terminal_is_a_refusal_with_a_kind(story_with: Scripted) -> None:
     story = await story_with(
-        calling("open_pty", {"command": ["cat"], "intention": "the first one"}),
-        calling("open_pty", {"command": ["cat"], "intention": "the second one"}),
-        calling("open_pty", {"command": ["cat"], "intention": "and one more than its room"}),
+        calling("open_pty", {"command": programs.live(), "intention": "the first one"}),
+        calling("open_pty", {"command": programs.live(), "intention": "the second one"}),
+        calling("open_pty", {"command": programs.live(), "intention": "and one more than its room"}),
         text("two is what there is room for"),
     )
 
@@ -338,8 +358,8 @@ async def test_a_host_with_room_for_one_terminal_says_which_number_it_hit(story_
     has one terminal" are one state with two different next steps.
     """
     story = await story_with(
-        calling("open_pty", {"command": ["cat"], "intention": "the one there is room for"}),
-        calling("open_pty", {"command": ["cat"], "intention": "and one too many"}),
+        calling("open_pty", {"command": programs.live(), "intention": "the one there is room for"}),
+        calling("open_pty", {"command": programs.live(), "intention": "and one too many"}),
         text("one is what there is room for"),
         pty=Limits(max_sessions=1),
     )
@@ -356,7 +376,7 @@ async def test_a_host_with_room_for_one_terminal_says_which_number_it_hit(story_
 
 async def test_the_humans_answer_reaches_the_terminal_and_is_reported_nowhere_else(story_with: Scripted) -> None:
     story = await story_with(
-        calling("open_pty", {"command": ["cat"], "intention": "a terminal to put a secret into"}),
+        calling("open_pty", {"command": programs.live(), "intention": "a terminal to put a secret into"}),
         _by_session("ask_into_pty", message="the passphrase", secret=True, intention="it must not be in the history"),
         text("wrote it"),
     )
@@ -392,7 +412,7 @@ async def test_the_humans_answer_reaches_the_terminal_and_is_reported_nowhere_el
 
 async def test_an_answer_nobody_gave_writes_nothing(story_with: Scripted) -> None:
     story = await story_with(
-        calling("open_pty", {"command": ["cat"], "intention": "a terminal to put a secret into"}),
+        calling("open_pty", {"command": programs.live(), "intention": "a terminal to put a secret into"}),
         _by_session("ask_into_pty", message="the passphrase", secret=True, intention="it must not be in the history"),
         text("fine"),
     )

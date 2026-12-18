@@ -1,9 +1,8 @@
 """The child programs the terminal tests ask for, in the interpreter running the tests.
 
-A terminal exists on both POSIX and Windows; ``/bin/sh`` and ``/bin/cat`` only exist on one.
-These scripts hold the same behaviour — printing, sleeping, copying stdin — through the host
-interpreter's ``-c`` switch, so the command list says what the child is for and not what shell
-happens to be under it.
+A terminal exists on both POSIX and Windows. Children that print, read or sleep run through the
+host interpreter's ``-c`` switch, so the command list says what the child is for and not what shell
+happens to be under it; an idle long-lived process uses what the platform already provides.
 """
 
 from __future__ import annotations
@@ -26,7 +25,7 @@ def sleeping(seconds: float = 300) -> list[str]:
 
 
 def live() -> list[str]:
-    """Stay alive without an interpreter, shell or a policy question."""
+    """Stay alive with a platform process that raises no policy question."""
     if sys.platform == "win32":
         return ["ping", "-n", "300", "127.0.0.1"]
     return ["cat"]
@@ -40,6 +39,35 @@ def saying(text: str, *, delay: float = 0.0, end: str = "\n", then_sleep: float 
         f"sys.stdout.write({text!r} + {end!r})\n"
         "sys.stdout.flush()\n"
         f"time.sleep({then_sleep!r})\n"
+    )
+
+
+def echoing_lines(count: int = 1) -> list[str]:
+    """Read *count* lines, print each with a numbered marker, then stay alive."""
+    return _program(
+        "import sys, time\n"
+        f"for index in range({count}):\n"
+        "    line = sys.stdin.readline()\n"
+        "    if not line:\n"
+        "        break\n"
+        "    sys.stdout.write(f'line{index + 1}:' + line.rstrip('\\r\\n') + '\\n')\n"
+        "    sys.stdout.flush()\n"
+        "time.sleep(300)\n"
+    )
+
+
+def echoing_stdin(prefix: str = "") -> list[str]:
+    """Read one line, print *prefix* and it, then stay alive.
+
+    The line is stripped of its line ending so the caller sees the same text POSIX and ConPTY
+    hand back for a typed line.
+    """
+    return _program(
+        "import sys, time\n"
+        "line = sys.stdin.readline().rstrip('\\r\\n')\n"
+        f"sys.stdout.write({prefix!r} + line + '\\n')\n"
+        "sys.stdout.flush()\n"
+        "time.sleep(300)\n"
     )
 
 
