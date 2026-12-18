@@ -923,6 +923,7 @@ class TurnRunner:
             tools=(),
             route="" if route is None else route.name,
             model="" if ask is None else ask.model,
+            session_key=ctx.session.session_key,
             cache_key=ctx.session.cache_key,
         )
         if room and self._measure(state, request.messages, system=request.system) > room:
@@ -1017,6 +1018,7 @@ class TurnRunner:
             tools=tools,
             route="" if route is None else route.name,
             model="" if ask is None else ask.model,
+            session_key=ctx.session.session_key,
             cache_key=ctx.session.cache_key,
         )
 

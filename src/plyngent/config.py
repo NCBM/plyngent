@@ -110,6 +110,11 @@ Every table in it is read by the kernel: a client's own answers about its screen
 (:mod:`plyngent.cli.profile`), because a line the program ignores is a typo nobody can see.
 """
 
+_HEADER_NAME_CHARS = frozenset("!#$%&'*+-.^_`|~0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ")
+_RESERVED_SESSION_HEADERS = frozenset(
+    {"authorization", "content-type", "content-length", "host", "transfer-encoding", "connection"}
+)
+
 DEFAULT_MCP_WAIT = DEFAULT_WAIT
 """How long a round waits for a group that is still coming up before it goes on without it, which is the
 same number the tool table falls back to: the file names it because how long a person will stand still
@@ -621,6 +626,8 @@ class RouteFile(Struct, forbid_unknown_fields=True, kw_only=True):
     attempts: tuple[float, ...] = ()
     timeout: float = DEFAULT_TIMEOUT
     headers: dict[str, str] | None = None
+    session_headers: tuple[str, ...] = ()
+    """Header names that carry one conversation's stable identity on every model request."""
     provider: str = ""
     web: RouteWebFile | None = None
 
@@ -678,6 +685,7 @@ class RouteFile(Struct, forbid_unknown_fields=True, kw_only=True):
             attempts=self.attempts,
             timeout=self.timeout,
             headers=tuple(self.headers.items()) if self.headers else (),
+            session_headers=self.session_headers,
             provider=named_provider,
             web=None
             if self.web is None
@@ -1102,6 +1110,7 @@ def _refused(parsed: ConfigFile, environment: Mapping[str, str]) -> None:
         _provider_refused(one)
         _base_refused(one)
         _credential_refused(one, environment)
+        _session_headers_refused(one)
         _room_refused(one, codec, AgentFile() if parsed.agent is None else parsed.agent)
     for name in parsed.web.engines if parsed.web is not None else ():
         _engine_refused(name)
@@ -1135,6 +1144,26 @@ def _rules_refused(one: RouteFile, codec: Codec) -> None:
                 f"has no word for; it speaks {said(rule_codec.spells)}"
             )
             raise ConfigError(msg)
+
+
+def _session_headers_refused(one: RouteFile) -> None:
+    """Refuse session header names that are invalid, repeated, or collide with fixed request headers."""
+    fixed = set(_RESERVED_SESSION_HEADERS)
+    fixed.add((one.auth[0] if one.auth else "Authorization").lower())
+    fixed.update(name.lower() for name in (one.headers or {}))
+    seen: set[str] = set()
+    for raw in one.session_headers:
+        if not raw or any(character not in _HEADER_NAME_CHARS for character in raw):
+            msg = f"route {one.name!r} session header {raw!r} is not a valid HTTP header name"
+            raise ConfigError(msg)
+        lowered = raw.lower()
+        if lowered in seen:
+            msg = f"route {one.name!r} names session header {raw!r} more than once, ignoring case"
+            raise ConfigError(msg)
+        if lowered in fixed:
+            msg = f"route {one.name!r} session header {raw!r} collides with another request header"
+            raise ConfigError(msg)
+        seen.add(lowered)
 
 
 def _credential_refused(one: RouteFile, environment: Mapping[str, str]) -> None:

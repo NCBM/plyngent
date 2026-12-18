@@ -529,6 +529,36 @@ def test_model_rules_apply_in_file_order_and_exact_models_win(tmp_path: Path) ->
     assert upper is not None and upper.dialect == "chat-completions", "globs match case-sensitively"
 
 
+def test_route_session_headers_keep_the_configured_header_names(tmp_path: Path) -> None:
+    path = _written(
+        tmp_path,
+        '[[route]]\nname = "one"\ndialect = "chat-completions"\nbase = "http://x"\n'
+        'session_headers = ["x-opencode-session", "CommandCode-Session-Id"]\n',
+    )
+
+    route = config.load(path).routes.named("one")
+
+    assert route is not None
+    assert route.session_headers == ("x-opencode-session", "CommandCode-Session-Id")
+
+
+def test_invalid_or_colliding_session_headers_are_refused(tmp_path: Path) -> None:
+    cases = (
+        ("invalid", 'session_headers = ["Bad Header"]\n', "not a valid HTTP header name"),
+        ("duplicate", 'session_headers = ["X-Session-Id", "x-session-id"]\n', "more than once"),
+        ("reserved", 'session_headers = ["Authorization"]\n', "collides"),
+        ("configured", 'headers = { X-Trace = "1" }\nsession_headers = ["x-trace"]\n', "collides"),
+    )
+    for name, rest, match in cases:
+        path = _written(
+            tmp_path,
+            f'[[route]]\nname = "one"\ndialect = "chat-completions"\nbase = "http://x"\n{rest}',
+            name=f"{name}.toml",
+        )
+        with pytest.raises(config.ConfigError, match=match):
+            _ = config.load(path)
+
+
 def test_a_model_rule_needs_a_match_and_a_known_dialect(tmp_path: Path) -> None:
     empty = _written(
         tmp_path,

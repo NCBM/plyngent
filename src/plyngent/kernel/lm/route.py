@@ -236,6 +236,8 @@ class Route(Struct, frozen=True, kw_only=True):
     attempts: tuple[float, ...] = ()
     timeout: float = DEFAULT_TIMEOUT
     headers: tuple[tuple[str, str], ...] = ()
+    session_headers: tuple[str, ...] = ()
+    """Header names that carry this conversation's stable identity; omitted on route-level model listings."""
     provider: str = ""
     """Which web implementation this endpoint belongs to, by the name it calls itself — ``deepseek``, and
     nothing for a plain compatible endpoint. It is not a second dialect: it says *who* the endpoint is,
@@ -290,9 +292,16 @@ class Route(Struct, frozen=True, kw_only=True):
                 cache = found.prefix_cache
         return Asking(route=self, model=model, caps=caps, dialect=dialect, prefix_cache=cache)
 
-    def wired(self) -> dict[str, str]:
-        """Every header one request carries: the credential, the content type, and anything added."""
+    def wired(self, *, session_key: str = "") -> dict[str, str]:
+        """Every header one request carries: configured headers, the session identity, and credentials.
+
+        A route-level listing carries no conversation identity, so an empty *session_key* omits the
+        configured session headers.
+        """
         sent = dict(self.headers)
+        if session_key:
+            for name in self.session_headers:
+                sent[name] = session_key
         sent["Content-Type"] = "application/json"
         name, value = self.auth
         if self.secret:
@@ -604,7 +613,7 @@ class Posted(Model):
                     streaming=False,
                     system=request.system,
                 )
-                answer = await self._once(route, codec, body, attempt)
+                answer = await self._once(route, codec, body, attempt, request.session_key)
             except ModelFailed as failed:
                 await attempt.finish(str(failed.failure))
                 failure = failed
@@ -645,7 +654,7 @@ class Posted(Model):
                 system=request.system,
             )
             try:
-                async for piece in self._once_streamed(route, codec, body, attempt):
+                async for piece in self._once_streamed(route, codec, body, attempt, request.session_key):
                     if not isinstance(piece, Delta):
                         await attempt.finish("ok")
                     if isinstance(piece, Delta):
@@ -661,7 +670,7 @@ class Posted(Model):
         assert failure is not None, "a loop with at least one attempt either answered or failed"
         raise failure
 
-    async def _once(self, route: Route, codec: Codec, body: bytes, attempt: Attempt) -> Reply:
+    async def _once(self, route: Route, codec: Codec, body: bytes, attempt: Attempt, session_key: str = "") -> Reply:
         """One request to one endpoint, as the answer or as the kind of trouble it met."""
         url = route.base.rstrip("/") + codec.endpoint
         async with niquests.AsyncSession() as session:
@@ -669,7 +678,7 @@ class Posted(Model):
                 response = await session.request(
                     "POST",
                     url,
-                    headers=route.wired(),
+                    headers=route.wired(session_key=session_key),
                     data=body,
                     timeout=route.timeout,
                     allow_redirects=False,
@@ -685,7 +694,7 @@ class Posted(Model):
             return codec.decode(await _content(response))
 
     async def _once_streamed(
-        self, route: Route, codec: Codec, body: bytes, attempt: Attempt
+        self, route: Route, codec: Codec, body: bytes, attempt: Attempt, session_key: str = ""
     ) -> AsyncIterator[Delta | Reply]:
         """One request, read as it arrives — the fragments first, and then the reply they make.
 
@@ -699,7 +708,7 @@ class Posted(Model):
                 response = await session.request(
                     "POST",
                     url,
-                    headers=route.wired(),
+                    headers=route.wired(session_key=session_key),
                     data=body,
                     timeout=route.timeout,
                     allow_redirects=False,

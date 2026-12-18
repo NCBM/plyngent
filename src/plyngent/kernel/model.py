@@ -239,11 +239,10 @@ class Request(Struct, frozen=True, kw_only=True):
     """Which model, as an id of that route's table. Empty is "this conversation never picked one", which
     the route answers with its own fallback until a model is always chosen.
     """
+    session_key: str = ""
+    """The conversation's stable opaque identity, sent in configured route session headers."""
     cache_key: str = ""
-    """The short stable key a provider's prefix cache is keyed on: the session, and the two
-    counters that say when its prompt moved. Built where the prompt is assembled,
-    because the numbers are facts about a session and a second place computing them could disagree.
-    """
+    """The key a provider's prefix cache is keyed on; the same conversation identity by default."""
 
 
 class Usage(Struct, frozen=True, kw_only=True):

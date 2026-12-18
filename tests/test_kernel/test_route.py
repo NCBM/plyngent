@@ -403,6 +403,43 @@ async def test_model_rules_resolve_concurrently_without_leaking(serve) -> None:
     assert "prompt_cache_key" not in by_model["plain-one"]
 
 
+async def test_session_headers_carry_the_conversation_identity(serve) -> None:
+    """Every configured session header gets the request's stable identity; model listings get none."""
+    site = serve()
+    base = site.says(_answered({}))
+    route = Route(
+        name="local",
+        dialect="chat-completions",
+        base=base,
+        models=(ModelEntry(name="m", caps=_caps()),),
+        session_headers=("x-opencode-session", "CommandCode-Session-Id"),
+    )
+    session_key = "550e8400-e29b-41d4-a716-446655440000"
+    request = Request(
+        messages=(User(text="hi"),),
+        route="local",
+        model="m",
+        session_key=session_key,
+        cache_key=session_key,
+    )
+
+    _ = await Posted(Routes([route])).respond(request)
+
+    assert site.headers[0]["x-opencode-session"] == session_key
+    assert site.headers[0]["commandcode-session-id"] == session_key
+    assert site.headers[0]["content-type"] == "application/json"
+
+    listing = serve()
+    listing_route = Route(
+        name="local",
+        dialect="chat-completions",
+        base=listing.says(listed("m")),
+        session_headers=("x-opencode-session",),
+    )
+    assert [one.name for one in await listing_route.listed()] == ["m"]
+    assert "x-opencode-session" not in listing.headers[0], "a catalogue listing belongs to no conversation"
+
+
 async def test_a_route_asks_its_endpoint_which_ids_it_has(serve) -> None:
     """A listing is one GET, and what comes back is ids in the order the endpoint gave them.
 

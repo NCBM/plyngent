@@ -301,6 +301,9 @@ async def test_the_cache_key_stays_with_the_session_as_its_prompt_moves(story_wi
     keys = [asked.cache_key for asked in story.requests()]
     assert len(keys) == 2 and len(set(keys)) == 1, "one conversation keeps one opaque key"
     assert keys[0] and "main" not in keys[0], "the provider key does not expose the local session name"
+    assert [asked.session_key for asked in story.requests()] == keys, (
+        "the request carries the same identity for headers"
+    )
     assert story.plan_epoch == 1, "the local prefix counter still records the compaction"
 
 
