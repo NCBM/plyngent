@@ -31,7 +31,7 @@ import pytest
 
 from plyngent.kernel.diagnostics import Location, TransportEvent, location
 from plyngent.kernel.failure import Failure, Retry
-from plyngent.kernel.lm import Caps, Route, Routes
+from plyngent.kernel.lm import Caps, PrefixCache, Route, Routes
 from plyngent.kernel.lm.caps import PromptUpdate, ToolUpdate
 from plyngent.kernel.lm.route import Listed, ModelEntry, Posted
 from plyngent.kernel.model import Assistant, Delta, ModelFailed, Part, Request, ToolDecl, User
@@ -292,6 +292,45 @@ def test_a_conversation_asks_for_a_model_and_the_route_answers_with_its_caps() -
     assert table.asking("one", "") is None, "and never having chosen one is still nothing to ask"
 
 
+async def test_a_model_can_override_the_routes_dialect_and_cache_policy(serve) -> None:
+    """One route speaks the route's protocol by default, and a model entry can change only its own."""
+    site = serve()
+    base = site.says(
+        Answer(
+            status=200,
+            body=b'{"status":"completed","output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"Done."}]}]}',
+        ),
+        _answered({}, say="chat"),
+    )
+    route = Route(
+        name="local",
+        dialect="chat-completions",
+        base=base,
+        prefix_cache=PrefixCache.IMPLICIT,
+        models=(
+            ModelEntry(name="resp", caps=_caps(), dialect="responses"),
+            ModelEntry(name="plain", caps=_caps(), prefix_cache=PrefixCache.NONE),
+        ),
+    )
+
+    ask_resp = route.asking("resp")
+    assert ask_resp is not None and ask_resp.dialect == "responses"
+    assert ask_resp.prefix_cache is PrefixCache.IMPLICIT, "an omitted cache policy stays the route's"
+    ask_plain = route.asking("plain")
+    assert ask_plain is not None and ask_plain.dialect == "chat-completions"
+    assert ask_plain.prefix_cache is PrefixCache.NONE, "and an explicit none overrides implicit"
+
+    model = Posted(Routes([route]))
+    _ = await model.respond(Request(route="local", model="resp", messages=(User(text="hi"),), cache_key="main:0:0"))
+    _ = await model.respond(Request(route="local", model="plain", messages=(User(text="hi"),), cache_key="main:0:0"))
+
+    assert site.asked == ["/responses", "/chat/completions"]
+    assert site.bodies[0]["model"] == "resp"
+    assert site.bodies[0]["prompt_cache_key"] == "main:0:0"
+    assert site.bodies[1]["model"] == "plain"
+    assert "prompt_cache_key" not in site.bodies[1]
+
+
 async def test_a_route_asks_its_endpoint_which_ids_it_has(serve) -> None:
     """A listing is one GET, and what comes back is ids in the order the endpoint gave them.
 
@@ -429,7 +468,14 @@ def test_what_the_endpoint_said_about_a_model_outranks_what_the_file_guessed() -
         name="one",
         dialect="messages",
         base="http://x",
-        models=(ModelEntry(name="small", caps=told),),
+        models=(
+            ModelEntry(
+                name="small",
+                caps=told,
+                dialect="responses",
+                prefix_cache=PrefixCache.NONE,
+            ),
+        ),
         unlisted=Caps(max_output=512),
     )
 
@@ -443,8 +489,12 @@ def test_what_the_endpoint_said_about_a_model_outranks_what_the_file_guessed() -
     assert described[0].caps.tool_update is ToolUpdate.IN_HISTORY, "what the endpoint answered, for an id it named"
     assert described[0].caps.prompt_update is PromptUpdate.IN_HISTORY, "and the same for its prompt"
     assert described[0].caps.max_output == 64, "and the room somebody chose for it is still there"
+    assert described[0].dialect == "responses" and described[0].prefix_cache is PrefixCache.NONE, (
+        "protocol and cache overrides survive a listing write-back"
+    )
     assert described[1].caps.tool_update is ToolUpdate.UNKNOWN, "a row that said nothing states nothing"
     assert described[1].caps.prompt_update is PromptUpdate.UNKNOWN, "neither of the two"
+    assert described[1].dialect == "" and described[1].prefix_cache is None, "fresh ids inherit the route"
 
 
 async def test_chat_needs_a_completion_marker_after_the_first_fragment(serve) -> None:

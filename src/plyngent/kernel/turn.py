@@ -991,7 +991,7 @@ class TurnRunner:
         self._table, self._executor = self._giving.table()
         route = ctx.host.routes.resolve(ctx.session.route)
         ask = None if route is None else route.asking(ctx.session.model)
-        spoken = None if route is None else route.codec()
+        spoken = None if ask is None else ask.codec()
         deferred = Deferral()
         if spoken is not None and ask is not None:
             deferred = decide(
@@ -1224,7 +1224,7 @@ class TurnRunner:
         an entry" true while a model still sees an image.
         """
         asked = ctx.host.routes.asking(ctx.session.route, ctx.session.model)
-        codec = None if asked is None else asked.route.codec()
+        codec = None if asked is None else asked.codec()
         if asked is None or not asked.caps.pictures or codec is None or not codec.pictures:
             return messages
         seen: list[AnyMessage] = []

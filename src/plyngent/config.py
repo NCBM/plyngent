@@ -488,6 +488,17 @@ class ModelFile(Struct, forbid_unknown_fields=True, kw_only=True):
     context_window: Annotated[int, msgspec.Meta(ge=0)] | msgspec.UnsetType = msgspec.UNSET
     stream: bool | msgspec.UnsetType = msgspec.UNSET
     tool_update: ToolUpdate | msgspec.UnsetType = msgspec.UNSET
+    dialect: str = ""
+    prefix_cache: PrefixCache | msgspec.UnsetType = msgspec.UNSET
+
+    def entry(self, name: str, fallback: Caps) -> ModelEntry:
+        """One model row as the kernel's value: caps and explicit protocol/cache overrides."""
+        return ModelEntry(
+            name=name,
+            caps=self.into_kernel(fallback),
+            dialect=self.dialect,
+            prefix_cache=None if self.prefix_cache is msgspec.UNSET else self.prefix_cache,
+        )
 
     def into_kernel(self, fallback: Caps) -> Caps:
         """One model's caps: what this row stated, and its route's row for every field it left out."""
@@ -617,9 +628,7 @@ class RouteFile(Struct, forbid_unknown_fields=True, kw_only=True):
             dialect=self.dialect,
             base=written or ("" if known is None else known.at(self.dialect)),
             secret=self.secret if self.secret.strip() else environment.get(named, ""),
-            models=tuple(
-                ModelEntry(name=model, caps=declared.into_kernel(fallback)) for model, declared in self.models.items()
-            ),
+            models=tuple(declared.entry(model, fallback) for model, declared in self.models.items()),
             unlisted=fallback,
             prefix_cache=self.prefix_cache,
             attempts=self.attempts,
@@ -879,7 +888,12 @@ def _models_table(models: tuple[ModelEntry, ...], defaults: Caps) -> Table:
     table = tomlkit.table()
     for one in models:
         entry = tomlkit.table()
-        _put(entry, _said_caps(one.caps, defaults))
+        said_caps = _said_caps(one.caps, defaults)
+        if one.dialect:
+            said_caps["dialect"] = one.dialect
+        if one.prefix_cache is not None:
+            said_caps["prefix_cache"] = str(one.prefix_cache)
+        _put(entry, said_caps)
         table[one.name] = entry
     return table
 
@@ -1025,11 +1039,19 @@ def _refused(parsed: ConfigFile, environment: Mapping[str, str]) -> None:
                 f"it speaks {said(codec.spells)}"
             )
             raise ConfigError(msg)
+        fallback = one.row(AgentFile() if parsed.agent is None else parsed.agent)
         for model, declared in one.models.items():
-            if declared.thinking is not msgspec.UNSET and type(declared.thinking) not in codec.spells:
+            model_codec = codec if not declared.dialect else codec_named(declared.dialect)
+            if model_codec is None:
                 msg = (
-                    f"model {model!r} of route {one.name!r} asks to think in a shape {codec.name!r} has no "
-                    f"word for; it speaks {said(codec.spells)}"
+                    f"model {model!r} of route {one.name!r} names the dialect {declared.dialect!r}, "
+                    "which this build does not speak"
+                )
+                raise ConfigError(msg)
+            if type(declared.into_kernel(fallback).thinking) not in model_codec.spells:
+                msg = (
+                    f"model {model!r} of route {one.name!r} asks to think in a shape {model_codec.name!r} has no "
+                    f"word for; it speaks {said(model_codec.spells)}"
                 )
                 raise ConfigError(msg)
         _provider_refused(one)
@@ -1079,9 +1101,12 @@ def _room_refused(one: RouteFile, codec: Codec, agent: AgentFile) -> None:
         )
         raise ConfigError(msg)
     for model, declared in one.models.items():
+        model_codec = codec if not declared.dialect else codec_named(declared.dialect)
+        if model_codec is None or model_codec.optional_room:
+            continue
         if declared.into_kernel(fallback).max_output == NO_LIMIT:
             msg = (
-                f"model {model!r} of route {one.name!r} asks for no limit on an answer, and {codec.name!r} "
+                f"model {model!r} of route {one.name!r} asks for no limit on an answer, and {model_codec.name!r} "
                 f"has no way to say one; state how much room an answer gets"
             )
             raise ConfigError(msg)

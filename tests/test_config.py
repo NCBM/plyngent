@@ -24,7 +24,7 @@ from plyngent.kernel.command import DEFAULT_COMMAND_DENYLIST, Nudge
 from plyngent.kernel.journal import DEFAULT_CHECKPOINT_ROWS
 from plyngent.kernel.lm import ToolCalls
 from plyngent.kernel.lm.caps import DEFAULT_MAX_OUTPUT, NO_LIMIT
-from plyngent.kernel.lm.route import Listed, Posted, RouteWeb
+from plyngent.kernel.lm.route import Listed, Posted, PrefixCache, RouteWeb
 from plyngent.kernel.lm.thinking import Adaptive, Budget, Effort, Level, Off, Toggle
 from plyngent.kernel.model import Request, User
 from plyngent.kernel.net.web import DEFAULT_TIMEOUT as WEB_TIMEOUT
@@ -456,6 +456,43 @@ def test_a_route_that_names_no_model_is_a_route_somebody_is_trying_out(tmp_path:
     assert route.unlisted.max_output == 512 and route.unlisted.context_window == 4096, (
         "and an id nobody described is asked with the file's own numbers"
     )
+
+
+def test_a_model_can_override_the_routes_dialect_and_cache_policy(tmp_path: Path) -> None:
+    path = _written(
+        tmp_path,
+        '[[route]]\nname = "one"\ndialect = "chat-completions"\nbase = "http://x"\nprefix_cache = "implicit"\n'
+        '\n[route.models."resp"]\nmax_output = 8\ndialect = "responses"\n'
+        '\n[route.models."plain"]\nmax_output = 8\nprefix_cache = "none"\n',
+    )
+
+    settings = config.load(path)
+    route = settings.routes.named("one")
+
+    assert route is not None
+    assert [(one.name, one.dialect, one.prefix_cache) for one in route.models] == [
+        ("resp", "responses", None),
+        ("plain", "", PrefixCache.NONE),
+    ]
+    resp = route.asking("resp")
+    plain = route.asking("plain")
+    assert resp is not None and resp.dialect == "responses" and resp.prefix_cache is PrefixCache.IMPLICIT
+    assert plain is not None and plain.dialect == "chat-completions" and plain.prefix_cache is PrefixCache.NONE
+
+    written = config.Writer(settings.source, settings.text).write_models(route.name, route.models, route.unlisted)
+    assert written.problem is None
+    assert config.load(path).routes.named("one") == route, "overrides survive a model write-back"
+
+
+def test_a_model_override_of_an_unknown_dialect_is_refused_by_name(tmp_path: Path) -> None:
+    path = _written(
+        tmp_path,
+        '[[route]]\nname = "one"\ndialect = "chat-completions"\nbase = "http://x"\n'
+        '\n[route.models."m"]\ndialect = "not-a-dialect"\n',
+    )
+
+    with pytest.raises(config.ConfigError, match="model 'm' of route 'one'"):
+        _ = config.load(path)
 
 
 def test_a_model_asking_for_a_shape_its_dialect_lacks_is_refused_by_name(tmp_path: Path) -> None:

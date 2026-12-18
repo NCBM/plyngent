@@ -135,6 +135,10 @@ class ModelEntry(Struct, frozen=True, kw_only=True):
 
     name: str
     caps: Caps
+    dialect: str = ""
+    """The protocol this model speaks, when it differs from the route's default."""
+    prefix_cache: PrefixCache | None = None
+    """This model's cache policy, when it differs from the route's; ``None`` inherits."""
 
 
 class Route(Struct, frozen=True, kw_only=True):
@@ -218,7 +222,10 @@ class Route(Struct, frozen=True, kw_only=True):
         if not model:
             return None
         found = next((one for one in self.models if one.name == model), None)
-        return Asking(route=self, model=model, caps=self.unlisted if found is None else found.caps)
+        caps = self.unlisted if found is None else found.caps
+        dialect = self.dialect if found is None or not found.dialect else found.dialect
+        cache = self.prefix_cache if found is None or found.prefix_cache is None else found.prefix_cache
+        return Asking(route=self, model=model, caps=caps, dialect=dialect, prefix_cache=cache)
 
     def wired(self) -> dict[str, str]:
         """Every header one request carries: the credential, the content type, and anything added."""
@@ -245,8 +252,19 @@ class Route(Struct, frozen=True, kw_only=True):
         the ones it has", and keeping an id the endpoint no longer lists would build a table that says a
         retired model is offered. A person who wants one kept writes it down again.
         """
-        known = {one.name: one.caps for one in self.models}
-        return tuple(ModelEntry(name=one.name, caps=_told(one, known.get(one.name, self.unlisted))) for one in offered)
+        known = {one.name: one for one in self.models}
+        described: list[ModelEntry] = []
+        for one in offered:
+            old = known.get(one.name)
+            described.append(
+                ModelEntry(
+                    name=one.name,
+                    caps=_told(one, self.unlisted if old is None else old.caps),
+                    dialect="" if old is None else old.dialect,
+                    prefix_cache=None if old is None else old.prefix_cache,
+                )
+            )
+        return tuple(described)
 
     async def listed(self, *, timeout: float | None = None) -> tuple[Listed, ...]:  # noqa: ASYNC109 — a read's deadline
         """The models this endpoint says it has, in the order it said them, with what it said about each.
@@ -414,6 +432,16 @@ class Asking(Struct, frozen=True, kw_only=True):
     """The id the request asks for, which is what the file's model tables are keyed by."""
     caps: Caps
     """What that model can do, as the caps anything downstream obeys."""
+    dialect: str
+    """The protocol this model speaks, after the route's default and the model's override."""
+    prefix_cache: PrefixCache
+    """How requests for this model ask for prefix reuse, after the route's default and the model's override."""
+
+    def codec(self) -> Codec | None:
+        """The codec for this model's effective dialect, or ``None`` when this build does not speak it."""
+        from plyngent.kernel.lm import codec_named
+
+        return codec_named(self.dialect)
 
 
 class Posted(Model):
@@ -435,8 +463,8 @@ class Posted(Model):
         and a setting that changed mid-turn takes effect at the next request — which is the boundary this
         method is called at.
         """
-        route, codec, body = self._prepared(request, streaming=False)
-        return await self._tried(route, codec, body, request)
+        route, codec, body, ask = self._prepared(request, streaming=False)
+        return await self._tried(route, codec, body, request, ask.dialect)
 
     @override
     def stream(self, request: Request) -> AsyncIterator[Delta | Reply]:
@@ -450,7 +478,7 @@ class Posted(Model):
         """
         return self._streamed(request)
 
-    def _prepared(self, request: Request, *, streaming: bool = True) -> tuple[Route, Codec, bytes]:
+    def _prepared(self, request: Request, *, streaming: bool = True) -> tuple[Route, Codec, bytes, Asking]:
         """The route that answers, the words it speaks, and the body to send — or why there is none.
 
         ``streaming`` is which of the two ways this request is being made. :meth:`stream` reads the answer
@@ -463,22 +491,23 @@ class Posted(Model):
         if route is None:
             msg = f"no route answers {request.route or 'this session'}, and this kernel has none by default"
             raise ModelFailed(Failure.MISSING, msg)
-        codec = route.codec()
-        if codec is None:
-            msg = f"route {route.name} names the dialect {route.dialect!r}, which this build does not speak"
-            raise ModelFailed(Failure.ARGS, msg)
         ask = route.asking(request.model)
         if ask is None:
             msg = f"no model is chosen for route {route.name}, so there is no id to carry"
             raise ModelFailed(Failure.MISSING, msg)
+        codec = ask.codec()
+        if codec is None:
+            msg = f"route {route.name} names the dialect {ask.dialect!r}, which this build does not speak"
+            raise ModelFailed(Failure.ARGS, msg)
         caps = replace(ask.caps, stream=streaming and ask.caps.stream and codec.sse)
         return (
             route,
             codec,
-            msgspec.json.encode(codec.encode(request, model=ask.model, caps=caps, cache=route.prefix_cache)),
+            msgspec.json.encode(codec.encode(request, model=ask.model, caps=caps, cache=ask.prefix_cache)),
+            ask,
         )
 
-    async def _tried(self, route: Route, codec: Codec, body: bytes, request: Request) -> Reply:
+    async def _tried(self, route: Route, codec: Codec, body: bytes, request: Request, dialect: str) -> Reply:
         """One attempt, and another while the kind of trouble is one the world can fix.
 
         The delays are the route's and the *decision* is the outcome table's: a timeout and a busy server
@@ -495,7 +524,7 @@ class Posted(Model):
                     body,
                     route=route.name,
                     model=request.model,
-                    dialect=route.dialect,
+                    dialect=dialect,
                     streaming=False,
                     system=request.system,
                 )
@@ -519,12 +548,11 @@ class Posted(Model):
         path follows, applied to the one thing that changes it: text that has already been shown cannot
         be unshown.
         """
-        route, codec, body = self._prepared(request)
+        route, codec, body, ask = self._prepared(request)
         # The same value ``_prepared`` folded into the body: whether this request asked for a stream at
         # all. Read twice, because the body is bytes by then.
-        ask = route.asking(request.model)
-        if ask is None or not ask.caps.stream or not codec.sse:
-            yield await self._tried(route, codec, body, request)
+        if not ask.caps.stream or not codec.sse:
+            yield await self._tried(route, codec, body, request, ask.dialect)
             return
         failure: ModelFailed | None = None
         for wait in (0.0, *route.attempts):
@@ -536,7 +564,7 @@ class Posted(Model):
                 body,
                 route=route.name,
                 model=request.model,
-                dialect=route.dialect,
+                dialect=ask.dialect,
                 streaming=True,
                 system=request.system,
             )
