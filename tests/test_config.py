@@ -238,6 +238,41 @@ def test_a_route_that_cannot_leave_the_field_out_may_not_ask_for_no_limit(tmp_pa
         _ = config.load(named)
 
 
+def test_rules_that_disagree_about_one_models_answer_are_refused(tmp_path: Path) -> None:
+    """Protocol and caps are checked after every matching row, because no row states the pair alone.
+
+    One rule names the protocol that needs an answer's room and another leaves the room to the endpoint:
+    either row is fine on its own, and the model they answer for is one no request could be made of.
+    """
+    path = _written(
+        tmp_path,
+        '[[route]]\nname = "one"\ndialect = "chat-completions"\nbase = "http://x"\n'
+        '\n[[route.model_rule]]\nmatch = ["*"]\ndialect = "messages"\nmax_output = 1234\n'
+        '\n[[route.model_rule]]\nmatch = ["*"]\nmax_output = 0\n'
+        '\n[route.models."m"]\n',
+    )
+
+    with pytest.raises(config.ConfigError, match="model 'm' of route 'one' asks for no limit"):
+        _ = config.load(path)
+
+
+def test_an_exact_model_can_answer_for_what_the_rules_leave_unsaid(tmp_path: Path) -> None:
+    """The same rules are fine for a model whose own row states the room they left to the endpoint."""
+    path = _written(
+        tmp_path,
+        '[[route]]\nname = "one"\ndialect = "chat-completions"\nbase = "http://x"\n'
+        '\n[[route.model_rule]]\nmatch = ["*"]\ndialect = "messages"\nmax_output = 1234\n'
+        '\n[[route.model_rule]]\nmatch = ["*"]\nmax_output = 0\n'
+        '\n[route.models."m"]\nmax_output = 64\n',
+    )
+
+    route = config.load(path).routes.named("one")
+
+    assert route is not None
+    asked = route.asking("m")
+    assert asked is not None and asked.dialect == "messages" and asked.caps.max_output == 64
+
+
 def test_a_model_overrides_the_global_output_ceiling(tmp_path: Path) -> None:
     """The file's default is what a model inherits, and a stated field is what that model gets."""
     path = _written(
@@ -992,10 +1027,11 @@ def test_a_provider_gives_the_whole_base_and_the_file_may_override_it(tmp_path: 
 
 
 def test_a_provider_gives_the_address_of_the_wire_the_route_speaks(tmp_path: Path) -> None:
-    """One vendor's model API is one address per wire, so a route gets the one its dialect answers at.
+    """One vendor's model API is one address per wire, so a request posts at its protocol's address.
 
     The Anthropic-compatible API sits a segment under the root the OpenAI-shaped wires share, so a route
-    speaking ``messages`` posts under that segment while its siblings post at the root.
+    speaking ``messages`` posts under that segment while its siblings post at the root. The route keeps
+    the platform's root, which is the address of the vendor's own endpoints.
     """
     path = _written(
         tmp_path,
@@ -1006,9 +1042,33 @@ def test_a_provider_gives_the_address_of_the_wire_the_route_speaks(tmp_path: Pat
 
     route = config.load(path, env={"KEY": "k"}).routes.named("local")
 
-    assert route is not None and route.base == "https://api.deepseek.com/anthropic", (
+    assert route is not None and route.base == "https://api.deepseek.com", "the platform's root, whole"
+    asked = route.asking("m")
+    assert asked is not None and asked.base == "https://api.deepseek.com/anthropic", (
         "the address of the wire this route speaks"
     )
+
+
+def test_a_models_dialect_override_takes_the_address_of_that_wire(tmp_path: Path) -> None:
+    """The protocol that finally applies chooses the address, whether a rule or a model row named it."""
+    path = _written(
+        tmp_path,
+        '[[route]]\nname = "local"\ndialect = "chat-completions"\nprovider = "deepseek"\n'
+        'secret_from_env = "KEY"\n'
+        '\n[route.models."claude"]\ndialect = "messages"\nmax_output = 8\n'
+        '\n[route.models."plain"]\nmax_output = 8\n'
+        '\n[[route.model_rule]]\nmatch = ["anthropic-*"]\ndialect = "messages"\n',
+    )
+
+    route = config.load(path, env={"KEY": "k"}).routes.named("local")
+
+    assert route is not None
+    claude = route.asking("claude")
+    plain = route.asking("plain")
+    ruled = route.asking("anthropic-one")
+    assert claude is not None and claude.base == "https://api.deepseek.com/anthropic", "talked to a model row"
+    assert plain is not None and plain.base == "https://api.deepseek.com", "talked to the vendor's root"
+    assert ruled is not None and ruled.base == "https://api.deepseek.com/anthropic", "talked to a rule"
 
 
 def test_a_route_with_no_base_and_no_provider_has_nowhere_to_post(tmp_path: Path) -> None:

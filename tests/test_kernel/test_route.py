@@ -377,6 +377,54 @@ async def test_model_rules_change_discovered_and_exact_requests(serve) -> None:
     assert site.bodies[1]["prompt_cache_key"] == "main:0:0"
 
 
+async def test_a_model_whose_rules_disagree_is_refused_before_any_request(serve) -> None:
+    """An id no row of the file describes is resolved at the request, and refused before it is sent."""
+    site = serve()
+    route = Route(
+        name="local",
+        dialect="chat-completions",
+        base=site.says(_answered({})),
+        model_rules=(
+            ModelRule(match=("*",), dialect="messages", caps=CapsOverride(max_output=1234)),
+            ModelRule(match=("*",), caps=CapsOverride(max_output=0)),
+        ),
+    )
+
+    with pytest.raises(ModelFailed) as caught:
+        _ = await Posted(Routes([route])).respond(
+            Request(messages=(User(text="hi"),), route="local", model="dynamic", cache_key="main:0:0")
+        )
+
+    assert caught.value.failure is Failure.ARGS, "a request no wire could carry is this build's to refuse"
+    assert "no way to say one" in caught.value.says, "and the sentence names the two rows that disagree"
+    assert site.bodies == [], "nothing was posted for the model"
+
+
+async def test_a_request_posts_at_the_address_its_models_protocol_answers_at(serve) -> None:
+    """A provider's wires sit at separate addresses, and the protocol after the overrides picks one."""
+    site = serve()
+    said = b'{"content":[{"type":"text","text":"done"}],"stop_reason":"end_turn","usage":{}}'
+    base = site.says(Answer(status=200, body=said), _answered({}))
+    route = Route(
+        name="local",
+        dialect="chat-completions",
+        base=base,
+        wires=(("messages", base + "/anthropic"),),
+        models=(ModelEntry(name="claude", caps=_caps(), dialect="messages", overrides=CapsOverride()),),
+    )
+    model = Posted(Routes([route]))
+
+    first = await model.respond(
+        Request(messages=(User(text="hi"),), route="local", model="claude", cache_key="main:0:0")
+    )
+    second = await model.respond(
+        Request(messages=(User(text="hi"),), route="local", model="plain", cache_key="main:0:0")
+    )
+
+    assert site.asked == ["/anthropic/messages", "/chat/completions"], "each protocol posts at its wire"
+    assert (first.text, second.text) == ("done", "hello")
+
+
 async def test_model_rules_resolve_concurrently_without_leaking(serve) -> None:
     """Two requests asking for different matching models keep their own rule results."""
     site = serve()

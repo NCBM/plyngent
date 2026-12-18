@@ -48,7 +48,7 @@ from plyngent.kernel.documents import KEEP_CHARS
 from plyngent.kernel.history import DEFAULT_HISTORY_LIMITS, HistoryLimits
 from plyngent.kernel.journal import DEFAULT_CHECKPOINT_ROWS
 from plyngent.kernel.lm import codec_named
-from plyngent.kernel.lm.caps import DEFAULT_MAX_OUTPUT, NO_LIMIT, Caps, PromptUpdate, ToolCalls, ToolUpdate
+from plyngent.kernel.lm.caps import DEFAULT_MAX_OUTPUT, Caps, PromptUpdate, ToolCalls, ToolUpdate
 from plyngent.kernel.lm.route import (
     DEFAULT_TIMEOUT,
     CapsOverride,
@@ -58,8 +58,9 @@ from plyngent.kernel.lm.route import (
     Route,
     Routes,
     RouteWeb,
+    trouble,
 )
-from plyngent.kernel.lm.thinking import Off, ThinkingSpec, said
+from plyngent.kernel.lm.thinking import Off, ThinkingSpec
 from plyngent.kernel.mcp.server import McpServer
 from plyngent.kernel.net.shipped import WEB_PROVIDERS, web_half
 from plyngent.kernel.net.web import DEFAULT_COUNT, Web
@@ -657,9 +658,10 @@ class RouteFile(Struct, forbid_unknown_fields=True, kw_only=True):
         that variable holds is read here and nowhere else — a route that went looking would be the second
         place that decides what this program talks to. The headers arrive as a table this file's order is
         read out of, into the tuple a request is sent with. The models arrive as a table of their own,
-        whose order is the order the list is read in. And ``base`` is the file's own address, or the
-        provider's address for the dialect this route speaks: what lands on the route is always a complete
-        one, and never an address this program finished.
+        whose order is the order the list is read in. And ``base`` is the file's own address, one for
+        every wire, or the provider's root with the address of each wire that sits apart beside it: a
+        request posts at whichever address its final protocol answers at, and never at one this program
+        finished.
 
         ``unlisted`` is the same row an id this table does not name is asked with, and it is :meth:`row`
         says: a route that describes no model at all is a route whose every id is asked with the route's
@@ -673,13 +675,15 @@ class RouteFile(Struct, forbid_unknown_fields=True, kw_only=True):
         written = self.base.strip()
         # A file that wrote a base keeps it whole, version segment and all, and nothing here appends to
         # one: an address that only sometimes carries its own version is an address nobody can read off
-        # the file. Otherwise the provider knows where its own endpoints are, which is one address per
-        # wire: a vendor's Anthropic-compatible API is a segment under the root its other wires answer at.
+        # the file. Otherwise the provider knows where its own endpoints are: its root for every wire, and
+        # the wire whose API sits elsewhere is named with the address it answers at — a vendor's
+        # Anthropic-compatible API is a segment under the root its other wires answer at.
         known = None if written else WEB_PROVIDERS.named(named_provider)
         route = Route(
             name=self.name,
             dialect=self.dialect,
-            base=written or ("" if known is None else known.at(self.dialect)),
+            base=written or ("" if known is None else known.base),
+            wires=() if known is None else known.wires,
             secret=self.secret if self.secret.strip() else environment.get(named, ""),
             models=tuple(declared.entry(model, fallback) for model, declared in self.models.items()),
             model_rules=tuple(rule.rule() for rule in self.model_rule),
@@ -1084,6 +1088,7 @@ def _refused(parsed: ConfigFile, environment: Mapping[str, str]) -> None:
     them belongs to *two* fields or to the file as a whole, which is why it is stated once, here, with the
     sentence a person reads.
     """
+    agent = AgentFile() if parsed.agent is None else parsed.agent
     seen: set[str] = set()
     for one in parsed.route:
         _once(one.name, seen, f"two routes are named {one.name!r}; a session's setting could mean either")
@@ -1091,33 +1096,19 @@ def _refused(parsed: ConfigFile, environment: Mapping[str, str]) -> None:
         if codec is None:
             msg = f"route {one.name!r} names the dialect {one.dialect!r}, which this build does not speak"
             raise ConfigError(msg)
-        if one.thinking is not msgspec.UNSET and type(one.thinking) not in codec.spells:
-            msg = (
-                f"route {one.name!r} asks to think in a shape {codec.name!r} has no word for; "
-                f"it speaks {said(codec.spells)}"
-            )
-            raise ConfigError(msg)
-        fallback = one.row(AgentFile() if parsed.agent is None else parsed.agent)
         for model, declared in one.models.items():
-            model_codec = codec if not declared.dialect else codec_named(declared.dialect)
-            if model_codec is None:
+            if declared.dialect and codec_named(declared.dialect) is None:
                 msg = (
                     f"model {model!r} of route {one.name!r} names the dialect {declared.dialect!r}, "
                     "which this build does not speak"
                 )
                 raise ConfigError(msg)
-            if type(declared.into_kernel(fallback).thinking) not in model_codec.spells:
-                msg = (
-                    f"model {model!r} of route {one.name!r} asks to think in a shape {model_codec.name!r} has no "
-                    f"word for; it speaks {said(model_codec.spells)}"
-                )
-                raise ConfigError(msg)
-        _rules_refused(one, codec)
+        _rules_refused(one)
         _provider_refused(one)
         _base_refused(one)
         _credential_refused(one, environment)
         _session_headers_refused(one)
-        _room_refused(one, codec, AgentFile() if parsed.agent is None else parsed.agent)
+        _capabilities_refused(one, one.into_kernel(environment, agent), codec)
     for name in parsed.web.engines if parsed.web is not None else ():
         _engine_refused(name)
     servers: set[str] = set()
@@ -1131,23 +1122,16 @@ def _refused(parsed: ConfigFile, environment: Mapping[str, str]) -> None:
         _server_refused(server, name)
 
 
-def _rules_refused(one: RouteFile, codec: Codec) -> None:
+def _rules_refused(one: RouteFile) -> None:
     """Refuse a model rule whose match or dialect cannot name a usable model."""
     for index, rule in enumerate(one.model_rule, 1):
         if not rule.match or any(not pattern for pattern in rule.match):
             msg = f"model rule {index} of route {one.name!r} has no match pattern for any model id"
             raise ConfigError(msg)
-        rule_codec = codec if not rule.dialect else codec_named(rule.dialect)
-        if rule_codec is None:
+        if rule.dialect and codec_named(rule.dialect) is None:
             msg = (
                 f"model rule {index} of route {one.name!r} names the dialect {rule.dialect!r}, "
                 "which this build does not speak"
-            )
-            raise ConfigError(msg)
-        if rule.thinking is not msgspec.UNSET and type(rule.thinking) not in rule_codec.spells:
-            msg = (
-                f"model rule {index} of route {one.name!r} asks to think in a shape {rule_codec.name!r} "
-                f"has no word for; it speaks {said(rule_codec.spells)}"
             )
             raise ConfigError(msg)
 
@@ -1184,41 +1168,26 @@ def _credential_refused(one: RouteFile, environment: Mapping[str, str]) -> None:
         raise ConfigError(msg)
 
 
-def _room_refused(one: RouteFile, codec: Codec, agent: AgentFile) -> None:
-    """Refuse a route that asks for no limit on a wire that requires one.
+def _capabilities_refused(one: RouteFile, route: Route, codec: Codec) -> None:
+    """Refuse a route or a model whose final protocol and caps disagree.
 
-    How much room an answer gets is a field ``chat`` and ``responses`` may leave out — the endpoint then
-    decides, which is what a person means by writing ``0`` — and ``messages`` requires. A file that asked
-    for none there would be a request refused on every turn of that conversation, so it is refused here,
-    naming the row that has to state a number.
+    Dialect and caps come from more than one row of the file, so what is checked is the pair after every
+    matching rule and the exact row have had their say: a rule naming the protocol beside another naming
+    the room is one model's answer. An id the file never names is resolved at request time, where the same
+    test answers it.
     """
-    fallback = one.row(agent)
-    if not codec.optional_room and fallback.max_output == NO_LIMIT:
-        msg = (
-            f"route {one.name!r} asks for no limit on an answer, and {codec.name!r} has no way to say one; "
-            f"state how much room an answer gets"
-        )
+    complaint = trouble(codec, route.unlisted)
+    if complaint is not None:
+        msg = f"route {one.name!r} {complaint}"
         raise ConfigError(msg)
-    for model, declared in one.models.items():
-        model_codec = codec if not declared.dialect else codec_named(declared.dialect)
-        if model_codec is None or model_codec.optional_room:
+    for model in route.models:
+        asked = route.asking(model.name)
+        model_codec = None if asked is None else asked.codec()
+        if asked is None or model_codec is None:
             continue
-        if declared.into_kernel(fallback).max_output == NO_LIMIT:
-            msg = (
-                f"model {model!r} of route {one.name!r} asks for no limit on an answer, and {model_codec.name!r} "
-                f"has no way to say one; state how much room an answer gets"
-            )
-            raise ConfigError(msg)
-    for index, rule in enumerate(one.model_rule, 1):
-        rule_codec = codec if not rule.dialect else codec_named(rule.dialect)
-        if rule_codec is None or rule_codec.optional_room:
-            continue
-        room = fallback.max_output if rule.max_output is msgspec.UNSET else rule.max_output
-        if room == NO_LIMIT:
-            msg = (
-                f"model rule {index} of route {one.name!r} asks for no limit on an answer, "
-                f"and {rule_codec.name!r} has no way to say one; state how much room an answer gets"
-            )
+        complaint = trouble(model_codec, asked.caps)
+        if complaint is not None:
+            msg = f"model {model.name!r} of route {one.name!r} {complaint}"
             raise ConfigError(msg)
 
 
@@ -1291,6 +1260,13 @@ def _provider_refused(one: RouteFile) -> None:
     if one.dialect not in known.dialects:
         msg = f"route {one.name!r} speaks {one.dialect!r}, and {name!r} answers in {' or '.join(known.dialects)}"
         raise ConfigError(msg)
+    for model, declared in one.models.items():
+        if declared.dialect and declared.dialect not in known.dialects:
+            msg = (
+                f"model {model!r} of route {one.name!r} speaks {declared.dialect!r}, and {name!r} answers in "
+                f"{' or '.join(known.dialects)}"
+            )
+            raise ConfigError(msg)
     for index, rule in enumerate(one.model_rule, 1):
         if rule.dialect and rule.dialect not in known.dialects:
             msg = (

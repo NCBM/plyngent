@@ -39,8 +39,9 @@ from msgspec.structs import replace
 
 from plyngent.kernel.diagnostics import Attempt, Debug
 from plyngent.kernel.failure import Failure, Retry
-from plyngent.kernel.lm.caps import Caps, PromptUpdate, ToolCalls, ToolUpdate
+from plyngent.kernel.lm.caps import NO_LIMIT, Caps, PromptUpdate, ToolCalls, ToolUpdate
 from plyngent.kernel.lm.codec import FAILURE_STATUS, as_dict, as_list, as_text, decoded, of_status, refused
+from plyngent.kernel.lm.thinking import said
 from plyngent.kernel.model import Delta, Model, ModelFailed
 from plyngent.kernel.toolresult import OUTCOMES
 
@@ -210,6 +211,9 @@ class Route(Struct, frozen=True, kw_only=True):
     """Which row of :data:`plyngent.kernel.lm.DIALECTS` writes and reads this endpoint's JSON."""
     base: str = ""
     """Where the endpoint lives, without the path: ``https://host/v1`` and the dialect adds its own."""
+    wires: tuple[tuple[str, str], ...] = ()
+    """Addresses a provider gave particular protocols, where one of its wires sits apart from :attr:`base`.
+    A protocol this table does not name answers at :attr:`base`."""
     secret: str = ""
     models: tuple[ModelEntry, ...] = ()
     """The models this endpoint offers, in the order the file listed them, each with what that one can do.
@@ -259,6 +263,13 @@ class Route(Struct, frozen=True, kw_only=True):
 
         return codec_named(self.dialect)
 
+    def at(self, dialect: str) -> str:
+        """Where this endpoint answers a request in *dialect*: that wire's address, or :attr:`base`."""
+        for wire, address in self.wires:
+            if wire == dialect:
+                return address
+        return self.base
+
     def asking(self, model: str) -> Asking | None:
         """This endpoint asked for *model*, as the three values one request is built from.
 
@@ -290,7 +301,7 @@ class Route(Struct, frozen=True, kw_only=True):
                 dialect = found.dialect
             if found.prefix_cache is not None:
                 cache = found.prefix_cache
-        return Asking(route=self, model=model, caps=caps, dialect=dialect, prefix_cache=cache)
+        return Asking(route=self, model=model, caps=caps, dialect=dialect, prefix_cache=cache, base=self.at(dialect))
 
     def wired(self, *, session_key: str = "") -> dict[str, str]:
         """Every header one request carries: configured headers, the session identity, and credentials.
@@ -380,7 +391,7 @@ class Route(Struct, frozen=True, kw_only=True):
         """
         seconds = self.timeout if timeout is None else timeout
         deadline = monotonic() + seconds
-        url = self.base.rstrip("/") + MODELS_PATH
+        url = self.at(self.dialect).rstrip("/") + MODELS_PATH
         found: list[Listed] = []
         seen: set[str] = set()
         after: str | None = None
@@ -519,6 +530,8 @@ class Asking(Struct, frozen=True, kw_only=True):
     """What that model can do, as the caps anything downstream obeys."""
     dialect: str
     """The protocol this model speaks, after the route's default and the model's override."""
+    base: str
+    """Where this model's request is posted: the route's address for that protocol after the overrides."""
     prefix_cache: PrefixCache
     """How requests for this model ask for prefix reuse, after the route's default and the model's override."""
 
@@ -527,6 +540,24 @@ class Asking(Struct, frozen=True, kw_only=True):
         from plyngent.kernel.lm import codec_named
 
         return codec_named(self.dialect)
+
+
+def trouble(codec: Codec, caps: Caps) -> str | None:
+    """What *codec* cannot say about *caps*, as the words a person reads, or ``None`` when it can.
+
+    A dialect and the caps come from different rows of a file — a rule may name the protocol and another the
+    room — so what is checked is the pair after every matching row has had its say, never one row alone.
+    That is why one function answers the question wherever it is asked: where a file is read, and where a
+    request for an id no file describes is prepared.
+    """
+    if type(caps.thinking) not in codec.spells:
+        return f"asks to think in a shape {codec.name!r} has no word for; it speaks {said(codec.spells)}"
+    if not codec.optional_room and caps.max_output == NO_LIMIT:
+        return (
+            f"asks for no limit on an answer, and {codec.name!r} has no way to say one; "
+            f"state how much room an answer gets"
+        )
+    return None
 
 
 class Posted(Model):
@@ -549,7 +580,7 @@ class Posted(Model):
         method is called at.
         """
         route, codec, body, ask = self._prepared(request, streaming=False)
-        return await self._tried(route, codec, body, request, ask.dialect)
+        return await self._tried(route, codec, body, request, ask.dialect, ask.base)
 
     @override
     def stream(self, request: Request) -> AsyncIterator[Delta | Reply]:
@@ -584,6 +615,13 @@ class Posted(Model):
         if codec is None:
             msg = f"route {route.name} names the dialect {ask.dialect!r}, which this build does not speak"
             raise ModelFailed(Failure.ARGS, msg)
+        complaint = trouble(codec, ask.caps)
+        if complaint is not None:
+            msg = f"model {ask.model!r} of route {route.name} {complaint}"
+            raise ModelFailed(Failure.ARGS, msg)
+        if not ask.base.strip():
+            msg = f"route {route.name} has no address for the protocol {ask.dialect!r}"
+            raise ModelFailed(Failure.ARGS, msg)
         caps = replace(ask.caps, stream=streaming and ask.caps.stream and codec.sse)
         return (
             route,
@@ -592,7 +630,7 @@ class Posted(Model):
             ask,
         )
 
-    async def _tried(self, route: Route, codec: Codec, body: bytes, request: Request, dialect: str) -> Reply:
+    async def _tried(self, route: Route, codec: Codec, body: bytes, request: Request, dialect: str, base: str) -> Reply:
         """One attempt, and another while the kind of trouble is one the world can fix.
 
         The delays are the route's and the *decision* is the outcome table's: a timeout and a busy server
@@ -613,7 +651,7 @@ class Posted(Model):
                     streaming=False,
                     system=request.system,
                 )
-                answer = await self._once(route, codec, body, attempt, request.session_key)
+                answer = await self._once(route, codec, body, attempt, base=base, session_key=request.session_key)
             except ModelFailed as failed:
                 await attempt.finish(str(failed.failure))
                 failure = failed
@@ -637,7 +675,7 @@ class Posted(Model):
         # The same value ``_prepared`` folded into the body: whether this request asked for a stream at
         # all. Read twice, because the body is bytes by then.
         if not ask.caps.stream or not codec.sse:
-            yield await self._tried(route, codec, body, request, ask.dialect)
+            yield await self._tried(route, codec, body, request, ask.dialect, ask.base)
             return
         failure: ModelFailed | None = None
         for wait in (0.0, *route.attempts):
@@ -654,7 +692,9 @@ class Posted(Model):
                 system=request.system,
             )
             try:
-                async for piece in self._once_streamed(route, codec, body, attempt, request.session_key):
+                async for piece in self._once_streamed(
+                    route, codec, body, attempt, base=ask.base, session_key=request.session_key
+                ):
                     if not isinstance(piece, Delta):
                         await attempt.finish("ok")
                     if isinstance(piece, Delta):
@@ -670,9 +710,11 @@ class Posted(Model):
         assert failure is not None, "a loop with at least one attempt either answered or failed"
         raise failure
 
-    async def _once(self, route: Route, codec: Codec, body: bytes, attempt: Attempt, session_key: str = "") -> Reply:
+    async def _once(
+        self, route: Route, codec: Codec, body: bytes, attempt: Attempt, *, base: str, session_key: str = ""
+    ) -> Reply:
         """One request to one endpoint, as the answer or as the kind of trouble it met."""
-        url = route.base.rstrip("/") + codec.endpoint
+        url = base.rstrip("/") + codec.endpoint
         async with niquests.AsyncSession() as session:
             try:
                 response = await session.request(
@@ -694,7 +736,7 @@ class Posted(Model):
             return codec.decode(await _content(response))
 
     async def _once_streamed(
-        self, route: Route, codec: Codec, body: bytes, attempt: Attempt, session_key: str = ""
+        self, route: Route, codec: Codec, body: bytes, attempt: Attempt, *, base: str, session_key: str = ""
     ) -> AsyncIterator[Delta | Reply]:
         """One request, read as it arrives — the fragments first, and then the reply they make.
 
@@ -702,7 +744,7 @@ class Posted(Model):
         one piece, with a status, and it is read the way a plain request's refusal is. What arrives in
         frames is only what arrived because the request was accepted.
         """
-        url = route.base.rstrip("/") + codec.endpoint
+        url = base.rstrip("/") + codec.endpoint
         async with niquests.AsyncSession() as session:
             try:
                 response = await session.request(
