@@ -520,6 +520,7 @@ async def test_a_retry_asks_again_and_repeats_no_call(story_with: Scripted) -> N
         calling("write_file", {"path": "notes.txt", "content": "one"}),
         Failing(Failure.TIMEOUT, "nobody answered"),
         text("asked again"),
+        turn=Turn(retry_depth=0),
     )
     await story.require("fs")
 
@@ -605,6 +606,13 @@ async def test_a_turn_asks_again_for_a_cut_answer_unless_it_was_told_not_to(stor
     assert "Turn 1 answer was cut short (length)" in story.screen()
 
 
+@pytest.fixture
+def short_retry(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep the real cancellable wait for stories that run through the retry."""
+    monkeypatch.setattr("plyngent.kernel.retry.FIRST", 0.1)
+
+
+@pytest.mark.usefixtures("short_retry")
 async def test_a_failure_the_world_may_lift_is_asked_again_after_a_wait(story_with: Scripted) -> None:
     """A turn that could not reach the model is tried again, and the wait is said before it starts.
 
@@ -614,14 +622,14 @@ async def test_a_failure_the_world_may_lift_is_asked_again_after_a_wait(story_wi
     story = await story_with(Failing(Failure.BUSY, "local answered 429: slow down"), text("it worked"))
 
     await story.type("a thought")
-    await story.until("Turn 2 auto-retry 1/4 in 5s")
+    await story.until("Turn 2 auto-retry 1/4 in 0.1s")
     await story.finished(2, patience=15)
 
     assert story.screen() == (
         "Turn 1 started (chat)",
         "Turn 1 failed (busy): local answered 429: slow down",
         "Turn 2 started (retry)",
-        "Turn 2 auto-retry 1/4 in 5s",
+        "Turn 2 auto-retry 1/4 in 0.1s",
         "it worked",
         "Turn 2 finished",
     ), "the failure, the retry and the wait it sits through, in the order a person reads them"
@@ -629,6 +637,7 @@ async def test_a_failure_the_world_may_lift_is_asked_again_after_a_wait(story_wi
     assert first.messages == second.messages, "the retry adds no line of its own"
 
 
+@pytest.mark.usefixtures("short_retry")
 async def test_a_connection_the_wire_dropped_is_asked_again(story_with: Scripted) -> None:
     """A connection that never opened is the world's answer too, so the turn is asked again as it was.
 
@@ -640,7 +649,7 @@ async def test_a_connection_the_wire_dropped_is_asked_again(story_with: Scripted
     )
 
     await story.type("a thought")
-    await story.until("Turn 2 auto-retry 1/4 in 5s")
+    await story.until("Turn 2 auto-retry 1/4 in 0.1s")
     await story.finished(2, patience=15)
 
     assert "Turn 1 failed (network): local could not be reached: connection reset" in story.screen()
@@ -648,6 +657,7 @@ async def test_a_connection_the_wire_dropped_is_asked_again(story_with: Scripted
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="sh is a POSIX shell")
+@pytest.mark.usefixtures("short_retry")
 async def test_a_retry_does_not_make_a_call_that_already_ran(story_with: Scripted) -> None:
     """The turn that is asked again reads the chain it left, and the call in it is not made a second time.
 
@@ -663,7 +673,7 @@ async def test_a_retry_does_not_make_a_call_that_already_ran(story_with: Scripte
 
     await story.type("leave a note")
     await story.answer("y")
-    await story.until("Turn 2 auto-retry 1/4 in 5s")
+    await story.until("Turn 2 auto-retry 1/4 in 0.1s")
     await story.finished(2, patience=15)
 
     assert (story.workspace / "count.txt").read_text() == "one\n", "the command ran once"
