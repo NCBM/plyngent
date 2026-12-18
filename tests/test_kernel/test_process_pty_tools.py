@@ -8,7 +8,6 @@ human channel, which is not a thing to invent for one test.
 
 from __future__ import annotations
 
-import sys
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, cast
 
@@ -30,6 +29,7 @@ from plyngent.kernel.tools.process import pty
 from plyngent.kernel.toolspec import Res
 from plyngent.kernel.workspace import Workspace
 from plyngent.wire.ask import AnyAnswer, AnyAsk, AskSite
+from tests import terminal_programs as programs
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
@@ -38,8 +38,6 @@ if TYPE_CHECKING:
     from plyngent.kernel.access import AccessMode
     from plyngent.kernel.session import TurnCtx
     from plyngent.kernel.toolresult import ToolResult
-
-pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="POSIX fork PTY")
 
 
 @dataclass(frozen=True)
@@ -132,7 +130,7 @@ def _body(result: ToolResult) -> str:
 
 async def test_with_nobody_to_ask_a_live_session_is_not_written_to(tmp_path, registry: PtyRegistry) -> None:
     ctx = _env(tmp_path, registry)
-    opened = await pty.open_pty(ctx, pty.OpenPtyArgs(command=["cat"]))
+    opened = await pty.open_pty(ctx, pty.OpenPtyArgs(command=programs.live()))
     assert opened.status is Status.OK, opened.summary
     session_id = int(_body(opened).split("session_id=")[1].splitlines()[0])
 

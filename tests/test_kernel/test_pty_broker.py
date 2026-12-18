@@ -11,7 +11,6 @@ from __future__ import annotations
 import asyncio
 import os
 import signal
-import sys
 from typing import TYPE_CHECKING
 
 import pytest
@@ -22,13 +21,12 @@ from plyngent.kernel.failure import Failure
 from plyngent.kernel.host import Host
 from plyngent.kernel.pty.broker import PtyBroker
 from plyngent.kernel.pty.errors import PtyError
+from tests import terminal_programs as programs
 
 if TYPE_CHECKING:
     from pathlib import Path
 
-pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="POSIX fork PTY")
-
-_SHELL = ["/bin/sh", "-c", "echo ready; sleep 300"]
+_SHELL = programs.ready()
 
 
 def _broker_key() -> ComponentKey:
@@ -63,7 +61,7 @@ async def test_a_broker_that_dies_is_replaced_and_its_sessions_go_with_it(tmp_pa
         dead = _broker(installed.assembly)
         pid = dead.pid
         assert pid is not None
-        os.kill(pid, signal.SIGKILL)
+        os.kill(pid, getattr(signal, "SIGKILL", signal.SIGTERM))
 
         def replaced() -> bool:
             try:
@@ -86,7 +84,7 @@ async def test_a_broker_that_dies_is_replaced_and_its_sessions_go_with_it(tmp_pa
             _ = await host.pty.read(session.session_id)
         assert unknown.value.failure is Failure.MISSING, "said once, and afterwards it is just an unknown id"
 
-        again = await host.pty.open(["/bin/sh", "-c", "read line; exit 7"], cwd=tmp_path)
+        again = await host.pty.open(programs.reading_line_then_exiting(7), cwd=tmp_path)
         assert again.epoch == replacement.epoch, "the host opens terminals on the generation that is there now"
         _ = await host.pty.write(again.session_id, "done\n")
         await _until(lambda: not again.alive)

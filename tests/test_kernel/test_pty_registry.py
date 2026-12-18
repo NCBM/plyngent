@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import re
 import sys
 import threading
 
@@ -20,10 +21,15 @@ from plyngent.kernel.model import ModelChannel
 from plyngent.kernel.pty.broker import PtyBroker
 from plyngent.kernel.pty.errors import PtyError
 from plyngent.kernel.pty.registry import PtyRegistry
+from tests import terminal_programs as programs
 
-pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="POSIX fork PTY")
+_SHELL = programs.ready()
+_ANSI = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
 
-_SHELL = ["/bin/sh", "-c", "echo ready; sleep 300"]
+
+def _plain(text: str) -> str:
+    """The terminal stream without the control sequences ConPTY wraps it in."""
+    return _ANSI.sub("", text)
 
 
 def _key(klass: type[Host | PtyRegistry], instance: str) -> ComponentKey:
@@ -104,12 +110,13 @@ async def test_the_registry_answers_for_the_children_it_has(tmp_path) -> None:
     assert isinstance(a, Host)
 
     first = await a.pty.open(_SHELL, cwd=tmp_path)
-    second = await a.pty.open(["/bin/sh", "-c", "sleep 300"], cwd=tmp_path)
+    second = await a.pty.open(programs.sleeping(), cwd=tmp_path)
 
     assert first.session_id != second.session_id
     assert a.pty.count() == 2
-    assert first.pid is not None and second.pid is not None
-    assert first.pid != second.pid
+    if sys.platform != "win32":
+        assert first.pid is not None and second.pid is not None
+        assert first.pid != second.pid
     assert a.pty.get(first.session_id) is first
 
     done = await assembly.stop(*assembly.keys())
@@ -144,14 +151,17 @@ async def test_bytes_go_through_and_are_raw(tmp_path) -> None:
     a = assembly.instance(host_a)
     assert isinstance(a, Host)
 
-    session = await a.pty.open(["/bin/cat"], cwd=tmp_path)
+    session = await a.pty.open(programs.copying_stdin(), cwd=tmp_path)
     await a.pty.write(session.session_id, "hello\n")
     read = await a.pty.read(session.session_id, wait_seconds=5.0, until="hello")
 
     assert read.matched
     assert "hello" in read.data
     # Escape sequences are the renderer's business: the registry hands back what the child wrote.
-    assert read.data == "hello\r\n"
+    if sys.platform == "win32":
+        assert "\x1b" in read.data, "ConPTY control sequences stay in the raw stream"
+    else:
+        assert read.data == "hello\r\n"
 
     closed = await a.pty.close(session.session_id)
     assert closed.closed
@@ -176,7 +186,7 @@ async def test_a_session_that_talked_too_much_keeps_the_newest_of_it(tmp_path) -
     a = assembly.instance(host_a)
     assert isinstance(a, Host)
 
-    session = await a.pty.open(["/bin/sh", "-c", "yes zz | head -c 200000; echo MARK"], cwd=tmp_path)
+    session = await a.pty.open(programs.flooding("zz", repeat=100_000, mark="MARK\n"), cwd=tmp_path)
     for _ in range(500):
         if not session.alive:
             break
@@ -185,7 +195,9 @@ async def test_a_session_that_talked_too_much_keeps_the_newest_of_it(tmp_path) -
     read = await a.pty.read(session.session_id, max_bytes=4096, wait_seconds=0.0)
 
     assert read.matched is False, "no substring was asked for"
-    assert read.data.endswith("MARK\r\n"), "the window kept the newest of it, and the end is the newest"
+    assert _plain(read.data).rstrip("\r\n").endswith("MARK"), (
+        "the window kept the newest of it, and the end is the newest"
+    )
     assert len(read.data) <= 1024, "and it is the window: nothing older than its size survived"
     assert read.dropped > 100_000, "what nobody will see is counted, not lost silently"
     assert read.truncated and not read.alive and read.exit_code == 0, "the child is done, and the read says so"
@@ -211,17 +223,18 @@ async def test_reading_less_than_the_window_loses_nothing(tmp_path) -> None:
     a = assembly.instance(host_a)
     assert isinstance(a, Host)
 
-    session = await a.pty.open(["/bin/sh", "-c", "sleep 0.2; printf abcdefgh; sleep 300"], cwd=tmp_path)
+    session = await a.pty.open(programs.saying("abcdefgh", delay=0.2, end=""), cwd=tmp_path)
     said = ""
     for _ in range(10):
-        bite = await a.pty.read(session.session_id, max_bytes=3, wait_seconds=5.0)
+        wait = 0.0 if "abcdefgh" in _plain(said) else 5.0
+        bite = await a.pty.read(session.session_id, max_bytes=3, wait_seconds=wait)
         if not bite.data:
             break
         assert len(bite.data) <= 3
         assert bite.dropped == 0, "a window larger than the bites loses nothing"
         said += bite.data
 
-    assert said == "abcdefgh", "the whole stream, in the order it was said"
+    assert _plain(said).rstrip("\r\n") == "abcdefgh", "the whole stream, in the order it was said"
 
     done = await assembly.stop(*assembly.keys())
     assert done.ok, done.failed
@@ -241,8 +254,8 @@ async def test_two_sessions_are_read_at_the_same_time(tmp_path) -> None:
     a = assembly.instance(host_a)
     assert isinstance(a, Host)
 
-    one = await a.pty.open(["/bin/sh", "-c", "sleep 0.3; echo one"], cwd=tmp_path)
-    two = await a.pty.open(["/bin/sh", "-c", "sleep 0.3; echo two"], cwd=tmp_path)
+    one = await a.pty.open(programs.saying("one", delay=0.3), cwd=tmp_path)
+    two = await a.pty.open(programs.saying("two", delay=0.3), cwd=tmp_path)
 
     first, second = await asyncio.gather(
         a.pty.read(one.session_id, wait_seconds=5.0, until="one"),
@@ -256,6 +269,7 @@ async def test_two_sessions_are_read_at_the_same_time(tmp_path) -> None:
     assert done.ok, done.failed
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="a ConPTY read waits on its own thread")
 async def test_a_read_does_not_leave_a_thread_behind(tmp_path) -> None:
     """R1 验收 4: a read parks the loop on the master fd.
 
@@ -294,7 +308,8 @@ async def test_shutdown_takes_the_children_with_it(tmp_path) -> None:
     session = await a.pty.open(_SHELL, cwd=tmp_path)
     pty = a.pty
     pid = session.pid
-    assert pid is not None
+    if sys.platform != "win32":
+        assert pid is not None
 
     done = await assembly.stop(*assembly.keys())
 
@@ -316,7 +331,9 @@ async def test_a_second_reader_is_refused(tmp_path) -> None:
     a = assembly.instance(host_a)
     assert isinstance(a, Host)
 
-    session = await a.pty.open(["/bin/cat"], cwd=tmp_path)
+    session = await a.pty.open(programs.copying_stdin(), cwd=tmp_path)
+    if sys.platform == "win32":
+        _ = await a.pty.read(session.session_id, max_bytes=64, wait_seconds=0.5)
     holding = asyncio.create_task(a.pty.read(session.session_id, wait_seconds=5.0))
     await asyncio.sleep(0)
 

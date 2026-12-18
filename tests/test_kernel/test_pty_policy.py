@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import sys
 from typing import TYPE_CHECKING
 
 import pytest
@@ -15,14 +14,13 @@ from plyngent.kernel.pty.broker import PtyBroker
 from plyngent.kernel.pty.errors import PtyError
 from plyngent.kernel.pty.policy import PtyPolicy, room_for_session
 from plyngent.kernel.pty.registry import PtyRegistry, PtySession
+from tests import terminal_programs as programs
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Awaitable, Callable
     from pathlib import Path
 
-pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="POSIX fork PTY")
-
-_SHELL = ["/bin/sh", "-c", "echo ready; sleep 300"]
+_SHELL = programs.ready()
 
 
 def _session(*, session_id: int = 1, alive: bool = True, closed: bool = False) -> PtySession:
