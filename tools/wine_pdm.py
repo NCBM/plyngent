@@ -20,7 +20,7 @@ Usage:
 
 Environment:
   PLYNGENT_SRC, PLYNGENT_WINE_BASE, PLYNGENT_WINEPREFIX, PLYNGENT_WINEDEBUG
-  WIN_PYTHON (short uv request, default 3.14), WIN_UV_VERSION
+  WIN_PYTHON (short uv request, default 3.14), WIN_UV_VERSION, WIN_GIT_VERSION
 """
 
 from __future__ import annotations
@@ -38,6 +38,7 @@ from tools.wine_env import (  # noqa: E402  # the script works both from its dir
     WineLayout,
     ensure_pdm_bootstrap,
     ensure_prefix,
+    ensure_windows_git,
     ensure_windows_python,
     ensure_windows_uv,
     find_project_venv_scripts,
@@ -64,6 +65,7 @@ def cmd_setup(layout: WineLayout, env: dict[str, str], _args: list[str]) -> int:
     require_cmds("wine", "wineboot")
     ensure_prefix(layout, env)
     ensure_windows_uv(layout)
+    ensure_windows_git(layout)
     ensure_windows_python(layout, env)
     ensure_pdm_bootstrap(layout, env)
     refresh_project_view(layout)
@@ -160,6 +162,7 @@ def cmd_shell(layout: WineLayout, _env: dict[str, str], _args: list[str]) -> int
     _out(f"WIN_PYTHON={layout.win_python_host}")
     _out(f"WIN_UV={layout.uv_exe}")
     _out(f"WIN_PDM={layout.pdm_exe}")
+    _out(f"WIN_GIT={layout.git_exe}")
     _out("")
     _out("# Typical flow:")
     _out("#   python tools/wine_pdm.py setup")

@@ -1,4 +1,4 @@
-"""Isolated Wine, Windows uv, Python and PDM paths for this project.
+"""Isolated Wine, Windows uv, Python, PDM and Git paths for this project.
 
 Every location derives from this file's path or an environment override. The host project virtualenv and
 the locked dependency files stay untouched.
@@ -18,6 +18,7 @@ from urllib.request import urlretrieve
 
 DEFAULT_WIN_PYTHON = "3.14"
 DEFAULT_WIN_UV_VERSION = "0.11.28"
+DEFAULT_WIN_GIT_VERSION = "2.56.1.windows.2"
 VIEW_LINKS = (
     "src",
     "tests",
@@ -83,8 +84,10 @@ class WineLayout:
     uv_cache: Path
     uv_tools: Path
     pdm_bootstrap: Path
+    git_dir: Path
     win_python: str
     win_uv_version: str
+    win_git_version: str
 
     @classmethod
     def from_env(cls) -> WineLayout:
@@ -102,8 +105,10 @@ class WineLayout:
             uv_cache=base / "uv-cache",
             uv_tools=base / "uv-tools",
             pdm_bootstrap=base / "venv-pdm",
+            git_dir=base / "git",
             win_python=os.environ.get("WIN_PYTHON", DEFAULT_WIN_PYTHON),
             win_uv_version=os.environ.get("WIN_UV_VERSION", DEFAULT_WIN_UV_VERSION),
+            win_git_version=os.environ.get("WIN_GIT_VERSION", DEFAULT_WIN_GIT_VERSION),
         )
 
     def find_win_python_host(self) -> Path | None:
@@ -140,6 +145,10 @@ class WineLayout:
         return self.bin_dir / "uvx.exe"
 
     @property
+    def git_exe(self) -> Path:
+        return self.git_dir / "cmd" / "git.exe"
+
+    @property
     def pdm_exe(self) -> Path:
         return self.pdm_bootstrap / "Scripts" / "pdm.exe"
 
@@ -157,6 +166,10 @@ class WineLayout:
         env["UV_PYTHON_INSTALL_DIR"] = to_wine_z(self.uv_python)
         env["UV_TOOL_DIR"] = to_wine_z(self.uv_tools)
         env["PDM_IGNORE_SAVED_PYTHON"] = "1"
+        git_paths = [to_wine_z(self.git_dir / part) for part in ("cmd", "mingw64/bin", "usr/bin")]
+        if existing := env.get("WINEPATH", ""):
+            git_paths.insert(0, existing)
+        env["WINEPATH"] = ";".join(git_paths)
         env["PLYNGENT_SRC"] = str(self.src)
         env["PLYNGENT_WINE_BASE"] = str(self.base)
         return env
@@ -198,6 +211,24 @@ def ensure_windows_uv(layout: WineLayout) -> None:
         archive.extractall(layout.bin_dir)
     if not layout.uv_exe.is_file():
         msg = f"uv.exe missing after extract: {layout.uv_exe}"
+        raise RuntimeError(msg)
+
+
+def ensure_windows_git(layout: WineLayout) -> None:
+    """Fetch the 64-bit MinGit archive and unpack it beside the Windows tooling."""
+    if layout.git_exe.is_file():
+        return
+    _say_err(f"Fetching MinGit {layout.win_git_version} ...")
+    layout.git_dir.mkdir(parents=True, exist_ok=True)
+    tag = layout.win_git_version.removeprefix("v")
+    asset = tag.replace(".windows.", ".")
+    url = f"https://github.com/git-for-windows/git/releases/download/v{tag}/MinGit-{asset}-64-bit.zip"
+    zip_path = layout.base / "mingit.zip"
+    _ = urlretrieve(url, zip_path)
+    with zipfile.ZipFile(zip_path) as archive:
+        archive.extractall(layout.git_dir)
+    if not layout.git_exe.is_file():
+        msg = f"git.exe missing after extract: {layout.git_exe}"
         raise RuntimeError(msg)
 
 
