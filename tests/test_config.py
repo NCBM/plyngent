@@ -23,7 +23,7 @@ from plyngent.__main__ import main
 from plyngent.kernel.command import DEFAULT_COMMAND_DENYLIST, Nudge
 from plyngent.kernel.journal import DEFAULT_CHECKPOINT_ROWS
 from plyngent.kernel.lm import ToolCalls
-from plyngent.kernel.lm.caps import DEFAULT_MAX_OUTPUT, NO_LIMIT
+from plyngent.kernel.lm.caps import DEFAULT_MAX_OUTPUT, NO_LIMIT, PromptUpdate, ToolUpdate
 from plyngent.kernel.lm.route import Listed, Posted, PrefixCache, RouteWeb
 from plyngent.kernel.lm.thinking import Adaptive, Budget, Effort, Level, Off, Toggle
 from plyngent.kernel.model import Request, User
@@ -648,6 +648,62 @@ def test_a_program_wide_shape_a_wire_cannot_spell_asks_nothing_on_that_route(tmp
     assert levels is not None and levels.unlisted.thinking == Effort(level=Level.HIGH), (
         "and the wire that has the word is asked it"
     )
+
+
+def test_a_write_back_keeps_a_field_a_model_states_beside_a_rule(tmp_path: Path) -> None:
+    """A number equal to the route's own is still that model's word, because a rule would take the field.
+
+    The write-back compares nothing here: an id that states a field writes it, so reading the file again
+    finds the same id asked with the number somebody wrote for it, whatever the rules matching it say.
+    """
+    path = _written(
+        tmp_path,
+        '[[route]]\nname = "local"\ndialect = "messages"\nbase = "http://x"\n'
+        '\n[[route.model_rule]]\nmatch = ["*"]\nmax_output = 1024\n'
+        f'\n[route.models."small"]\nmax_output = {DEFAULT_MAX_OUTPUT}\n',
+    )
+    settings = config.load(path)
+    route = settings.routes.named("local")
+    assert route is not None
+    asserted = route.asking("small")
+    assert asserted is not None and asserted.caps.max_output == DEFAULT_MAX_OUTPUT
+
+    written = config.Writer(settings.source, settings.text).write_models(route.name, route.models, route.unlisted)
+
+    assert written.problem is None
+    again = config.load(path).routes.named("local")
+    assert again is not None
+    small = again.asking("small")
+    other = again.asking("other")
+    assert small is not None and small.caps.max_output == DEFAULT_MAX_OUTPUT, "the model keeps its own number"
+    assert other is not None and other.caps.max_output == 1024, "and the rule still answers for every other id"
+
+
+def test_a_listing_s_prompt_fact_is_written_down_and_read_back(tmp_path: Path) -> None:
+    """The two facts a listing states about a model are the file's to keep once an id is discovered.
+
+    Both halves survive a write-back: what the endpoint said about the tool block, and what it said about a
+    prompt arriving late, are keys a model row states and reads back as the same caps.
+    """
+    path = _written(
+        tmp_path,
+        '[[route]]\nname = "local"\ndialect = "messages"\nbase = "http://x"\n',
+    )
+    settings = config.load(path)
+    route = settings.routes.named("local")
+    assert route is not None
+    described = route.described(
+        (Listed(name="small", tool_update=ToolUpdate.IN_HISTORY, prompt_update=PromptUpdate.IN_HISTORY),)
+    )
+
+    written = config.Writer(settings.source, settings.text).write_models(route.name, described, route.unlisted)
+
+    assert written.problem is None
+    text = path.read_text(encoding="utf-8")
+    assert "tool_update" in text and "prompt_update" in text, "both facts the listing stated are written"
+    again = config.load(path).routes.named("local")
+    assert again is not None
+    assert again.models == described, "and the rows read back as the ones the endpoint answered for"
 
 
 def test_a_write_back_leaves_the_file_as_the_kernel_reads_it(tmp_path: Path) -> None:

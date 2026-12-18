@@ -48,7 +48,7 @@ from plyngent.kernel.documents import KEEP_CHARS
 from plyngent.kernel.history import DEFAULT_HISTORY_LIMITS, HistoryLimits
 from plyngent.kernel.journal import DEFAULT_CHECKPOINT_ROWS
 from plyngent.kernel.lm import codec_named
-from plyngent.kernel.lm.caps import DEFAULT_MAX_OUTPUT, NO_LIMIT, Caps, ToolCalls, ToolUpdate
+from plyngent.kernel.lm.caps import DEFAULT_MAX_OUTPUT, NO_LIMIT, Caps, PromptUpdate, ToolCalls, ToolUpdate
 from plyngent.kernel.lm.route import (
     DEFAULT_TIMEOUT,
     CapsOverride,
@@ -497,6 +497,7 @@ class ModelOverrideFile(Struct, forbid_unknown_fields=True, kw_only=True):
     context_window: Annotated[int, msgspec.Meta(ge=0)] | msgspec.UnsetType = msgspec.UNSET
     stream: bool | msgspec.UnsetType = msgspec.UNSET
     tool_update: ToolUpdate | msgspec.UnsetType = msgspec.UNSET
+    prompt_update: PromptUpdate | msgspec.UnsetType = msgspec.UNSET
     dialect: str = ""
     prefix_cache: PrefixCache | msgspec.UnsetType = msgspec.UNSET
 
@@ -510,6 +511,7 @@ class ModelOverrideFile(Struct, forbid_unknown_fields=True, kw_only=True):
             context_window=None if self.context_window is msgspec.UNSET else self.context_window,
             stream=None if self.stream is msgspec.UNSET else self.stream,
             tool_update=None if self.tool_update is msgspec.UNSET else self.tool_update,
+            prompt_update=None if self.prompt_update is msgspec.UNSET else self.prompt_update,
         )
 
 
@@ -556,6 +558,7 @@ class ModelFile(ModelOverrideFile):
             context_window=fallback.context_window if self.context_window is msgspec.UNSET else self.context_window,
             stream=fallback.stream if self.stream is msgspec.UNSET else self.stream,
             tool_update=fallback.tool_update if self.tool_update is msgspec.UNSET else self.tool_update,
+            prompt_update=fallback.prompt_update if self.prompt_update is msgspec.UNSET else self.prompt_update,
         )
 
 
@@ -932,15 +935,15 @@ def _declared(document: TOMLDocument, route: str) -> Table | None:
 def _models_table(models: tuple[ModelEntry, ...], defaults: Caps) -> Table:
     """One route's models as the file spells them: a table per id, and inside it the keys that speak.
 
-    A model whose caps are all the route's own row is a name and nothing else, and that is written as an
-    empty table: naming a model is one decision, stating a number for it is another. An id discovered from
-    the endpoint is exactly that case — a listing says which ids exist and nothing about their room — so a
+    A model that states no field of its own is a name and nothing else, and that is written as an empty
+    table: naming a model is one decision, stating a number for it is another. An id discovered from the
+    endpoint is exactly that case — a listing says which ids exist and nothing about their room — so a
     table written by ``--persist`` is a list of names, which is the whole of what the endpoint said.
     """
     table = tomlkit.table()
     for one in models:
         entry = tomlkit.table()
-        said_caps = _said_caps(one.caps, defaults)
+        said_caps = _said_caps(one, defaults)
         if one.dialect:
             said_caps["dialect"] = one.dialect
         if one.prefix_cache is not None:
@@ -950,17 +953,20 @@ def _models_table(models: tuple[ModelEntry, ...], defaults: Caps) -> Table:
     return table
 
 
-def _said_caps(caps: Caps, defaults: Caps) -> dict[str, object]:
-    """One model's caps as the keys a file needs: what somebody chose, and nothing the route says anyway.
+def _said_caps(one: ModelEntry, defaults: Caps) -> dict[str, object]:
+    """One model row as the keys a file needs: what the row states, or what the route does not say anyway.
 
-    The comparison is against the row *this route* asks an id it does not describe with, not against
-    ``Caps``' own field defaults: the two stopped being the same the moment ``[agent]`` grew the numbers a
-    model inherits. A value equal to the route's row is one nobody wrote, and writing it back would say
-    "somebody chose this" about a line they never wrote; a table restating every default would also be
-    longer than the one it replaced, for saying the same thing.
+    A row that states fields explicitly writes all of them, even where a value equals the route's own: a
+    model rule matching the same id would take that field the moment the file was read again, so a
+    write-back that compared against the route would quietly hand the id the rule's number. A row that is
+    its whole description has nothing stated to keep, so it writes only what differs from the row *this
+    route* asks an undescribed id with — a table restating every default would be a choice nobody made.
     """
+    if one.overrides is not None:
+        given = msgspec.structs.asdict(one.overrides)
+        return {name: value for name, value in given.items() if value is not None}
     plain = msgspec.structs.asdict(defaults)
-    said = msgspec.structs.asdict(caps)
+    said = msgspec.structs.asdict(one.caps)
     return {name: value for name, value in said.items() if value != plain[name]}
 
 
