@@ -284,19 +284,26 @@ if sys.platform == "win32":
             _ = self.process.write(text)
 
         def terminate(self) -> None:
+            """Ask the child to stop the way a person at its terminal does: a Ctrl-C on the input.
+
+            pywinpty's own ``terminate`` cancels the read it parked on, and the output the child
+            wrote just before is exactly what that read was about to deliver: it would go with the
+            child. A control character is what the console host turns into a Ctrl-C event instead.
+            """
             if not self._alive:
                 return
             with contextlib.suppress(Exception):
-                _ = self.process.terminate(force=False)
+                _ = self.process.write("\x03")
 
         def kill(self) -> None:
+            """End the child outright, and leave what the ConPTY still holds to be read.
+
+            ``PtyProcess.terminate(force=True)`` cancels the parked read before it kills, so the
+            terminal's last output is lost; killing the process lets the ConPTY deliver what the
+            child wrote and close its output afterwards. :meth:`poll_exit` records the exit.
+            """
             with contextlib.suppress(Exception):
-                _ = self.process.terminate(force=True)
-            with contextlib.suppress(Exception):
-                self.process.kill()
-            self._alive = False
-            if self._exit_code is None:
-                self._exit_code = 1
+                self.process.kill(signal.SIGTERM)
 
         def wait_reap(self, *, timeout: float | None = None) -> None:
             deadline = None if timeout is None else time.monotonic() + max(0.0, timeout)

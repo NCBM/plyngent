@@ -31,13 +31,15 @@ def live() -> list[str]:
     return ["cat"]
 
 
-def saying(text: str, *, delay: float = 0.0, end: str = "\n", then_sleep: float = 300) -> list[str]:
-    """Print *text* after *delay*, then stay alive unless *then_sleep* is zero."""
+def saying(text: str, *, delay: float = 0.0, end: str = "\n", then_sleep: float = 300, marker: str = "") -> list[str]:
+    """Print *text* after *delay*, touch *marker* after flushing, then stay alive."""
+    touched = "" if not marker else f"open({marker!r}, 'w').close()\n"
     return _program(
         "import sys, time\n"
         f"time.sleep({delay!r})\n"
         f"sys.stdout.write({text!r} + {end!r})\n"
         "sys.stdout.flush()\n"
+        f"{touched}"
         f"time.sleep({then_sleep!r})\n"
     )
 

@@ -144,10 +144,14 @@ async def test_a_terminal_that_has_said_too_much_says_what_it_lost(story_with: S
     assert "closed PTY session" in told(closed)
 
 
-async def test_closing_hands_back_what_the_child_said_last(story_with: Scripted) -> None:
+async def test_closing_hands_back_what_the_child_said_last(story_with: Scripted, tmp_path: Path) -> None:
     """A close is the last chance for the bytes nobody read: the tail goes out with the answer."""
+    marker = tmp_path / "child-said"
     story = await story_with(
-        calling("open_pty", {"command": programs.saying("last words"), "intention": "leave a tail"}),
+        calling(
+            "open_pty",
+            {"command": programs.saying("last words", marker=str(marker)), "intention": "leave a tail"},
+        ),
         _by_session("close_pty"),
         text("it said something before it went"),
     )
@@ -155,9 +159,14 @@ async def test_closing_hands_back_what_the_child_said_last(story_with: Scripted)
     await story.require("process")
 
     await story.type("close it")
-    # The first answer lets the child start; the pause gives it time to say its line before closing.
+    # The first answer lets the child start; wait for its observable marker before asking to close.
     await story.answer("y")
-    await asyncio.sleep(0.5)
+    for _ in range(500):
+        if marker.exists():
+            break
+        await asyncio.sleep(0.01)
+    else:
+        raise AssertionError("the child never said its line before close")
     await story.answer("y")
     await story.finished()
 

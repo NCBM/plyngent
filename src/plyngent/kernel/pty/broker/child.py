@@ -322,7 +322,19 @@ class _Child:
                 self.handle.kill()
                 self.handle.wait_reap(timeout=_REAP_SECONDS)
                 _ = self.reap()
+        self.settle_drain()
         self.handle.close_resources()
+
+    def settle_drain(self) -> None:
+        """Wait for the thread that fills this window to reach the end of what the terminal said.
+
+        A ConPTY keeps delivering what the child wrote after the child is gone, so letting go of the
+        handle while the thread still reads would drop the last of it — the one thing a close
+        promises not to lose. A terminal that never says EOF is let go after a bounded wait.
+        """
+        thread = self._thread
+        if thread is not None and thread.is_alive():
+            thread.join(_REAP_SECONDS)
 
 
 @dataclass
