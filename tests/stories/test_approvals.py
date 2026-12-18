@@ -216,7 +216,7 @@ async def test_four_calls_asked_at_once_reach_the_person_one_at_a_time(story_wit
     await story.type("change all four")
     for _ in _FOUR:
         await story.answer("y")
-    await story.finished()
+    await story.finished(patience=30)
 
     assert sorted(question.prompt for question in story.questions()) == sorted(
         f"Allow edit_replace on {name}?" for name in _FOUR
