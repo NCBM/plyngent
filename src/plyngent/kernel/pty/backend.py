@@ -279,6 +279,8 @@ if sys.platform == "win32":
 
         def write_bytes(self, data: bytes) -> None:
             text = data.decode("utf-8", errors="replace")
+            # ConPTY takes CR as the Enter key; a caller writes LF for a newline, as on POSIX.
+            text = text.replace("\r\n", "\r").replace("\n", "\r")
             _ = self.process.write(text)
 
         def terminate(self) -> None:
