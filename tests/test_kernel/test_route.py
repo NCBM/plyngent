@@ -33,7 +33,7 @@ from plyngent.kernel.diagnostics import Location, TransportEvent, location
 from plyngent.kernel.failure import Failure, Retry
 from plyngent.kernel.lm import Caps, PrefixCache, Route, Routes
 from plyngent.kernel.lm.caps import PromptUpdate, ToolUpdate
-from plyngent.kernel.lm.route import Listed, ModelEntry, Posted
+from plyngent.kernel.lm.route import CapsOverride, Listed, ModelEntry, ModelRule, Posted
 from plyngent.kernel.model import Assistant, Delta, ModelFailed, Part, Request, ToolDecl, User
 from plyngent.kernel.toolresult import OUTCOMES
 from tests.loopback import Answer, answered, listed
@@ -331,6 +331,78 @@ async def test_a_model_can_override_the_routes_dialect_and_cache_policy(serve) -
     assert "prompt_cache_key" not in site.bodies[1]
 
 
+async def test_model_rules_change_discovered_and_exact_requests(serve) -> None:
+    """Rules apply in order for an unlisted id, and an exact model row overrides only its own fields."""
+    site = serve()
+    response = Answer(
+        status=200,
+        body=b'{"status":"completed","output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"Done."}]}]}',
+    )
+    base = site.says(response, response)
+    route = Route(
+        name="local",
+        dialect="chat-completions",
+        base=base,
+        models=(ModelEntry(name="gpt-5-mini", caps=_caps(), overrides=CapsOverride(max_output=2222)),),
+        model_rules=(
+            ModelRule(
+                match=("gpt-*", "o[134]-*"),
+                caps=CapsOverride(max_output=128),
+                dialect="responses",
+                prefix_cache=PrefixCache.IMPLICIT,
+            ),
+            ModelRule(match=("gpt-5-mini*",), caps=CapsOverride(max_output=4096)),
+        ),
+    )
+
+    discovered = route.asking("o3-mini")
+    exact = route.asking("gpt-5-mini")
+    untouched = route.asking("plain")
+    assert discovered is not None and discovered.dialect == "responses" and discovered.caps.max_output == 128
+    assert exact is not None and exact.dialect == "responses" and exact.caps.max_output == 2222
+    assert exact.prefix_cache is PrefixCache.IMPLICIT
+    assert untouched is not None and untouched.dialect == "chat-completions"
+    assert untouched.caps.max_output == Caps().max_output and untouched.prefix_cache is PrefixCache.NONE
+
+    model = Posted(Routes([route]))
+    _ = await model.respond(Request(route="local", model="gpt-5", messages=(User(text="hi"),), cache_key="main:0:0"))
+    _ = await model.respond(
+        Request(route="local", model="gpt-5-mini", messages=(User(text="hi"),), cache_key="main:0:0")
+    )
+
+    assert site.asked == ["/responses", "/responses"]
+    assert site.bodies[0]["model"] == "gpt-5" and site.bodies[0]["max_output_tokens"] == 128
+    assert site.bodies[0]["prompt_cache_key"] == "main:0:0"
+    assert site.bodies[1]["model"] == "gpt-5-mini" and site.bodies[1]["max_output_tokens"] == 2222
+    assert site.bodies[1]["prompt_cache_key"] == "main:0:0"
+
+
+async def test_model_rules_resolve_concurrently_without_leaking(serve) -> None:
+    """Two requests asking for different matching models keep their own rule results."""
+    site = serve()
+    base = site.says(_answered({}), _answered({}))
+    route = Route(
+        name="local",
+        dialect="chat-completions",
+        base=base,
+        model_rules=(
+            ModelRule(match=("keyed-*",), prefix_cache=PrefixCache.IMPLICIT),
+            ModelRule(match=("keyed-*",), dialect="chat-completions"),
+        ),
+    )
+    model = Posted(Routes([route]))
+
+    replies = await asyncio.gather(
+        model.respond(Request(route="local", model="keyed-one", messages=(User(text="hi"),), cache_key="main:0:0")),
+        model.respond(Request(route="local", model="plain-one", messages=(User(text="hi"),), cache_key="main:0:0")),
+    )
+
+    assert [reply.text for reply in replies] == ["hello", "hello"]
+    by_model = {body["model"]: body for body in site.bodies}
+    assert by_model["keyed-one"]["prompt_cache_key"] == "main:0:0"
+    assert "prompt_cache_key" not in by_model["plain-one"]
+
+
 async def test_a_route_asks_its_endpoint_which_ids_it_has(serve) -> None:
     """A listing is one GET, and what comes back is ids in the order the endpoint gave them.
 
@@ -452,6 +524,36 @@ def test_a_written_table_keeps_what_the_file_chose_and_adds_what_the_endpoint_li
     assert [one.name for one in described] == ["small", "fresh"], "the endpoint's order, and only its ids"
     assert described[0].caps.max_output == 64, "the number somebody wrote for an id that still exists"
     assert described[1].caps is fallback, "and a new id is asked with the program's own numbers"
+
+
+def test_a_listed_model_keeps_the_fields_a_rule_states() -> None:
+    """A listing names ids; a rule that matched a fresh id is still what that id is asked with.
+
+    The listing says nothing about an id's room, so a row written from it states no room of its own: the
+    rules that match the id answer for every field the listing left alone.
+    """
+    route = Route(
+        name="one",
+        dialect="messages",
+        base="http://x",
+        model_rules=(ModelRule(match=("big-*",), caps=CapsOverride(max_output=4096)),),
+        unlisted=Caps(max_output=512),
+    )
+    described = route.described((Listed(name="big-one"), Listed(name="other")))
+    refreshed = Route(
+        name=route.name,
+        dialect=route.dialect,
+        base=route.base,
+        model_rules=route.model_rules,
+        unlisted=route.unlisted,
+        models=described,
+    )
+
+    big = refreshed.asking("big-one")
+    other = refreshed.asking("other")
+
+    assert big is not None and big.caps.max_output == 4096, "the rule still answers for a listed id"
+    assert other is not None and other.caps.max_output == 512, "and an id no rule matches keeps the route's"
 
 
 def test_what_the_endpoint_said_about_a_model_outranks_what_the_file_guessed() -> None:

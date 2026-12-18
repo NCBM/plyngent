@@ -495,6 +495,58 @@ def test_a_model_override_of_an_unknown_dialect_is_refused_by_name(tmp_path: Pat
         _ = config.load(path)
 
 
+def test_model_rules_apply_in_file_order_and_exact_models_win(tmp_path: Path) -> None:
+    path = _written(
+        tmp_path,
+        '[[route]]\nname = "one"\ndialect = "chat-completions"\nbase = "http://x"\n'
+        '\n[[route.model_rule]]\nmatch = ["claude-*", "anthropic/*"]\ndialect = "messages"\nmax_output = 16384\n'
+        '\n[[route.model_rule]]\nmatch = ["claude-opus-*"]\nmax_output = 32768\n'
+        '\n[[route.model_rule]]\nmatch = ["gpt-*"]\ndialect = "responses"\nprefix_cache = "implicit"\n'
+        '\n[[route.model_rule]]\nmatch = ["*-mini"]\nmax_output = 8192\n'
+        '\n[route.models."gpt-5-mini"]\nmax_output = 4096\n',
+    )
+
+    route = config.load(path).routes.named("one")
+
+    assert route is not None
+    assert [rule.match for rule in route.model_rules] == [
+        ("claude-*", "anthropic/*"),
+        ("claude-opus-*",),
+        ("gpt-*",),
+        ("*-mini",),
+    ]
+    sonnet = route.asking("claude-sonnet-4-6")
+    opus = route.asking("claude-opus-4-6")
+    mini = route.asking("gpt-5-mini")
+    retired = route.asking("retired")
+    assert sonnet is not None and sonnet.dialect == "messages" and sonnet.caps.max_output == 16384
+    assert opus is not None and opus.dialect == "messages" and opus.caps.max_output == 32768
+    assert mini is not None and mini.dialect == "responses" and mini.caps.max_output == 4096
+    assert mini.prefix_cache is PrefixCache.IMPLICIT
+    assert retired is not None and retired.dialect == "chat-completions"
+    assert retired.caps.max_output == DEFAULT_MAX_OUTPUT and retired.prefix_cache is PrefixCache.NONE
+    upper = route.asking("CLAUDE-sonnet-4-6")
+    assert upper is not None and upper.dialect == "chat-completions", "globs match case-sensitively"
+
+
+def test_a_model_rule_needs_a_match_and_a_known_dialect(tmp_path: Path) -> None:
+    empty = _written(
+        tmp_path,
+        '[[route]]\nname = "one"\ndialect = "chat-completions"\nbase = "http://x"\n'
+        '\n[[route.model_rule]]\ndialect = "responses"\n',
+    )
+    with pytest.raises(config.ConfigError, match="model rule 1 of route 'one'"):
+        _ = config.load(empty)
+
+    unknown = _written(
+        tmp_path,
+        '[[route]]\nname = "one"\ndialect = "chat-completions"\nbase = "http://x"\n'
+        '\n[[route.model_rule]]\nmatch = ["*"]\ndialect = "not-a-dialect"\n',
+    )
+    with pytest.raises(config.ConfigError, match="model rule 1 of route 'one'"):
+        _ = config.load(unknown)
+
+
 def test_a_model_asking_for_a_shape_its_dialect_lacks_is_refused_by_name(tmp_path: Path) -> None:
     """Every model gets the check the route's own caps get, and the sentence says which one."""
     path = _written(

@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import asyncio
 from enum import StrEnum
+from fnmatch import fnmatchcase
 from time import monotonic
 from typing import TYPE_CHECKING, cast, override
 from urllib.parse import urlencode
@@ -38,7 +39,7 @@ from msgspec.structs import replace
 
 from plyngent.kernel.diagnostics import Attempt, Debug
 from plyngent.kernel.failure import Failure, Retry
-from plyngent.kernel.lm.caps import Caps, PromptUpdate, ToolUpdate
+from plyngent.kernel.lm.caps import Caps, PromptUpdate, ToolCalls, ToolUpdate
 from plyngent.kernel.lm.codec import FAILURE_STATUS, as_dict, as_list, as_text, decoded, of_status, refused
 from plyngent.kernel.model import Delta, Model, ModelFailed
 from plyngent.kernel.toolresult import OUTCOMES
@@ -48,6 +49,7 @@ if TYPE_CHECKING:
     from typing import Any
 
     from plyngent.kernel.lm.codec import Codec
+    from plyngent.kernel.lm.thinking import ThinkingSpec
     from plyngent.kernel.model import Reply, Request
 
 DEFAULT_TIMEOUT = 600.0
@@ -125,6 +127,49 @@ class Listed(Struct, frozen=True, kw_only=True):
     prompt_update: PromptUpdate = PromptUpdate.UNKNOWN
 
 
+class CapsOverride(Struct, frozen=True, kw_only=True):
+    """The cap fields a model rule or exact model row states, with unset fields left alone."""
+
+    pictures: bool | None = None
+    tools: ToolCalls | None = None
+    thinking: ThinkingSpec | None = None
+    max_output: int | None = None
+    context_window: int | None = None
+    stream: bool | None = None
+    tool_update: ToolUpdate | None = None
+    prompt_update: PromptUpdate | None = None
+
+    def applied(self, caps: Caps) -> Caps:
+        """*caps* with exactly the fields this override states replaced."""
+        fields = {
+            "pictures": self.pictures,
+            "tools": self.tools,
+            "thinking": self.thinking,
+            "max_output": self.max_output,
+            "context_window": self.context_window,
+            "stream": self.stream,
+            "tool_update": self.tool_update,
+            "prompt_update": self.prompt_update,
+        }
+        return replace(caps, **{name: value for name, value in fields.items() if value is not None})
+
+
+class ModelRule(Struct, frozen=True, kw_only=True):
+    """One ordered model rule: glob patterns, cap overrides, and optional protocol/cache overrides."""
+
+    match: tuple[str, ...]
+    """Model-id globs; any pattern matching applies this rule once."""
+    caps: CapsOverride = CapsOverride()
+    dialect: str = ""
+    """The protocol override this rule applies, when it names one."""
+    prefix_cache: PrefixCache | None = None
+    """The cache override this rule applies; ``None`` leaves the current value alone."""
+
+    def applies(self, model: str) -> bool:
+        """Whether any pattern in :attr:`match` matches *model*, case-sensitively."""
+        return any(fnmatchcase(model, pattern) for pattern in self.match)
+
+
 class ModelEntry(Struct, frozen=True, kw_only=True):
     """One model an endpoint answers for: the id a conversation names it by, and what that model can do.
 
@@ -139,6 +184,9 @@ class ModelEntry(Struct, frozen=True, kw_only=True):
     """The protocol this model speaks, when it differs from the route's default."""
     prefix_cache: PrefixCache | None = None
     """This model's cache policy, when it differs from the route's; ``None`` inherits."""
+    overrides: CapsOverride | None = None
+    """Cap fields this model states explicitly; ``None`` means :attr:`caps` is the whole row and rules
+    leave it alone."""
 
 
 class Route(Struct, frozen=True, kw_only=True):
@@ -169,6 +217,8 @@ class Route(Struct, frozen=True, kw_only=True):
     :attr:`unlisted`. Empty is the ordinary new profile — an endpoint somebody is trying out — and it is
     what ``--persist`` turns into a table by asking the endpoint which ids it has.
     """
+    model_rules: tuple[ModelRule, ...] = ()
+    """Ordered model rules; every matching rule applies in declaration order, then the exact model row."""
     unlisted: Caps = Caps()
     """What a model this route does not describe is asked with: the file's ``[[route]]`` row, and ``[agent]``
     behind it, which is also what every field a described model leaves out falls back to. One value for
@@ -221,10 +271,23 @@ class Route(Struct, frozen=True, kw_only=True):
         """
         if not model:
             return None
+        caps = self.unlisted
+        dialect = self.dialect
+        cache = self.prefix_cache
+        for rule in self.model_rules:
+            if rule.applies(model):
+                caps = rule.caps.applied(caps)
+                if rule.dialect:
+                    dialect = rule.dialect
+                if rule.prefix_cache is not None:
+                    cache = rule.prefix_cache
         found = next((one for one in self.models if one.name == model), None)
-        caps = self.unlisted if found is None else found.caps
-        dialect = self.dialect if found is None or not found.dialect else found.dialect
-        cache = self.prefix_cache if found is None or found.prefix_cache is None else found.prefix_cache
+        if found is not None:
+            caps = found.caps if found.overrides is None else found.overrides.applied(caps)
+            if found.dialect:
+                dialect = found.dialect
+            if found.prefix_cache is not None:
+                cache = found.prefix_cache
         return Asking(route=self, model=model, caps=caps, dialect=dialect, prefix_cache=cache)
 
     def wired(self) -> dict[str, str]:
@@ -256,12 +319,25 @@ class Route(Struct, frozen=True, kw_only=True):
         described: list[ModelEntry] = []
         for one in offered:
             old = known.get(one.name)
+            if old is None:
+                # A fresh id states nothing of its own: the listing's facts are the only override there is,
+                # and every field it left alone still comes from the route's rules.
+                caps = _told(one, self.unlisted)
+                overrides: CapsOverride | None = _told_override(one, CapsOverride())
+            elif old.overrides is None:
+                # A row that is its whole description stays one, with the listing's facts folded in.
+                caps = _told(one, old.caps)
+                overrides = None
+            else:
+                caps = _told(one, old.caps)
+                overrides = _told_override(one, old.overrides)
             described.append(
                 ModelEntry(
                     name=one.name,
-                    caps=_told(one, self.unlisted if old is None else old.caps),
+                    caps=caps,
                     dialect="" if old is None else old.dialect,
                     prefix_cache=None if old is None else old.prefix_cache,
+                    overrides=overrides,
                 )
             )
         return tuple(described)
@@ -697,6 +773,16 @@ def _stated(row: dict[str, Any]) -> Listed | None:
         tool_update=known.get(as_text(said.get("tool_update")), ToolUpdate.UNKNOWN),
         prompt_update=prompts.get(as_text(said.get("system_prompt_update")), PromptUpdate.UNKNOWN),
     )
+
+
+def _told_override(one: Listed, overrides: CapsOverride) -> CapsOverride:
+    """The explicit cap fields a listing moves, keeping every field the row already stated."""
+    fixed = overrides
+    if one.tool_update is not ToolUpdate.UNKNOWN:
+        fixed = replace(fixed, tool_update=one.tool_update)
+    if one.prompt_update is not PromptUpdate.UNKNOWN:
+        fixed = replace(fixed, prompt_update=one.prompt_update)
+    return fixed
 
 
 def _told(one: Listed, caps: Caps) -> Caps:

@@ -49,7 +49,16 @@ from plyngent.kernel.history import DEFAULT_HISTORY_LIMITS, HistoryLimits
 from plyngent.kernel.journal import DEFAULT_CHECKPOINT_ROWS
 from plyngent.kernel.lm import codec_named
 from plyngent.kernel.lm.caps import DEFAULT_MAX_OUTPUT, NO_LIMIT, Caps, ToolCalls, ToolUpdate
-from plyngent.kernel.lm.route import DEFAULT_TIMEOUT, ModelEntry, PrefixCache, Route, Routes, RouteWeb
+from plyngent.kernel.lm.route import (
+    DEFAULT_TIMEOUT,
+    CapsOverride,
+    ModelEntry,
+    ModelRule,
+    PrefixCache,
+    Route,
+    Routes,
+    RouteWeb,
+)
 from plyngent.kernel.lm.thinking import Off, ThinkingSpec, said
 from plyngent.kernel.mcp.server import McpServer
 from plyngent.kernel.net.shipped import WEB_PROVIDERS, web_half
@@ -473,13 +482,8 @@ class NetFile(Struct, forbid_unknown_fields=True, kw_only=True):
         return tuple(found)
 
 
-class ModelFile(Struct, forbid_unknown_fields=True, kw_only=True):
-    """One ``[route.models."<id>"]`` row: the caps it states, and nothing for the ones it leaves out.
-
-    A field left out is the row its route asks an id it does not describe with, which is a different fact
-    from a field set to the same value that row happens to have. ``msgspec.UNSET`` is how the decode keeps
-    that difference, and :meth:`into_kernel` is the one place it is resolved.
-    """
+class ModelOverrideFile(Struct, forbid_unknown_fields=True, kw_only=True):
+    """The cap, protocol, and cache fields a model row or a model rule may override."""
 
     pictures: bool | msgspec.UnsetType = msgspec.UNSET
     tools: ToolCalls | msgspec.UnsetType = msgspec.UNSET
@@ -491,6 +495,42 @@ class ModelFile(Struct, forbid_unknown_fields=True, kw_only=True):
     dialect: str = ""
     prefix_cache: PrefixCache | msgspec.UnsetType = msgspec.UNSET
 
+    def override(self) -> CapsOverride:
+        """Only the cap fields this row or rule states explicitly."""
+        return CapsOverride(
+            pictures=None if self.pictures is msgspec.UNSET else self.pictures,
+            tools=None if self.tools is msgspec.UNSET else self.tools,
+            thinking=None if self.thinking is msgspec.UNSET else self.thinking,
+            max_output=None if self.max_output is msgspec.UNSET else self.max_output,
+            context_window=None if self.context_window is msgspec.UNSET else self.context_window,
+            stream=None if self.stream is msgspec.UNSET else self.stream,
+            tool_update=None if self.tool_update is msgspec.UNSET else self.tool_update,
+        )
+
+
+class ModelRuleFile(ModelOverrideFile):
+    """One ``[[route.model_rule]]`` row: patterns and the fields to override when any matches."""
+
+    match: tuple[str, ...] = ()
+
+    def rule(self) -> ModelRule:
+        """This file row as the kernel's ordered model rule."""
+        return ModelRule(
+            match=self.match,
+            caps=self.override(),
+            dialect=self.dialect,
+            prefix_cache=None if self.prefix_cache is msgspec.UNSET else self.prefix_cache,
+        )
+
+
+class ModelFile(ModelOverrideFile):
+    """One ``[route.models."<id>"]`` row: the caps it states, and nothing for the ones it leaves out.
+
+    A field left out is the row its route asks an id it does not describe with, which is a different fact
+    from a field set to the same value that row happens to have. ``msgspec.UNSET`` is how the decode keeps
+    that difference, and :meth:`into_kernel` is the one place it is resolved.
+    """
+
     def entry(self, name: str, fallback: Caps) -> ModelEntry:
         """One model row as the kernel's value: caps and explicit protocol/cache overrides."""
         return ModelEntry(
@@ -498,6 +538,7 @@ class ModelFile(Struct, forbid_unknown_fields=True, kw_only=True):
             caps=self.into_kernel(fallback),
             dialect=self.dialect,
             prefix_cache=None if self.prefix_cache is msgspec.UNSET else self.prefix_cache,
+            overrides=self.override(),
         )
 
     def into_kernel(self, fallback: Caps) -> Caps:
@@ -566,6 +607,8 @@ class RouteFile(Struct, forbid_unknown_fields=True, kw_only=True):
     auth: tuple[str, str] | None = None
     models: dict[str, ModelFile] = msgspec.field(default_factory=dict)
     """``[route.models."<id>"]``: the models this endpoint offers, each as its own caps."""
+    model_rule: list[ModelRuleFile] = msgspec.field(default_factory=list)
+    """``[[route.model_rule]]``: ordered glob rules applied before an exact model row."""
     thinking: ThinkingSpec | msgspec.UnsetType = msgspec.UNSET
     """How every model of this endpoint is asked to think, when its own row states nothing. One route is
     one wire, and the shapes a wire has for thinking are the wire's: two endpoints that want the same
@@ -629,6 +672,7 @@ class RouteFile(Struct, forbid_unknown_fields=True, kw_only=True):
             base=written or ("" if known is None else known.at(self.dialect)),
             secret=self.secret if self.secret.strip() else environment.get(named, ""),
             models=tuple(declared.entry(model, fallback) for model, declared in self.models.items()),
+            model_rules=tuple(rule.rule() for rule in self.model_rule),
             unlisted=fallback,
             prefix_cache=self.prefix_cache,
             attempts=self.attempts,
@@ -1054,6 +1098,7 @@ def _refused(parsed: ConfigFile, environment: Mapping[str, str]) -> None:
                     f"word for; it speaks {said(model_codec.spells)}"
                 )
                 raise ConfigError(msg)
+        _rules_refused(one, codec)
         _provider_refused(one)
         _base_refused(one)
         _credential_refused(one, environment)
@@ -1069,6 +1114,27 @@ def _refused(parsed: ConfigFile, environment: Mapping[str, str]) -> None:
             f"[mcp] names two servers {name!r}: a tool call would have no way to say which one it meant",
         )
         _server_refused(server, name)
+
+
+def _rules_refused(one: RouteFile, codec: Codec) -> None:
+    """Refuse a model rule whose match or dialect cannot name a usable model."""
+    for index, rule in enumerate(one.model_rule, 1):
+        if not rule.match or any(not pattern for pattern in rule.match):
+            msg = f"model rule {index} of route {one.name!r} has no match pattern for any model id"
+            raise ConfigError(msg)
+        rule_codec = codec if not rule.dialect else codec_named(rule.dialect)
+        if rule_codec is None:
+            msg = (
+                f"model rule {index} of route {one.name!r} names the dialect {rule.dialect!r}, "
+                "which this build does not speak"
+            )
+            raise ConfigError(msg)
+        if rule.thinking is not msgspec.UNSET and type(rule.thinking) not in rule_codec.spells:
+            msg = (
+                f"model rule {index} of route {one.name!r} asks to think in a shape {rule_codec.name!r} "
+                f"has no word for; it speaks {said(rule_codec.spells)}"
+            )
+            raise ConfigError(msg)
 
 
 def _credential_refused(one: RouteFile, environment: Mapping[str, str]) -> None:
@@ -1091,10 +1157,8 @@ def _room_refused(one: RouteFile, codec: Codec, agent: AgentFile) -> None:
     for none there would be a request refused on every turn of that conversation, so it is refused here,
     naming the row that has to state a number.
     """
-    if codec.optional_room:
-        return
     fallback = one.row(agent)
-    if fallback.max_output == NO_LIMIT:
+    if not codec.optional_room and fallback.max_output == NO_LIMIT:
         msg = (
             f"route {one.name!r} asks for no limit on an answer, and {codec.name!r} has no way to say one; "
             f"state how much room an answer gets"
@@ -1108,6 +1172,17 @@ def _room_refused(one: RouteFile, codec: Codec, agent: AgentFile) -> None:
             msg = (
                 f"model {model!r} of route {one.name!r} asks for no limit on an answer, and {model_codec.name!r} "
                 f"has no way to say one; state how much room an answer gets"
+            )
+            raise ConfigError(msg)
+    for index, rule in enumerate(one.model_rule, 1):
+        rule_codec = codec if not rule.dialect else codec_named(rule.dialect)
+        if rule_codec is None or rule_codec.optional_room:
+            continue
+        room = fallback.max_output if rule.max_output is msgspec.UNSET else rule.max_output
+        if room == NO_LIMIT:
+            msg = (
+                f"model rule {index} of route {one.name!r} asks for no limit on an answer, "
+                f"and {rule_codec.name!r} has no way to say one; state how much room an answer gets"
             )
             raise ConfigError(msg)
 
@@ -1181,6 +1256,13 @@ def _provider_refused(one: RouteFile) -> None:
     if one.dialect not in known.dialects:
         msg = f"route {one.name!r} speaks {one.dialect!r}, and {name!r} answers in {' or '.join(known.dialects)}"
         raise ConfigError(msg)
+    for index, rule in enumerate(one.model_rule, 1):
+        if rule.dialect and rule.dialect not in known.dialects:
+            msg = (
+                f"model rule {index} of route {one.name!r} speaks {rule.dialect!r}, and {name!r} answers in "
+                f"{' or '.join(known.dialects)}"
+            )
+            raise ConfigError(msg)
 
 
 def _base_refused(one: RouteFile) -> None:

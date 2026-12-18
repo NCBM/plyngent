@@ -529,8 +529,13 @@ class Serving:
             route=route.name,
             current=found.model,
             models=tuple(
-                ModelRow(name=one.name, max_output=one.caps.max_output, context_window=one.caps.context_window)
+                ModelRow(
+                    name=one.name,
+                    max_output=asked.caps.max_output,
+                    context_window=asked.caps.context_window,
+                )
                 for one in route.models
+                if (asked := route.asking(one.name)) is not None
             ),
         )
 
