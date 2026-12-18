@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, cast
 from plyngent.cli.profile import write
 from plyngent.config import load
 from plyngent.kernel.failure import Failure
+from plyngent.kernel.turn import Turn
 from plyngent_creative.model import Failing, text
 from tests.loopback import answered
 from tests.stories.driver import Story
@@ -87,7 +88,7 @@ async def test_one_message_is_a_whole_run(story_with: Scripted) -> None:
 
 async def test_a_run_whose_turn_failed_leaves_with_one(story_with: Scripted) -> None:
     """The turn's failure is the run's error: a pipe has to be able to tell it from an answer."""
-    story = await story_with(Failing(Failure.TIMEOUT, "nobody answered"))
+    story = await story_with(Failing(Failure.TIMEOUT, "nobody answered"), turn=Turn(retry_depth=0))
 
     await story.type("a thought")
     await story.until("Turn 1 failed")
