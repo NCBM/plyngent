@@ -54,8 +54,8 @@ def _store(root: Path) -> History:
 async def test_a_version_holds_what_the_call_left_behind(tmp_path) -> None:
     root = tmp_path / "ws"
     root.mkdir()
-    (root / "a.txt").write_text("one\n", encoding="utf-8")
-    (root / "b.txt").write_text("two\n", encoding="utf-8")
+    (root / "a.txt").write_bytes(b"one\n")
+    (root / "b.txt").write_bytes(b"two\n")
     store = _store(root)
 
     revision = await store.record([root / "a.txt", root / "b.txt"], says="write_file", scope=_SCOPE)
@@ -71,11 +71,11 @@ async def test_the_version_before_is_where_the_previous_bytes_are(tmp_path) -> N
     root = tmp_path / "ws"
     root.mkdir()
     leaf = root / "a.txt"
-    leaf.write_text("one\n", encoding="utf-8")
+    leaf.write_bytes(b"one\n")
     store = _store(root)
 
     first = await store.record([leaf], says="write_file", scope=_SCOPE)
-    leaf.write_text("two\n", encoding="utf-8")
+    leaf.write_bytes(b"two\n")
     second = await store.record([leaf], says="edit_replace", scope=_SCOPE)
 
     assert await store.parent(second) == first
@@ -90,7 +90,7 @@ async def test_a_removed_path_is_an_absence_and_not_a_missing_line(tmp_path) -> 
     root = tmp_path / "ws"
     root.mkdir()
     leaf = root / "gone.txt"
-    leaf.write_text("here\n", encoding="utf-8")
+    leaf.write_bytes(b"here\n")
     store = _store(root)
 
     first = await store.record([leaf], says="write_file", scope=_SCOPE)
@@ -120,7 +120,7 @@ async def test_only_what_is_inside_the_tree_is_this_stores_to_keep(tmp_path) -> 
     root = tmp_path / "ws"
     root.mkdir()
     outside = tmp_path / "elsewhere.txt"
-    outside.write_text("not ours\n", encoding="utf-8")
+    outside.write_bytes(b"not ours\n")
     store = _store(root)
 
     assert await store.record([outside], says="skill_edit", scope=_SCOPE) == ""
@@ -130,7 +130,7 @@ async def test_only_what_is_inside_the_tree_is_this_stores_to_keep(tmp_path) -> 
 async def test_a_version_never_writes_into_the_tree_it_is_about(tmp_path) -> None:
     root = tmp_path / "ws"
     root.mkdir()
-    (root / "a.txt").write_text("one\n", encoding="utf-8")
+    (root / "a.txt").write_bytes(b"one\n")
     store = _store(root)
 
     revision = await store.record([root / "a.txt"], says="write_file", scope=_SCOPE)
@@ -143,7 +143,7 @@ async def test_a_version_never_writes_into_the_tree_it_is_about(tmp_path) -> Non
 async def test_the_branch_a_version_lands_on_is_the_one_this_build_names(tmp_path) -> None:
     root = tmp_path / "ws"
     root.mkdir()
-    (root / "a.txt").write_text("one\n", encoding="utf-8")
+    (root / "a.txt").write_bytes(b"one\n")
     store = _store(root)
 
     revision = await store.record([root / "a.txt"], says="write_file", scope=_SCOPE)
@@ -157,15 +157,15 @@ async def test_a_sweep_finds_what_a_version_does_not_hold(tmp_path) -> None:
     root = tmp_path / "ws"
     root.mkdir()
     leaf = root / "a.txt"
-    leaf.write_text("one\n", encoding="utf-8")
+    leaf.write_bytes(b"one\n")
     store = _store(root)
 
     first = await store.record([leaf], says="write_file", scope=_SCOPE)
     assert await store.differing(first, [leaf], scope=_SCOPE) == (), "an unchanged file is not a change"
 
-    leaf.write_text("two\n", encoding="utf-8")
+    leaf.write_bytes(b"two\n")
     fresh = root / "b.txt"
-    fresh.write_text("new\n", encoding="utf-8")
+    fresh.write_bytes(b"new\n")
 
     changed = await store.differing(first, [leaf, fresh], scope=_SCOPE)
 
@@ -177,7 +177,7 @@ async def test_a_sweep_finds_a_path_that_is_gone(tmp_path) -> None:
     root = tmp_path / "ws"
     root.mkdir()
     leaf = root / "a.txt"
-    leaf.write_text("one\n", encoding="utf-8")
+    leaf.write_bytes(b"one\n")
     store = _store(root)
 
     first = await store.record([leaf], says="write_file", scope=_SCOPE)
@@ -197,8 +197,8 @@ async def test_two_conversations_committing_at_once_are_still_one_line(tmp_path,
     """
     root = tmp_path / "ws"
     root.mkdir()
-    (root / "a.txt").write_text("a\n", encoding="utf-8")
-    (root / "b.txt").write_text("b\n", encoding="utf-8")
+    (root / "a.txt").write_bytes(b"a\n")
+    (root / "b.txt").write_bytes(b"b\n")
     store = _store(root)
 
     together = threading.Barrier(2, timeout=0.05)
@@ -309,15 +309,15 @@ async def test_a_rollback_refuses_a_path_behind_a_link_that_leads_outside(tmp_pa
     nest = root / "d"
     nest.mkdir(parents=True)
     leaf = nest / "x.txt"
-    leaf.write_text("one\n", encoding="utf-8")
+    leaf.write_bytes(b"one\n")
     store = _store(root)
     _ = await store.record([leaf], scope=_SCOPE)
-    leaf.write_text("two\n", encoding="utf-8")
+    leaf.write_bytes(b"two\n")
     second = await store.record([leaf], scope=_SCOPE)
 
     outside = tmp_path / "outside"
     outside.mkdir()
-    (outside / "x.txt").write_text("two\n", encoding="utf-8")
+    (outside / "x.txt").write_bytes(b"two\n")
     leaf.unlink()
     nest.rmdir()
     nest.symlink_to(outside, target_is_directory=True)
@@ -333,10 +333,10 @@ async def test_a_rollback_refuses_a_path_behind_a_dangling_link(tmp_path) -> Non
     nest = root / "d"
     nest.mkdir(parents=True)
     leaf = nest / "x.txt"
-    leaf.write_text("one\n", encoding="utf-8")
+    leaf.write_bytes(b"one\n")
     store = _store(root)
     _ = await store.record([leaf], scope=_SCOPE)
-    leaf.write_text("two\n", encoding="utf-8")
+    leaf.write_bytes(b"two\n")
     second = await store.record([leaf], scope=_SCOPE)
 
     leaf.unlink()
@@ -353,12 +353,12 @@ async def test_a_file_turned_into_a_directory_is_put_back_as_a_file(tmp_path) ->
     root = tmp_path / "ws"
     root.mkdir()
     leaf, child = root / "a", root / "a" / "b"
-    leaf.write_text("file\n", encoding="utf-8")
+    leaf.write_bytes(b"file\n")
     store = _store(root)
     _ = await store.record([leaf], scope=_SCOPE)
     leaf.unlink()
     child.parent.mkdir()
-    child.write_text("nested\n", encoding="utf-8")
+    child.write_bytes(b"nested\n")
     second = await store.record([leaf, child], scope=_SCOPE)
 
     undone = await store.undo(version=second)
@@ -373,12 +373,12 @@ async def test_a_directory_turned_into_a_file_is_put_back_as_a_directory(tmp_pat
     root.mkdir()
     leaf, child = root / "a", root / "a" / "b"
     child.parent.mkdir()
-    child.write_text("nested\n", encoding="utf-8")
+    child.write_bytes(b"nested\n")
     store = _store(root)
     _ = await store.record([child], scope=_SCOPE)
     child.unlink()
     child.parent.rmdir()
-    leaf.write_text("file\n", encoding="utf-8")
+    leaf.write_bytes(b"file\n")
     second = await store.record([leaf, child], scope=_SCOPE)
 
     _ = await store.undo(version=second)
@@ -391,15 +391,15 @@ async def test_a_rollback_leaves_the_disk_alone_when_a_conflict_holds_an_unknown
     root = tmp_path / "ws"
     root.mkdir()
     leaf, child = root / "a", root / "a" / "b"
-    leaf.write_text("file\n", encoding="utf-8")
+    leaf.write_bytes(b"file\n")
     store = _store(root)
     _ = await store.record([leaf], scope=_SCOPE)
     leaf.unlink()
     child.parent.mkdir()
-    child.write_text("nested\n", encoding="utf-8")
+    child.write_bytes(b"nested\n")
     second = await store.record([leaf, child], scope=_SCOPE)
     stray = child.parent / "extra"
-    stray.write_text("mine\n", encoding="utf-8")
+    stray.write_bytes(b"mine\n")
 
     with pytest.raises(Unwilling) as raised:
         _ = await store.undo(version=second)
@@ -430,7 +430,7 @@ async def test_a_link_pointing_outside_is_kept_as_a_link_and_its_target_is_not_t
     root = tmp_path / "ws"
     root.mkdir()
     outside = tmp_path / "outside.txt"
-    outside.write_text("outside\n", encoding="utf-8")
+    outside.write_bytes(b"outside\n")
     link = root / "link"
     link.symlink_to(outside)
     store = _store(root)
@@ -441,7 +441,7 @@ async def test_a_link_pointing_outside_is_kept_as_a_link_and_its_target_is_not_t
 
     _ = await store.undo(version=second)
 
-    assert link.is_symlink() and link.readlink() == outside
+    assert link.is_symlink() and link.resolve() == outside.resolve()
     assert outside.read_text(encoding="utf-8") == "outside\n"
 
 
@@ -449,10 +449,10 @@ async def test_two_rollbacks_of_one_version_do_not_interleave(tmp_path) -> None:
     root = tmp_path / "ws"
     root.mkdir()
     leaf = root / "a.txt"
-    leaf.write_text("one\n", encoding="utf-8")
+    leaf.write_bytes(b"one\n")
     store = _store(root)
     _ = await store.record([leaf], scope=_SCOPE)
-    leaf.write_text("two\n", encoding="utf-8")
+    leaf.write_bytes(b"two\n")
     second = await store.record([leaf], scope=_SCOPE)
 
     results = await asyncio.gather(store.undo(version=second), store.undo(version=second), return_exceptions=True)

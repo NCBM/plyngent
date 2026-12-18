@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from plyngent.kernel.paths import display
 from plyngent_creative.model import calling, text, told
 from tests import repositories
 
@@ -119,5 +120,6 @@ async def test_a_workspace_with_no_repository_is_an_answer_and_a_failure(story_w
 
     _, kind, status = story.requests()
     assert told(kind).startswith("none here\nno repository in or above "), told(kind)
-    assert told(status) == "no repository in or above " + str(story.workspace), told(status)
-    assert f"vcs_status failed: no repository in or above {story.workspace}" in story.screen(), story.screen()
+    place = display(story.workspace)
+    assert told(status) == "no repository in or above " + place, told(status)
+    assert f"vcs_status failed: no repository in or above {place}" in story.screen(), story.screen()

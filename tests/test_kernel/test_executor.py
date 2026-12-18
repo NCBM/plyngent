@@ -294,7 +294,7 @@ async def test_a_read_waits_for_a_write_the_answer_asked_for_first(tmp_path) -> 
 
     async def write(env: Env, args: object) -> ToolResult:
         _ = args
-        (env.workspace.root / "notes.txt").write_text("hi", encoding="utf-8")
+        (env.workspace.root / "notes.txt").write_bytes(b"hi")
         seen.append("wrote")
         return ToolResult.ok("wrote")
 
@@ -328,7 +328,7 @@ async def test_what_a_write_left_is_kept_as_one_version(tmp_path) -> None:
 
     async def write(env: Env, args: object) -> ToolResult:
         leaf = env.workspace.root / "notes.txt"
-        leaf.write_text("hi\n", encoding="utf-8")
+        leaf.write_bytes(b"hi\n")
         _ = args
         return ToolResult.ok("wrote", effects=Effects(changed=(leaf,)))
 
@@ -349,7 +349,7 @@ async def test_a_program_that_cannot_say_what_it_wrote_is_swept(tmp_path) -> Non
 
     async def ran(env: Env, args: object) -> ToolResult:
         _ = args
-        (env.workspace.root / "built.txt").write_text("made by a program\n", encoding="utf-8")
+        (env.workspace.root / "built.txt").write_bytes(b"made by a program\n")
         return ToolResult.ok("ran", effects=Effects(external=("ran: make",)))
 
     spec = ToolSpec(
@@ -381,12 +381,12 @@ async def test_what_somebody_else_wrote_before_a_round_is_not_blamed_on_its_call
     meantime — and the version it wrote would say this call did all of it. The baseline is taken at the
     round's head, so the row a person reads answers for the call and nothing else.
     """
-    _ = (tmp_path / "stale.txt").write_text("written while nobody was running\n", encoding="utf-8")
-    _ = (tmp_path / "touched.txt").write_text("also not this call's\n", encoding="utf-8")
+    _ = (tmp_path / "stale.txt").write_bytes(b"written while nobody was running\n")
+    _ = (tmp_path / "touched.txt").write_bytes(b"also not this call's\n")
 
     async def ran(env: Env, args: object) -> ToolResult:
         _ = args
-        (env.workspace.root / "built.txt").write_text("made by the call\n", encoding="utf-8")
+        (env.workspace.root / "built.txt").write_bytes(b"made by the call\n")
         return ToolResult.ok("ran", effects=Effects(external=("ran: make",)))
 
     spec = ToolSpec(
@@ -523,7 +523,7 @@ async def test_a_delegating_call_does_not_sweep_what_its_steps_already_kept(tmp_
     async def write(env: Env, args: object) -> ToolResult:
         _ = args
         leaf = env.workspace.root / "notes.txt"
-        leaf.write_text("hi\n", encoding="utf-8")
+        leaf.write_bytes(b"hi\n")
         return ToolResult.ok("wrote", effects=Effects(changed=(leaf,)))
 
     inner = ToolSpec(
@@ -608,7 +608,7 @@ async def test_a_delegating_call_still_sweeps_when_a_step_left_no_version(tmp_pa
     store = History(tmp_path, tmp_path.parent / f"{tmp_path.name}-history.git")
     executor = ToolExecutor(ToolTable(ToolCatalog([inner, outer])))
     ctx = _ctx(tmp_path, history=store)
-    (tmp_path / "notes.txt").write_text("keep\n", encoding="utf-8")
+    (tmp_path / "notes.txt").write_bytes(b"keep\n")
     _ = await store.record([tmp_path / "notes.txt"], scope=ctx.scope())
 
     result = await executor.one(ctx, "program", json.dumps({"note": "x"}), segments=("tool-1",))
@@ -621,13 +621,13 @@ async def test_a_delegating_call_still_sweeps_when_a_step_left_no_version(tmp_pa
 async def test_auto_sweep_can_be_turned_off_without_stopping_explicit_versions(tmp_path, monkeypatch) -> None:
     async def ran(env: Env, args: object) -> ToolResult:
         _ = args
-        (env.workspace.root / "built.txt").write_text("made by a program\n", encoding="utf-8")
+        (env.workspace.root / "built.txt").write_bytes(b"made by a program\n")
         return ToolResult.ok("ran", effects=Effects(external=("ran: make",)))
 
     async def write(env: Env, args: object) -> ToolResult:
         _ = args
         leaf = env.workspace.root / "notes.txt"
-        leaf.write_text("hi\n", encoding="utf-8")
+        leaf.write_bytes(b"hi\n")
         return ToolResult.ok("wrote", effects=Effects(changed=(leaf,)))
 
     execute = ToolSpec(
@@ -687,7 +687,7 @@ async def test_a_tree_too_big_to_compare_says_so_instead_of_saying_nothing(tmp_p
     async def ran(env: Env, args: object) -> ToolResult:
         _ = args
         for name in ("one.txt", "two.txt", "three.txt"):
-            (env.workspace.root / name).write_text("a line\n", encoding="utf-8")
+            (env.workspace.root / name).write_bytes(b"a line\n")
         return ToolResult.ok("ran", effects=Effects(external=("ran: make",)))
 
     spec = ToolSpec(
