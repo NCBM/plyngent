@@ -22,6 +22,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, cast, override
+from uuid import uuid4
 
 import msgspec
 from composat import Component, require
@@ -68,6 +69,10 @@ the next prompt holds. A third key in the same vocabulary, and the second of the
 provider cache keys on: the tools move, and the plan moves, and neither has to move for the
 other to.
 """
+
+SESSION_KEY = "session-key"
+"""The key a conversation's stable opaque identity is written under: one random value per session,
+persisted before its first request and reused for provider routing and prompt cache keys."""
 
 GOAL = "goal"
 """The key the goal switch is written under: whether an unfinished plan keeps this conversation going.
@@ -459,10 +464,9 @@ class Session(Component):
     def toolset_epoch(self) -> int:
         """How many times this session's tool set has changed.
 
-        A number: what a provider cache needs is a short key that moves when the tools
-        block moves, and what we need is to know the miss was ours. It counts the changes we
-        made on purpose — a disclosure, and later a relist or a client attaching — because a change
-        we cannot name is a change we cannot account for.
+        A local prefix counter: it moves when the tools block moves, so a cache miss can be attributed
+        to a disclosure. It counts the changes we made on purpose — a disclosure, and later a relist or
+        a client attaching — because a change we cannot name is a change we cannot account for.
         """
         return _disclosure(self._state.get(DISCLOSURE))[1]
 
@@ -812,7 +816,7 @@ class Session(Component):
 
     @property
     def prefix_epoch(self) -> tuple[int, int]:
-        """The two numbers a provider's prefix cache is keyed on, in one value.
+        """The two local counters that record where the prompt prefix stood.
 
         A pair: the two move for different reasons and a miss has to be attributable to one of them — a
         disclosure moves the tool block, a compaction moves the conversation under it.
@@ -820,14 +824,31 @@ class Session(Component):
         return (self.toolset_epoch, self.prompt_plan_epoch)
 
     @property
-    def cache_key(self) -> str:
-        """What a request names its prefix by: this session, and where its prompt stands.
+    def session_key(self) -> str:
+        """This conversation's stable opaque identity, generated once and persisted in the journal."""
+        known = _identity(self._state.get(SESSION_KEY))
+        if known is not None:
+            return known
+        fresh = uuid4().hex
+        self._state[SESSION_KEY] = _identity_value(fresh)
+        return fresh
 
-        Short and stable because it is an opaque key a provider hashes beside its own; a session's own
-        name is in it because two conversations on one host must not be able to hit each other's cache.
-        """
-        toolset, plan = self.prefix_epoch
-        return f"{self.session_id}:{toolset}:{plan}"
+    @property
+    def cache_key(self) -> str:
+        """The provider cache key: this conversation's stable identity, shared by routing and caching."""
+        return self.session_key
+
+    async def _ensure_identity(self) -> str:
+        """Persist and answer this conversation's identity before a request can name it."""
+
+        def mutate(before: str | None) -> tuple[str | None, str]:
+            known = _identity(before)
+            if known is not None:
+                return None, known
+            fresh = uuid4().hex
+            return _identity_value(fresh), fresh
+
+        return await self.change(SESSION_KEY, mutate)
 
     # -- turns ---------------------------------------------------------------------
 
@@ -866,6 +887,7 @@ class Session(Component):
                 f"no entry {begin_after!r} in session {self.session_id}: a turn can only continue an entry that exists"
             )
             raise ValueError(msg)
+        _ = await self._ensure_identity()
         self.accepted = []
         # The last thing checked and the first thing taken: this turn's place among the ones the host is
         # running. A turn that finds none is refused, with nothing queued behind it.
@@ -1063,6 +1085,22 @@ def _floor(value: str) -> int:
         return 0
     depth = cast("dict[str, object]", record).get("depth")
     return depth if isinstance(depth, int) and depth >= 0 else 0
+
+
+def _identity(value: str | None) -> str | None:
+    """One stored session identity: a non-empty JSON string, or nothing when unreadable."""
+    if not value:
+        return None
+    try:
+        found = msgspec.json.decode(value, type=str)
+    except msgspec.DecodeError:
+        return None
+    return found or None
+
+
+def _identity_value(identity: str) -> str:
+    """One session identity as the JSON value written in the journal."""
+    return msgspec.json.encode(identity).decode()
 
 
 def _epoch(value: str | None) -> int:

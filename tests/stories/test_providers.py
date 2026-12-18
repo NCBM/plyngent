@@ -322,11 +322,10 @@ async def test_a_reopening_does_not_stand_still_for_a_group_that_is_slow(tmp_pat
         await reopened.close()
 
 
-async def test_a_group_that_arrives_moves_the_number_a_provider_cache_keys_on(story_with: Scripted) -> None:
-    """The tool block a request carries changed, so the count that names the prefix has to move with it.
+async def test_a_group_that_arrives_keeps_the_session_cache_key(story_with: Scripted) -> None:
+    """The tool block changed between the two requests, while the provider key stayed with the session.
 
-    One arrival is one change: the second request offers a tool the first one did not, and a provider that
-    answered the first is not asked to answer the same prefix again.
+    One arrival moves the local toolset counter, and the next request offers a tool the first did not.
     """
     story = await story_with(
         calling("tool_require", {"group": "acme"}),
@@ -338,9 +337,9 @@ async def test_a_group_that_arrives_moves_the_number_a_provider_cache_keys_on(st
     await story.finished()
 
     before, after = story.requests()
-    assert int(after.cache_key.split(":")[1]) - int(before.cache_key.split(":")[1]) == 1, (
-        "one group arriving is one change of the tool set"
-    )
+    assert after.cache_key == before.cache_key, "a conversation keeps its provider cache key across a disclosure"
+    assert "acme_echo" in {tool.name for tool in after.tools}, "and the tool block really did change"
+    assert story.toolset_epoch >= 1, "the local toolset counter records the arrival"
 
 
 async def test_a_name_the_program_already_has_is_refused_and_both_sources_are_named(story_with: Scripted) -> None:

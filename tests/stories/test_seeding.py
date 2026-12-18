@@ -24,7 +24,7 @@ if TYPE_CHECKING:
 
 
 async def _one_exchange(story_with: Scripted) -> Story:
-    """A conversation with one thing said and one answer: three rows, of which two are messages."""
+    """A conversation with one thing said and one answer: two messages on the chain."""
     story = await story_with(text("first"), text("second"))
     await story.type("one")
     await story.finished()
@@ -36,14 +36,14 @@ async def test_a_new_conversation_can_start_from_another_ones_text(story_with: S
     story = await _one_exchange(story_with)
     read_from = len(story.screen())
 
-    await story.type("/new --session work --seed-from main --seed-from e3")
+    await story.type("/new --session work --seed-from main --seed-from e4")
     await story.until("[work] Seeded 2 messages from main")
     assert story.screen()[read_from:] == ("[work] Seeded 2 messages from main",)
 
     read_from = len(story.notices())
     await story.type("/history --session work")
-    await story.wrote("e5 user: one", "e6 assistant: first")
-    assert story.notices()[read_from:] == ("e5 user: one", "e6 assistant: first"), (
+    await story.wrote("e6 user: one", "e7 assistant: first")
+    assert story.notices()[read_from:] == ("e6 user: one", "e7 assistant: first"), (
         "the same text, written down as rows of the new conversation"
     )
 
@@ -51,7 +51,7 @@ async def test_a_new_conversation_can_start_from_another_ones_text(story_with: S
 async def test_what_was_copied_is_what_the_next_turn_is_given(story_with: Scripted) -> None:
     """The copy is a history: a turn continues from it as from its own."""
     story = await _one_exchange(story_with)
-    await story.type("/new --session work --seed-from main --seed-from e3")
+    await story.type("/new --session work --seed-from main --seed-from e4")
     await story.until("[work] Seeded 2 messages from main")
     other = await story.another_client()
     rows = await other.trajectory("work")
@@ -87,22 +87,22 @@ async def test_a_seed_that_was_refused_leaves_no_conversation_behind(story_with:
 
     await story.type("/new --session work --seed-from main --seed-from e9")
     await story.type("/sessions")
-    await story.until("[work] Seed refused: no entry", "Sessions: main (e3)")
+    await story.until("[work] Seed refused: no entry", "Sessions: main (e4)")
 
     assert story.screen()[read_from:] == (
         "[work] Seed refused: no entry 'e9' in session main: only a row that exists can be copied from",
-        "Sessions: main (e3)",
+        "Sessions: main (e4)",
     ), "the refused conversation is not being served, and the one that was copied from still ends where it did"
 
 
 async def test_a_conversation_that_is_already_open_is_not_seeded_again(story_with: Scripted) -> None:
     """Copying into a conversation a turn could be using would land beside that turn."""
     story = await _one_exchange(story_with)
-    await story.type("/new --session work --seed-from main --seed-from e3")
+    await story.type("/new --session work --seed-from main --seed-from e4")
     await story.until("[work] Seeded 2 messages from main")
     read_from = len(story.screen())
 
-    await story.type("/new --session work --seed-from main --seed-from e3")
+    await story.type("/new --session work --seed-from main --seed-from e4")
     await story.until("work is already open here")
 
     assert story.screen()[read_from:] == (
@@ -113,7 +113,7 @@ async def test_a_conversation_that_is_already_open_is_not_seeded_again(story_wit
 async def test_a_seeded_conversation_does_not_inherit_what_was_agreed_in_the_other(story_with: Scripted) -> None:
     """The text travels; the settings do not. ``/grants`` is the one of them a person can see."""
     story = await _one_exchange(story_with)
-    await story.type("/new --session work --seed-from main --seed-from e3")
+    await story.type("/new --session work --seed-from main --seed-from e4")
     read_from = len(story.notices())
 
     await story.type("/grants --session work")
@@ -126,8 +126,8 @@ async def test_the_conversation_the_text_came_from_is_untouched(story_with: Scri
     """A copy: the session that was copied is where it was, and says the same thing."""
     story = await _one_exchange(story_with)
 
-    await story.type("/new --session work --seed-from main --seed-from e3")
+    await story.type("/new --session work --seed-from main --seed-from e4")
 
-    assert [row.preview for row in await story.client.trajectory(SESSION)] == ["", "one", "first", ""], (
+    assert [row.preview for row in await story.client.trajectory(SESSION)] == ["", "", "one", "first", ""], (
         "main holds what it held, and the copy lives under its own name"
     )

@@ -458,8 +458,8 @@ class Usage(Struct, tag=USAGE_TAG, frozen=True, kw_only=True):
     ``tools``, ``tools_epoch`` and ``plan_epoch`` are the tool block this request carried, and where its
     prompt stood when it was charged. They are here because the block is the one part of a prefix this
     build moves on purpose while a conversation runs, and a cache miss has to be attributable to one
-    cause: :attr:`~plyngent.kernel.session.Session.prefix_epoch` is the pair a provider's cache is keyed
-    on, so both halves are written and a reader can tell "a disclosure did this" from "a compaction did".
+    cause: :attr:`~plyngent.kernel.session.Session.prefix_epoch` records where the prompt stood, so both
+    halves are written and a reader can tell "a disclosure did this" from "a compaction did".
     ``tools`` is how many declarations travelled, which is what a disclosure has to be weighed against.
     ``0`` for a row that predates them, as with ``estimate``.
 

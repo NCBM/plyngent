@@ -235,6 +235,7 @@ async def test_a_conversation_picked_out_of_the_journal_starts_a_tool_set_of_its
         await first.type("a thought")
         await first.finished()
         left = first.toolset_epoch
+        first_key = first.requests()[0].cache_key
     finally:
         await first.close()
 
@@ -246,8 +247,8 @@ async def test_a_conversation_picked_out_of_the_journal_starts_a_tool_set_of_its
         await second.asked()
 
         assert second.toolset_epoch == left + 1, "the journal's number is where this process starts counting"
-        assert second.requests()[0].cache_key == f"main:{left + 1}:0", (
-            "and the first request of the new process names a prefix of its own"
+        assert second.requests()[0].cache_key == first_key, (
+            "and the reopened conversation keeps the provider identity the journal persisted"
         )
     finally:
         await second.close()
@@ -269,6 +270,7 @@ async def test_a_conversation_the_journal_never_held_is_not_counted_against_it(t
         await first.type("a thought")
         await first.finished()
         assert first.toolset_epoch == 0, "nothing has changed its tool set yet"
+        first_key = first.requests()[0].cache_key
     finally:
         await first.close()
 
@@ -280,6 +282,6 @@ async def test_a_conversation_the_journal_never_held_is_not_counted_against_it(t
         await later.asked()
 
         assert later.toolset_epoch == 0, "the other conversation left it nothing to count"
-        assert later.requests()[0].cache_key == "other:0:0"
+        assert later.requests()[0].cache_key != first_key, "a different conversation gets a different identity"
     finally:
         await later.close()

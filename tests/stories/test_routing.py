@@ -282,11 +282,11 @@ async def test_a_route_that_does_not_exist_is_refused_and_nothing_moves(story_wi
     assert [asked.route for asked in story.requests()] == ["one", "one"]
 
 
-async def test_the_prefix_key_names_the_session_and_moves_with_its_prompt(story_with: Scripted) -> None:
-    """Three requests, three keys: what changed is the two counters, and the session is in the key.
+async def test_the_cache_key_stays_with_the_session_as_its_prompt_moves(story_with: Scripted) -> None:
+    """Tool disclosures and a compaction move the prefix, and leave the provider key with the session.
 
-    The accounting rests on this number: a provider hashes the prefix, we name it, and a miss
-    is attributable to the tool block or to the plan because they are two numbers.
+    The key identifies one conversation, not one prompt version; the local epoch counters stay available
+    for diagnosing why a prefix changed.
     """
     story = await story_with(text("one"), text("two"), text("three"), routes=[_route("one")], route="one")
 
@@ -298,10 +298,10 @@ async def test_the_prefix_key_names_the_session_and_moves_with_its_prompt(story_
     await story.type("another thought")
     await story.finished(2)
 
-    assert [asked.cache_key for asked in story.requests()] == ["main:1:0", "main:2:1"], (
-        "the client's own tools moved the set once when it attached; the summary and the"
-        " disclosure moved each counter once more"
-    )
+    keys = [asked.cache_key for asked in story.requests()]
+    assert len(keys) == 2 and len(set(keys)) == 1, "one conversation keeps one opaque key"
+    assert keys[0] and "main" not in keys[0], "the provider key does not expose the local session name"
+    assert story.plan_epoch == 1, "the local prefix counter still records the compaction"
 
 
 async def test_the_route_a_session_chose_outlives_a_restart(tmp_path: Path) -> None:
@@ -333,6 +333,7 @@ async def test_the_route_a_session_chose_outlives_a_restart(tmp_path: Path) -> N
         await first.until("Route: two")
         await first.type("/model use small")
         await first.chose("small")
+        first_key = first.requests()[0].cache_key
     finally:
         await first.close()
 
@@ -347,8 +348,8 @@ async def test_the_route_a_session_chose_outlives_a_restart(tmp_path: Path) -> N
         await second.finished(2)
 
         assert second.requests()[0].route == "two", "the session remembered which route it chose"
-        assert second.requests()[0].cache_key == f"main:{second.toolset_epoch}:0", (
-            "the counter resumes from the journal too: a reopened session claims the prefix it knows"
+        assert second.requests()[0].cache_key == first_key, (
+            "and the provider key resumes from the journal with the same conversation identity"
         )
     finally:
         await second.close()

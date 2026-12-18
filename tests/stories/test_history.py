@@ -25,8 +25,9 @@ if TYPE_CHECKING:
 async def test_the_entries_are_shown_in_the_order_they_were_written(story_with: Scripted) -> None:
     """The word `/history`, which is why the read exists: what is in this conversation, and what is not.
 
-    The first row is the tool set this client attached, which the session wrote down about itself: the
-    journal answers what happened, and the two are not the same list.
+    The first two rows are what the session wrote down about itself: the tool set this client attached,
+    then the identity it keeps for provider cache keys. The journal answers what happened, and the two
+    are not the same list.
     """
     story = await story_with(text("hello there"))
     await story.type("say something")
@@ -38,9 +39,10 @@ async def test_the_entries_are_shown_in_the_order_they_were_written(story_with: 
 
     assert story.notices()[read_from:] == (
         "e1 state-change",
-        "e2 user: say something",
-        "e3 assistant: hello there",
-        "e4 turn-ended",
+        "e2 state-change",
+        "e3 user: say something",
+        "e4 assistant: hello there",
+        "e5 turn-ended",
     ), "one line per row, named by the id a client continues from — the turn's own end included"
 
 
@@ -63,8 +65,9 @@ async def test_a_turn_that_was_stopped_says_so_where_the_log_is_read(story_with:
 
     assert story.notices()[read_from:] == (
         "e1 state-change",
-        "e2 user: something slow",
-        "e3 turn-ended: user",
+        "e2 state-change",
+        "e3 user: something slow",
+        "e4 turn-ended: user",
     ), "the row says where the turn ended, and why"
 
 
@@ -95,10 +98,11 @@ async def test_the_whole_forest_can_be_read_with_its_parents(story_with: Scripte
 
     rows = await story.client.trajectory(SESSION)
 
-    assert [row.id for row in rows] == ["e1", "e2", "e3", "e4", "e5", "e6", "e7"], (
+    assert [row.id for row in rows] == ["e1", "e2", "e3", "e4", "e5", "e6", "e7", "e8"], (
         "arrival order, as the journal holds it"
     )
     assert [row.kind for row in rows] == [
+        "state-change",
         "state-change",
         "user",
         "assistant",
@@ -107,13 +111,13 @@ async def test_the_whole_forest_can_be_read_with_its_parents(story_with: Scripte
         "assistant",
         "turn-ended",
     ], "two turns, and each of them says where it ended"
-    assert [row.begin_after for row in rows] == [None, None, "e2", "e3", "e4", "e5", "e6"], (
+    assert [row.begin_after for row in rows] == [None, None, None, "e3", "e4", "e5", "e6", "e7"], (
         "each row names the one it continues, so the chain is in the answer"
     )
-    assert [row.preview for row in rows] == ["", "one", "first", "", "two", "second", ""], (
+    assert [row.preview for row in rows] == ["", "", "one", "first", "", "two", "second", ""], (
         "one line of what each row says, and nothing for a row that has no words of its own"
     )
-    assert [row.children for row in rows] == [0, 1, 1, 1, 1, 1, 0], (
+    assert [row.children for row in rows] == [0, 0, 1, 1, 1, 1, 1, 0], (
         "nothing continues the last one, which is where a turn grows"
     )
 
@@ -161,15 +165,15 @@ async def test_travelling_moves_where_the_next_message_continues(story_with: Scr
     await story.finished()
     read_from = len(story.notices())
 
-    await story.type("/travel --entry e2")
-    await story.wrote("Continuing from e2")
-    assert story.notices()[read_from:] == ("Continuing from e2",), "the cursor moved, and says where to"
+    await story.type("/travel --entry e3")
+    await story.wrote("Continuing from e3")
+    assert story.notices()[read_from:] == ("Continuing from e3",), "the cursor moved, and says where to"
 
     await story.type("two")
     await story.finished(turn=2)
 
     assert [message.text for message in story.requests()[-1].messages] == ["one", "two"], (
-        "the answer that grew from e2 is not on the chain the new message continues"
+        "the answer that grew from e3 is not on the chain the new message continues"
     )
 
 
