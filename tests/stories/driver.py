@@ -814,6 +814,13 @@ class Story:
             await asyncio.sleep(WAIT_PAUSE)
         raise AssertionError(unmet)
 
+    async def completions(self, *names: str) -> None:
+        """The editor receives its completion lists after session admission."""
+        await self._wait_until(
+            f"the editor never received completions for {names}",
+            lambda: all(self.editor.known.get(name) for name in names),
+        )
+
     async def opened(self) -> None:
         """Wait until this kernel serves the session this story is in, and has answered what it offers.
 

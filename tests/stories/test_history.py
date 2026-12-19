@@ -139,6 +139,7 @@ async def test_what_the_kernel_named_is_kept_for_completing_it(story_with: Scrip
     answer this client asked for and may keep.
     """
     story = await story_with(text("first"), text("second"))
+    await story.completions("session")
     assert story.editor.known["session"] == ("main",), "the listing this client asks on attaching names it"
     assert "entry" not in story.editor.known, "and no row has been written yet to name"
 

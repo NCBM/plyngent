@@ -345,6 +345,7 @@ async def test_the_route_a_session_chose_outlives_a_restart(tmp_path: Path) -> N
     )
     try:
         await second.opened()
+        await second.completions("route", "model")
         assert set(second.editor.known["route"]) == {"one", "two"}
         assert set(second.editor.known["model"]) == {"small", "big"}
         await second.type("another thought")
