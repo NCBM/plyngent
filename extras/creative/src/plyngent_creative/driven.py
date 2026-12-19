@@ -34,18 +34,13 @@ if TYPE_CHECKING:
     from plyngent.wire.event import AnyEvent
     from plyngent_creative.steps import Step
 
-STEP_SECONDS = 20.0
-"""How long one step waits for what it expected. It is this child's own bound, because nothing in the parent
-is watching while a step is carried out: a step that never matched would hold the whole run still.
-"""
-
 
 def main() -> None:
     """Read steps from stdin, carry them out, and write what happened as one JSON object a line."""
-    asyncio.run(_served(Path(sys.argv[1]), Path(sys.argv[2]), Path(sys.argv[3])))
+    asyncio.run(_served(Path(sys.argv[1]), Path(sys.argv[2]), Path(sys.argv[3]), float(sys.argv[4])))
 
 
-async def _served(root: Path, journal: Path, plugin: Path) -> None:
+async def _served(root: Path, journal: Path, plugin: Path, patience: float) -> None:
     """The whole of this child's life: open the run, take steps, answer each, and stop when stdin closes."""
     from plyngent.plugins import from_file
 
@@ -60,12 +55,12 @@ async def _served(root: Path, journal: Path, plugin: Path) -> None:
     try:
         tell({"kind": "hello", "session": run.session})
         async for line in _lines():
-            await _carried(run, model, line)
+            await _carried(run, model, line, patience)
     finally:
         await run.close()
 
 
-async def _carried(run: Run, model: QueueModel, line: str) -> None:
+async def _carried(run: Run, model: QueueModel, line: str, patience: float) -> None:
     """One step, from the line it arrived as to the line it is answered with.
 
     An answer is ``wrong: null`` when the step was done, and the sentence when it was not — what the model
@@ -75,7 +70,7 @@ async def _carried(run: Run, model: QueueModel, line: str) -> None:
     """
     try:
         (step,) = parse([_object(line)])
-        wrong = await _step(run, model, step)
+        wrong = await _step(run, model, step, patience)
     except ScriptError as exc:
         wrong = str(exc)
     except Exception as exc:  # noqa: BLE001 — what a step raised is the sentence
@@ -83,7 +78,7 @@ async def _carried(run: Run, model: QueueModel, line: str) -> None:
     tell({"kind": "step", "wrong": wrong})
 
 
-async def _step(run: Run, model: QueueModel, step: Step) -> str | None:
+async def _step(run: Run, model: QueueModel, step: Step, patience: float) -> str | None:
     """Carry out one step in the order its three keys are written in, and say what went wrong.
 
     The model's answer is handed over before the line is sent, because a turn takes the next queued answer the
@@ -102,7 +97,7 @@ async def _step(run: Run, model: QueueModel, step: Step) -> str | None:
     if step.expect is None:
         return None
     try:
-        _ = await run.expect(step.expect.wants, patience=STEP_SECONDS)
+        _ = await run.expect(step.expect.wants, patience=patience)
     except TimeoutError:
         return f"expected {step.expect.says()}, and what arrived after that step was:\n{arrived(run.since(at))}"
     return None

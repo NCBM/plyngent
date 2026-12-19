@@ -32,6 +32,9 @@ import msgspec
 if TYPE_CHECKING:
     from plyngent_creative.steps import Step
 
+EXPECT_SECONDS = 20.0
+"""The child reports a missed expectation before the outer step deadline."""
+
 STEP_SECONDS = 45.0
 """How long one step may take before this end gives up on it. The child has its own bound, and this is the
 outer one: a child that is not answering at all is a child that has to be stopped and said so.
@@ -182,6 +185,7 @@ class Handles:
                 str(root / "workspace"),
                 str(root / "journal.db"),
                 str(plugin),
+                str(EXPECT_SECONDS),
                 stdin=asyncio.subprocess.PIPE,
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,

@@ -128,13 +128,16 @@ async def test_a_plugin_is_driven_through_a_real_turn_and_stopped(tmp_path: Path
     assert "is gone" in _body(stopped)
 
 
-async def test_a_step_that_expected_something_else_says_what_arrived(tmp_path: Path) -> None:
+async def test_a_step_that_expected_something_else_says_what_arrived(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """A failing step is a sentence, and the run stays open: what an author fixes is one step at a time.
 
     What arrived is printed beside what was expected, because "the tool was not called" is not actionable and
     "these are the four events that came instead" is.
     """
     _ = _plugin(tmp_path, "greets")
+    monkeypatch.setattr("plyngent_creative.tools.runs.EXPECT_SECONDS", 2.0)
     wrong = [
         {"model": {"text": "I will greet nobody"}},
         {"send": "hello"},
