@@ -129,7 +129,8 @@ def cmd_check(layout: WineLayout, env: dict[str, str], args: list[str]) -> int:
 
 
 def cmd_pytest(layout: WineLayout, env: dict[str, str], args: list[str]) -> int:
-    return wine_pdm(layout, env, ["run", "pytest", *args])
+    # Keep the active test visible beside a thread dump when a Wine run stalls.
+    return wine_pdm(layout, env, ["run", "pytest", "-v", "-o", "faulthandler_timeout=90", *args])
 
 
 def cmd_ci(layout: WineLayout, env: dict[str, str], _args: list[str]) -> int:
