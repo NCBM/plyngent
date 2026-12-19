@@ -365,13 +365,21 @@ class Screenbox:
         """Wait until the screen has stopped changing, a quiet stretch at a time."""
         loop = asyncio.get_running_loop()
         deadline = loop.time() + QUIET
-        seen = ""
+        # Only the responder can drain the PTY while a cursor request is pending.
+        await asyncio.sleep(0.02)
+        seen = self._snapshot()
         while loop.time() < deadline:
             await asyncio.sleep(quiet)
-            now = "\x00".join(self.standing()) + f"|{self.answers}"
+            now = self._snapshot()
             if now == seen:
                 return
             seen = now
+
+    def _snapshot(self) -> tuple[list[str], int]:
+        if self._reading is not None:
+            assert self._grid is not None
+            return self._grid.standing(), self.answers
+        return self.standing(), self.answers
 
     async def _answer(self) -> None:
         """Read what the terminal has been sent, put it on the grid, and answer every cursor request."""
