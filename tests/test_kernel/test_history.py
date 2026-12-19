@@ -152,6 +152,24 @@ async def test_the_branch_a_version_lands_on_is_the_one_this_build_names(tmp_pat
     assert (store.path / "refs" / "heads" / BRANCH).read_text(encoding="utf-8").strip() == revision
 
 
+async def test_a_version_patch_matches_its_tree_difference(tmp_path: Path) -> None:
+    root = tmp_path / "ws"
+    root.mkdir()
+    store = _store(root)
+    old, new = root / "first note", root / "second note"
+    old.write_bytes(b"one\ntwo\n")
+    binary = root / "data"
+    binary.write_bytes(b"\x00binary")
+    first = await store.record([old, binary], says="create", scope=_SCOPE)
+    _ = old.rename(new)
+    binary.unlink()
+    second = await store.record([old, new, binary], says="move", scope=_SCOPE)
+    third = await store.record([new], says="unchanged", scope=_SCOPE)
+    assert await store.patch(first) == await store.diff("", first)
+    assert await store.patch(second) == await store.diff(first, second)
+    assert await store.patch(third) == ""
+
+
 async def test_a_first_version_keeps_stale_index_entries_out(tmp_path: Path) -> None:
     root = tmp_path / "ws"
     root.mkdir()

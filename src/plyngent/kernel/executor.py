@@ -332,8 +332,7 @@ class ToolExecutor:
         if store is None or not revision:
             return
         try:
-            parent = await store.parent(revision)
-            patch = await store.diff(parent, revision)
+            patch = await store.patch(revision)
             paths = await store.changed(revision)
         except Unreadable:
             return

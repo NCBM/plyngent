@@ -251,6 +251,23 @@ class History:
         """What one version changed, as repository-relative paths — the answer a listing needs."""
         return await asyncio.to_thread(self._changed, revision)
 
+    async def patch(self, revision: str) -> str:
+        """The patch for one recorded version, including a first version with no parent."""
+        return await asyncio.to_thread(
+            self._say,
+            "show",
+            "--format=",
+            "--no-notes",
+            "--no-show-signature",
+            "--root",
+            "--no-color",
+            "--no-ext-diff",
+            "--no-textconv",
+            "--unified=3",
+            revision,
+            "--",
+        )
+
     async def diff(self, older: str, newer: str, *, paths: Sequence[str] = (), context: int = 3) -> str:
         """The difference between two versions, read out of the store and never off the disk.
 
