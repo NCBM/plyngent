@@ -6,7 +6,11 @@ The first run balances item counts; subsequent runs use the last successful timi
 
 from __future__ import annotations
 
+import ctypes
 import math
+import os
+import signal
+import subprocess
 import sys
 from collections import Counter, defaultdict
 from concurrent.futures import ProcessPoolExecutor
@@ -14,7 +18,7 @@ from concurrent.futures.process import BrokenProcessPool
 from multiprocessing import get_context
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from time import monotonic
+from time import monotonic, sleep
 
 import pytest
 
@@ -107,5 +111,51 @@ def main() -> int:
     return 0
 
 
+def supervised() -> int:
+    # Linux reparents even detached test processes to the nearest subreaper.
+    if sys.platform != "linux" or not Path("/proc/thread-self/children").exists():
+        return main()
+    set_child_subreaper = 36
+    if ctypes.CDLL(None).prctl(set_child_subreaper, 1, 0, 0, 0) != 0:
+        return main()
+    with subprocess.Popen([sys.executable, __file__, "--worker-pool"], start_new_session=True) as pool:
+        try:
+            while pool.poll() is None:
+                for child in Path("/proc/thread-self/children").read_text().split():
+                    if int(child) != pool.pid:
+                        _ = os.waitpid(int(child), os.WNOHANG)
+                sleep(0.05)
+            return pool.wait()
+        except KeyboardInterrupt:
+            pool.send_signal(signal.SIGINT)
+            try:
+                _ = pool.wait(timeout=2)
+            except subprocess.TimeoutExpired, KeyboardInterrupt:
+                pool.kill()
+                _ = pool.wait()
+            return 130
+        finally:
+            reap()
+
+
+def reap() -> None:
+    # The supervisor has no other children. Each exit can expose another generation.
+    start = monotonic()
+    deadline = start + 3
+    while monotonic() < deadline:
+        children = Path("/proc/thread-self/children").read_text().split()
+        if not children:
+            return
+        for child in children:
+            pid = int(child)
+            try:
+                if os.waitpid(pid, os.WNOHANG)[0] == 0:
+                    os.kill(pid, signal.SIGTERM if monotonic() - start < 1 else signal.SIGKILL)
+            except ChildProcessError, ProcessLookupError:
+                continue
+        sleep(0.05)
+    _ = sys.stderr.write("Timed out reaping test descendants.\n")
+
+
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(main() if sys.argv[1:] == ["--worker-pool"] else supervised())
