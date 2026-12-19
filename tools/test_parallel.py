@@ -10,6 +10,7 @@ import math
 import sys
 from collections import Counter, defaultdict
 from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures.process import BrokenProcessPool
 from multiprocessing import get_context
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -54,9 +55,7 @@ def run(worker: int, previous: dict[str, float]) -> tuple[int, Shard]:
     return int(status), shard
 
 
-def main() -> int:
-    start = monotonic()
-    path = Path(".pytest_cache/parallel-times.tsv")
+def timings(path: Path) -> dict[str, float]:
     previous: dict[str, float] = {}
     try:
         for row in path.read_text(encoding="utf-8").splitlines():
@@ -69,8 +68,23 @@ def main() -> int:
     except (OSError, ValueError) as exc:
         previous.clear()
         _ = sys.stderr.write(f"Ignoring timing cache: {exc}\n")
+    return previous
+
+
+def main() -> int:
+    start = monotonic()
+    path = Path(".pytest_cache/parallel-times.tsv")
+    previous = timings(path)
     with ProcessPoolExecutor(max_workers=2, mp_context=get_context("spawn")) as pool:
-        results = list(pool.map(run, (0, 1), (previous, previous)))
+        try:
+            results = list(pool.map(run, (0, 1), (previous, previous)))
+        except KeyboardInterrupt:
+            pool.kill_workers()
+            _ = sys.stderr.write("Parallel test run interrupted.\n")
+            return 130
+        except BrokenProcessPool as exc:
+            _ = sys.stderr.write(f"Test worker exited unexpectedly: {exc}\n")
+            return int(pytest.ExitCode.INTERNAL_ERROR)
     for status, _ in results:
         if status:
             return status
