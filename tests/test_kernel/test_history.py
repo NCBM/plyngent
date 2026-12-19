@@ -152,6 +152,21 @@ async def test_the_branch_a_version_lands_on_is_the_one_this_build_names(tmp_pat
     assert (store.path / "refs" / "heads" / BRANCH).read_text(encoding="utf-8").strip() == revision
 
 
+async def test_a_first_version_keeps_stale_index_entries_out(tmp_path: Path) -> None:
+    root = tmp_path / "ws"
+    root.mkdir()
+    store = _store(root)
+    stale, fresh = root / "stale", root / "fresh"
+    stale.write_bytes(b"old")
+    fresh.write_bytes(b"new")
+    _ = await store.record([stale], says="prepare", scope=_SCOPE)
+    # Recreate the state after writing the index and before publishing the first ref.
+    (store.path / "refs" / "heads" / BRANCH).unlink()
+    revision = await store.record([fresh], says="write_file", scope=_SCOPE)
+    assert await store.blob(revision, "fresh") == b"new"
+    assert await store.blob(revision, "stale") is None
+
+
 async def test_a_first_sweep_reports_each_present_workspace_path_once(tmp_path) -> None:
     root = tmp_path / "ws"
     root.mkdir()

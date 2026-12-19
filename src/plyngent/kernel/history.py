@@ -310,8 +310,8 @@ class History:
 
     def _committed(self, ours: list[Path], says: str) -> str:
         """Record these absolute paths as one version; the store's lock is already held."""
-        self._made()
         parent = self._head()
+        self._made()
         tree = self._treed(parent, ours)
         message = f"{says}\n\npaths: {len(ours)}\n" if says else f"paths: {len(ours)}\n"
         commit = self._say("commit-tree", tree, *(() if not parent else ("-p", parent)), "-m", message)
@@ -332,7 +332,11 @@ class History:
         not what the tree holds — and it also means two calls that changed different files cannot
         disagree about the rest of the workspace.
         """
-        _ = self._say("read-tree", *(() if parent else ("--empty",)), *((parent,) if parent else ()))
+        if parent:
+            _ = self._say("read-tree", parent)
+        elif (self.path / "index").exists():
+            # An interrupted first commit can leave staged paths behind.
+            _ = self._say("read-tree", "--empty")
         self._indexed(parent, changed)
         return self._say("write-tree")
 
