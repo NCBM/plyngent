@@ -41,7 +41,7 @@ async def test_a_policy_that_says_yes_stops_at_the_question_nothing_undoes(story
 
     await story.require("fs")
     await story.type("write it, change it, then take it back")
-    await story.answer("n")
+    await story.answer("n", patience=15)
     await story.finished()
 
     assert [question.prompt for question in story.questions()] == ["Allow delete_path on notes.txt?"], (

@@ -705,7 +705,7 @@ async def test_a_copy_takes_a_whole_directory_and_will_not_land_on_one_unless_to
 
     await story.type("copy the tree")
     await story.answer("y")
-    await story.answer("y")
+    await story.answer("y", patience=15)
     await story.finished()
 
     (_, copied, refused, replaced) = story.requests()

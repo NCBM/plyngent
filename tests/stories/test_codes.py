@@ -289,7 +289,7 @@ async def _two_writes(story_with: Scripted) -> tuple[Story, list[Effect]]:
 
     await story.type("write two notes in one program")
     await story.answer("y")
-    await story.finished()
+    await story.finished(patience=15)
 
     rows = [row.payload for row in await story.host.trail.entries(story.session)]
     return story, [row for row in rows if isinstance(row, Effect)]

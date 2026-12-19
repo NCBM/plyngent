@@ -525,13 +525,13 @@ class Story:
                 msg = f"no story presses {key!r}; the loop tells ctrl-c, ctrl-d and ctrl-g apart"
                 raise KeyError(msg)
 
-    async def answer(self, text: str) -> None:
+    async def answer(self, text: str, *, patience: float = WAIT_PATIENCE) -> None:
         """Answer the question the kernel has asked.
 
         The wait is for the question to be pending; what the answer leads to is what the story says next,
         with :meth:`finished` or :meth:`until`.
         """
-        await self._until_asked()
+        await self._until_asked(patience=patience)
         self.editor.answers.put_nowait(Typed(text))
         await asyncio.sleep(0)
 
@@ -955,10 +955,12 @@ class Story:
         self.editor.lines.put_nowait(line)
         await asyncio.sleep(0)
 
-    async def _until_asked(self) -> None:
+    async def _until_asked(self, *, patience: float = WAIT_PATIENCE) -> None:
         """Wait until a question is pending."""
         await self._wait_until(
-            "the kernel never asked the question this story answers", lambda: bool(self.editor.waiting)
+            "the kernel never asked the question this story answers",
+            lambda: bool(self.editor.waiting),
+            patience=patience,
         )
 
 
