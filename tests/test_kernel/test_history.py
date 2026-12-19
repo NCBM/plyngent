@@ -152,6 +152,19 @@ async def test_the_branch_a_version_lands_on_is_the_one_this_build_names(tmp_pat
     assert (store.path / "refs" / "heads" / BRANCH).read_text(encoding="utf-8").strip() == revision
 
 
+async def test_a_first_sweep_reports_each_present_workspace_path_once(tmp_path) -> None:
+    root = tmp_path / "ws"
+    root.mkdir()
+    store = _store(root)
+    a, b, outside = root / "a", root / "b", tmp_path / "outside"
+    for path in (a, b, outside):
+        path.write_bytes(b"same")
+    paths = [b, outside, root / "gone", a, b]
+    assert await store.head(scope=_SCOPE) == ""
+    assert await store.differing("", paths, scope=_SCOPE) == (a, b)
+    assert not store.path.exists()
+
+
 async def test_a_sweep_finds_what_a_version_does_not_hold(tmp_path) -> None:
     """The one caller that cannot say what it changed: the tree is compared with the version in force."""
     root = tmp_path / "ws"

@@ -391,6 +391,8 @@ class History:
             if here.is_relative_to(self.root):
                 ours[_named(here, self.root)] = here
         present = [one for one in ours.values() if one.exists() or one.is_symlink()]
+        if not known:
+            return tuple(self.root / name for name in sorted(_named(one, self.root) for one in present))
         hashed = self._hashed(present, write=False) if present else []
         now = dict(zip([_named(one, self.root) for one in present], hashed, strict=True))
         named = [name for name, pair in now.items() if known.get(name) != pair]
@@ -411,6 +413,8 @@ class History:
         return held
 
     def _head(self) -> str:
+        if not self.path.exists():
+            return ""
         return self._ask("rev-parse", "--verify", "--quiet", f"refs/heads/{BRANCH}")
 
     def _parent(self, revision: str) -> str:
