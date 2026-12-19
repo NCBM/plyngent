@@ -43,6 +43,9 @@ distribution = true
 [tool.pdm.workspace]
 members = ["extras/creative"]
 
+[tool.pdm.scripts]
+test-parallel = "python tools/test_parallel.py"
+
 [dependency-groups]
 dev = [
     "basedpyright>=1.40.2",
