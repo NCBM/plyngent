@@ -367,6 +367,7 @@ class Session(Component):
     In memory: a line said to a turn belongs to that turn, and a process that ends before the seam writes
     it has no turn left to steer — the person says it again, as their next message.
     """
+    _draining: bool
     _turns: dict[int, TurnCtx]
     _state: dict[str, str]
     _lock: asyncio.Lock
@@ -386,6 +387,7 @@ class Session(Component):
         self.accepted: list[Delivery] = []
         """What this conversation's current turn has taken up: the senders are told if it ends badly."""
         """Parent messages survive the last steer boundary and start the next turn."""
+        self._draining = False
         self._turns = {}
         self._state = {}
         self._lock = asyncio.Lock()
@@ -881,6 +883,7 @@ class Session(Component):
         :class:`~plyngent.kernel.running.TooManyTurns` when there is none: the ceiling is a budget for
         the process, so it is counted here, and no caller keeps its own count.
         """
+        self._require_open()
         host = self.host
         if begin_after is not None and (await host.trail.entry(self.session_id, begin_after)) is None:
             msg = (
@@ -888,6 +891,8 @@ class Session(Component):
             )
             raise ValueError(msg)
         _ = await self._ensure_identity()
+        # Drain can start while the journal is answering. Admission and registration must stay together.
+        self._require_open()
         self.accepted = []
         # The last thing checked and the first thing taken: this turn's place among the ones the host is
         # running. A turn that finds none is refused, with nothing queued behind it.
@@ -923,6 +928,11 @@ class Session(Component):
             self.goals += 1
         else:
             self.goals = 0
+
+    def _require_open(self) -> None:
+        if self._draining:
+            msg = f"session {self.session_id!r} is shutting down"
+            raise ValueError(msg)
 
     def turns(self) -> tuple[TurnCtx, ...]:
         """The turns still live, oldest first.
@@ -1028,6 +1038,7 @@ class Session(Component):
         host, because a child on a terminal outlives no host but does outlive the turn that started it.
         A slot nobody returns is a slot the next session with this id inherits as already spent.
         """
+        self._draining = True
         turns = self.turns()
         for turn in turns:
             _ = turn.cancel.fire(turn.turn_address(), CancelReason.LEAVING)
