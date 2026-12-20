@@ -330,8 +330,11 @@ async def test_the_route_a_session_chose_outlives_a_restart(tmp_path: Path) -> N
 
     first = await Story.start(root, model=ScriptedModel([text("first")]), routes=routes, route="one", journal=journal)
     try:
+        await first.opened()
+        initial = first.session_key
         await first.type("a thought")
         await first.finished()
+        assert first.requests()[0].cache_key == initial
         await first.type("/route two")
         await first.until("Route: two")
         await first.type("/model use small")

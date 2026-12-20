@@ -768,6 +768,10 @@ class Story:
 
         await self._wait_until("the offer was neither attached nor refused", holds)
 
+    @property
+    def session_key(self) -> str:
+        return self._session_component().session_key
+
     def _session_component(self) -> Session:
         """The kernel's session object for this story's session, which a stimulus may hold."""
         assert self.kernel is not None, "this story reaches into a kernel that is not in this process"

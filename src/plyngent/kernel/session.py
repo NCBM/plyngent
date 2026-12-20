@@ -369,6 +369,7 @@ class Session(Component):
     """
     _draining: bool
     _turns: dict[int, TurnCtx]
+    _initial_key: str
     _state: dict[str, str]
     _lock: asyncio.Lock
 
@@ -388,6 +389,7 @@ class Session(Component):
         """What this conversation's current turn has taken up: the senders are told if it ends badly."""
         """Parent messages survive the last steer boundary and start the next turn."""
         self._draining = False
+        self._initial_key = uuid4().hex
         self._turns = {}
         self._state = {}
         self._lock = asyncio.Lock()
@@ -828,12 +830,7 @@ class Session(Component):
     @property
     def session_key(self) -> str:
         """This conversation's stable opaque identity, generated once and persisted in the journal."""
-        known = _identity(self._state.get(SESSION_KEY))
-        if known is not None:
-            return known
-        fresh = uuid4().hex
-        self._state[SESSION_KEY] = _identity_value(fresh)
-        return fresh
+        return _identity(self._state.get(SESSION_KEY)) or self._initial_key
 
     @property
     def cache_key(self) -> str:
@@ -847,7 +844,7 @@ class Session(Component):
             known = _identity(before)
             if known is not None:
                 return None, known
-            fresh = uuid4().hex
+            fresh = self._initial_key
             return _identity_value(fresh), fresh
 
         return await self.change(SESSION_KEY, mutate)
