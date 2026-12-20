@@ -13,7 +13,7 @@ import signal
 import subprocess
 import sys
 from collections import Counter, defaultdict
-from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures import ProcessPoolExecutor, as_completed
 from concurrent.futures.process import BrokenProcessPool
 from multiprocessing import get_context
 from pathlib import Path
@@ -64,6 +64,9 @@ class Shard:
 def run(worker: int, previous: dict[str, float]) -> tuple[int, Shard]:
     shard = Shard(worker, previous)
     status = pytest.main(["-q", "-p", "no:cacheprovider"], plugins=[shard])
+    # The parent can kill the pool as soon as it receives a failing status.
+    _ = sys.stdout.flush()
+    _ = sys.stderr.flush()
     return int(status), shard
 
 
@@ -89,7 +92,18 @@ def main() -> int:
     previous = timings(path)
     with ProcessPoolExecutor(max_workers=2, mp_context=get_context("spawn")) as pool:
         try:
-            results = list(pool.map(run, (0, 1), (previous, previous)))
+            jobs = [pool.submit(run, i, previous) for i in range(2)]
+            results: list[tuple[int, Shard]] = []
+            for job in as_completed(jobs, timeout=900):
+                status, shard = job.result()
+                if status:
+                    pool.kill_workers()
+                    return status
+                results.append((status, shard))
+        except TimeoutError:
+            pool.kill_workers()
+            _ = sys.stderr.write("Parallel test run exceeded fifteen minutes.\n")
+            return 124
         except KeyboardInterrupt:
             pool.kill_workers()
             _ = sys.stderr.write("Parallel test run interrupted.\n")
@@ -107,6 +121,9 @@ def finish(results: list[tuple[int, Shard]], path: Path, start: float) -> int:
     (_, left), (_, right) = results
     if Counter(left.nodes) != Counter(right.nodes) or Counter(left.selected + right.selected) != Counter(left.nodes):
         _ = sys.stderr.write("Worker selections must cover the collected suite exactly once\n")
+        return 1
+    if len(set(left.nodes)) != len(left.nodes):
+        _ = sys.stderr.write("Parallel test reports require unique node IDs.\n")
         return 1
     if Counter(left.skipped_modules) != Counter(right.skipped_modules):
         _ = sys.stderr.write("Workers disagree on collection skips.\n")
