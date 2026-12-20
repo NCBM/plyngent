@@ -44,6 +44,7 @@ distribution = true
 members = ["extras/creative"]
 
 [tool.pdm.scripts]
+wine-parallel = "python -m tools.wine_parallel"
 test-parallel = "python tools/test_parallel.py"
 
 [dependency-groups]

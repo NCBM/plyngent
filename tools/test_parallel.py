@@ -30,6 +30,12 @@ class Shard:
         self.elapsed: defaultdict[str, float] = defaultdict(float)
         self.nodes: list[str] = []
         self.selected: list[str] = []
+        self.skipped_modules: list[str] = []
+        self.outcomes: dict[str, str] = {}
+
+    def pytest_collectreport(self, report: pytest.CollectReport) -> None:
+        if report.skipped:
+            self.skipped_modules.append(report.nodeid)
 
     @pytest.hookimpl(trylast=True)
     def pytest_collection_modifyitems(self, config: pytest.Config, items: list[pytest.Item]) -> None:
@@ -50,6 +56,8 @@ class Shard:
         self.selected = [item.nodeid for item in items]
 
     def pytest_runtest_logreport(self, report: pytest.TestReport) -> None:
+        if report.when == "call" or report.skipped:
+            self.outcomes[report.nodeid] = report.outcome
         self.elapsed[report.nodeid.partition("::")[0]] += report.duration
 
 
@@ -89,12 +97,22 @@ def main() -> int:
         except BrokenProcessPool as exc:
             _ = sys.stderr.write(f"Test worker exited unexpectedly: {exc}\n")
             return int(pytest.ExitCode.INTERNAL_ERROR)
+    return finish(results, path, start)
+
+
+def finish(results: list[tuple[int, Shard]], path: Path, start: float) -> int:
     for status, _ in results:
         if status:
             return status
     (_, left), (_, right) = results
     if Counter(left.nodes) != Counter(right.nodes) or Counter(left.selected + right.selected) != Counter(left.nodes):
         _ = sys.stderr.write("Worker selections must cover the collected suite exactly once\n")
+        return 1
+    if Counter(left.skipped_modules) != Counter(right.skipped_modules):
+        _ = sys.stderr.write("Workers disagree on collection skips.\n")
+        return 1
+    if any(set(shard.outcomes) != set(shard.selected) for shard in (left, right)):
+        _ = sys.stderr.write("Missing outcomes for selected tests.\n")
         return 1
     try:
         path.parent.mkdir(exist_ok=True)
@@ -107,7 +125,12 @@ def main() -> int:
             _ = staged.replace(path)
     except OSError as exc:
         _ = sys.stderr.write(f"Could not save timings: {exc}\n")
-    _ = sys.stdout.write(f"{len(left.nodes)} items across two workers in {monotonic() - start:.2f}s\n")
+    counts = Counter(left.outcomes.values()) + Counter(right.outcomes.values())
+    modules = len(left.skipped_modules)
+    _ = sys.stdout.write(
+        f"{counts['passed']} passed, {counts['skipped'] + modules} skipped ({modules} at collection) "
+        f"across two workers in {monotonic() - start:.2f}s\n"
+    )
     return 0
 
 
