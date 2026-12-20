@@ -903,13 +903,14 @@ class Writer:
             return Written(problem=PersistProblem.REFUSED)
         if current != self._text:
             return Written(problem=PersistProblem.STALE)
-        document = tomlkit.parse(current)
-        declared = _declared(document, route)
-        if declared is None:
-            return Written(problem=PersistProblem.NOT_IN_FILE)
-        declared["models"] = _models_table(models, defaults)
-        written = tomlkit.dumps(document)
         try:
+            source, document = _decoded(current, self.path)
+            declared = _declared(document, route)
+            if declared is None:
+                return Written(problem=PersistProblem.NOT_IN_FILE)
+            row = next(one for one in source.route if one.name == route)
+            declared["models"] = _models_table(models, defaults, tuple(rule.rule() for rule in row.model_rule))
+            written = tomlkit.dumps(document)
             _ = _decoded(written, self.path)
         except ConfigError:
             return Written(problem=PersistProblem.INVALID)
@@ -936,7 +937,7 @@ def _declared(document: TOMLDocument, route: str) -> Table | None:
     return None
 
 
-def _models_table(models: tuple[ModelEntry, ...], defaults: Caps) -> Table:
+def _models_table(models: tuple[ModelEntry, ...], defaults: Caps, rules: tuple[ModelRule, ...]) -> Table:
     """One route's models as the file spells them: a table per id, and inside it the keys that speak.
 
     A model that states no field of its own is a name and nothing else, and that is written as an empty
@@ -947,7 +948,12 @@ def _models_table(models: tuple[ModelEntry, ...], defaults: Caps) -> Table:
     table = tomlkit.table()
     for one in models:
         entry = tomlkit.table()
-        said_caps = _said_caps(one, defaults)
+        inherited = defaults
+        if one.overrides is None:
+            for rule in rules:
+                if rule.applies(one.name):
+                    inherited = rule.caps.applied(inherited)
+        said_caps = _said_caps(one, inherited)
         if one.dialect:
             said_caps["dialect"] = one.dialect
         if one.prefix_cache is not None:

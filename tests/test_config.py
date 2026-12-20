@@ -24,7 +24,7 @@ from plyngent.kernel.command import DEFAULT_COMMAND_DENYLIST, Nudge
 from plyngent.kernel.journal import DEFAULT_CHECKPOINT_ROWS
 from plyngent.kernel.lm import ToolCalls
 from plyngent.kernel.lm.caps import DEFAULT_MAX_OUTPUT, NO_LIMIT, PromptUpdate, ToolUpdate
-from plyngent.kernel.lm.route import Listed, Posted, PrefixCache, RouteWeb
+from plyngent.kernel.lm.route import Listed, ModelEntry, Posted, PrefixCache, RouteWeb
 from plyngent.kernel.lm.thinking import Adaptive, Budget, Effort, Level, Off, Toggle
 from plyngent.kernel.model import Request, User
 from plyngent.kernel.net.web import DEFAULT_TIMEOUT as WEB_TIMEOUT
@@ -683,6 +683,24 @@ def test_a_program_wide_shape_a_wire_cannot_spell_asks_nothing_on_that_route(tmp
     assert levels is not None and levels.unlisted.thinking == Effort(level=Level.HIGH), (
         "and the wire that has the word is asked it"
     )
+
+
+def test_a_complete_model_keeps_its_capacity_across_matching_rules(tmp_path: Path) -> None:
+    path = _written(
+        tmp_path,
+        '[[route]]\nname = "local"\ndialect = "messages"\nbase = "http://x"\n'
+        '[[route.model_rule]]\nmatch = ["*"]\nmax_output = 1024\n',
+    )
+    settings = config.load(path)
+    route = settings.routes.named("local")
+    assert route is not None
+    models = (ModelEntry(name="small", caps=route.unlisted),)
+    written = config.Writer(settings.source, settings.text).write_models(route.name, models, route.unlisted)
+    assert written.problem is None
+    again = config.load(path).routes.named("local")
+    assert again is not None
+    small = again.asking("small")
+    assert small is not None and small.caps == route.unlisted
 
 
 def test_a_write_back_keeps_a_field_a_model_states_beside_a_rule(tmp_path: Path) -> None:
