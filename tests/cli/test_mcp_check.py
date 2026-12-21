@@ -6,6 +6,7 @@ without a model: what it starts is a real program, and what it reads back is tha
 
 from __future__ import annotations
 
+import json
 import sys
 from typing import TYPE_CHECKING
 
@@ -44,10 +45,16 @@ sys.exit(127)
 """A server that dies before saying hello, which is what a missing program looks like from here."""
 
 
-def _written(tmp_path: Path, command: str) -> Path:
-    """One file naming one server that is started by *command*."""
+def _written(tmp_path: Path, *command: str) -> Path:
+    """One file naming one server, whose ``command`` is written as TOML basic strings.
+
+    ``json.dumps`` for each part, because a path on Windows is full of backslashes and a basic string in
+    TOML reads one as the start of an escape: the two formats agree on this much, so the escape is written
+    once and both of them read it.
+    """
     path = tmp_path / "config.toml"
-    _ = path.write_text(f'[[mcp.server]]\nname = "tested"\ncommand = {command}\n', encoding="utf-8")
+    listed = ", ".join(json.dumps(part) for part in command)
+    _ = path.write_text(f'[[mcp.server]]\nname = "tested"\ncommand = [{listed}]\n', encoding="utf-8")
     return path
 
 
@@ -56,9 +63,7 @@ def test_a_working_server_is_said_to_be_up_with_what_it_offers(tmp_path: Path) -
     script = tmp_path / "good.py"
     _ = script.write_text(GOOD, encoding="utf-8")
 
-    argv = f'["{sys.executable}", "{script}"]'
-
-    result = CliRunner().invoke(main, ["--check-mcp", "--config", str(_written(tmp_path, argv))])
+    result = CliRunner().invoke(main, ["--check-mcp", "--config", str(_written(tmp_path, sys.executable, str(script)))])
 
     assert result.exit_code == 0, result.output
     assert "tested: up, 1 tool" in result.output, result.output
@@ -70,9 +75,7 @@ def test_a_server_that_does_not_come_up_is_a_failed_exit_and_its_reason(tmp_path
     script = tmp_path / "broken.py"
     _ = script.write_text(BROKEN, encoding="utf-8")
 
-    argv = f'["{sys.executable}", "{script}"]'
-
-    result = CliRunner().invoke(main, ["--check-mcp", "--config", str(_written(tmp_path, argv))])
+    result = CliRunner().invoke(main, ["--check-mcp", "--config", str(_written(tmp_path, sys.executable, str(script)))])
 
     assert result.exit_code == 1, result.output
     assert "tested: did not come up" in result.output
