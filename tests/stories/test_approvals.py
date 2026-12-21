@@ -310,21 +310,21 @@ async def test_every_question_put_to_a_person_is_one_row_of_the_journal(story_wi
 
     await story.type("write it, then take it back")
     await story.answer("y")
-    await story.answer("n")
+    await story.answer("Deny once")
     await story.finished()
 
     rows = await _asked(story)
     assert [(row.payload.tool, row.payload.call, row.payload.kind) for row in rows] == [
         ("write_file", "tool-1", "confirmation"),
-        ("delete_path", "tool-2", "confirmation"),
+        ("delete", "tool-2", "selection"),
     ], "which call asked, and which kind of question it was"
     assert [(row.payload.severity, row.payload.by, row.payload.accepted) for row in rows] == [
         ("routine", "human", True),
-        ("danger", "human", False),
-    ], "the level it was asked at, who answered, and what they said"
+        ("", "human", None),
+    ], "a confirmation records its level and its answer; a choice records the person who made it"
     assert [row.payload.question for row in rows] == [
         "Allow write_file on notes.txt?",
-        "Allow delete_path on notes.txt?",
+        "Delete notes.txt? Session and workspace choices survive restart.",
     ], "the question itself, not only the fact that one was asked"
     assert [row.begin_after for row in rows] == [None, None], "a question is a root: no turn continues from one"
     assert {row.id for row in rows} <= set((await story.host.trail.shape(story.session)).roots)
@@ -372,12 +372,12 @@ async def test_a_yes_to_a_delete_into_the_trash_does_not_cover_the_permanent_one
     await story.finished()
     _ = note.write_text("x", encoding="utf-8")
     await story.type("and take this one back for good")
-    await story.answer("y")
+    await story.answer("Allow once")
     await story.finished()
 
     assert [(question.prompt, question.severity) for question in story.questions()] == [
         ("Allow delete_path on notes.txt?", "confirm"),
-        ("Allow delete_path on notes.txt?", "danger"),
+        ("Delete notes.txt? Session and workspace choices survive restart.", "danger"),
     ], "a delete into the trash is confirmed, and the same path deleted for good is asked about again"
 
 
@@ -391,13 +391,55 @@ async def test_a_permanent_delete_asks_every_time(story_with: Scripted) -> None:
     await story.require("fs")
 
     await story.type("delete it")
-    await story.answer("y")
-    await story.answer("y")
+    await story.answer("Allow once")
+    await story.answer("Allow once")
 
     assert [question.prompt for question in story.questions()] == [
-        "Allow delete_path on gone.txt?",
-        "Allow delete_path on gone.txt?",
+        "Delete gone.txt? Session and workspace choices survive restart.",
+        "Delete gone.txt? Session and workspace choices survive restart.",
     ], "an irreversible call is not remembered, so the same question comes back"
+
+
+@pytest.mark.parametrize("grant", [True, False])
+async def test_a_permanent_delete_decided_for_the_run_is_not_asked_again(story_with: Scripted, grant: bool) -> None:
+    story = await story_with(
+        calling("delete_path", {"path": "one.txt", "permanent": True, "intention": "erase it"}),
+        calling("delete_path", {"path": "two.txt", "permanent": True, "intention": "erase that too"}),
+        text("done"),
+    )
+    for name in ("one.txt", "two.txt"):
+        _ = (story.workspace / name).write_text("x", encoding="utf-8")
+    await story.require("fs")
+
+    await story.type("erase both notes")
+    await story.answer("Allow under . for this run" if grant else "Deny under . for this run")
+    await story.finished()
+
+    assert len(story.questions()) == 1, "the second delete reads the decision instead of asking again"
+    assert [one.exists() for one in (story.workspace / "one.txt", story.workspace / "two.txt")] == [
+        not grant,
+        not grant,
+    ]
+
+
+@pytest.mark.parametrize("grant", [True, False])
+async def test_a_move_over_a_file_is_asked_about_as_a_replacement(story_with: Scripted, grant: bool) -> None:
+    story = await story_with(
+        calling("move_path", {"src": "one.txt", "dst": "two.txt", "overwrite": True, "intention": "replace it"}),
+        calling("move_path", {"src": "three.txt", "dst": "four.txt", "overwrite": True, "intention": "and this one"}),
+        text("done"),
+    )
+    for name in ("one.txt", "two.txt", "three.txt", "four.txt"):
+        _ = (story.workspace / name).write_text("x", encoding="utf-8")
+    await story.require("fs")
+
+    await story.type("replace two files")
+    await story.answer("Allow under . for this run" if grant else "Deny under . for this run")
+    await story.finished()
+
+    assert len(story.questions()) == 1, "the second move reads the decision made about the directory"
+    assert story.questions()[0].prompt.startswith("Replace two.txt?"), "and the question names the file replaced"
+    assert (story.workspace / "three.txt").exists() is (not grant), "a refusal leaves the source where it was"
 
 
 async def test_reading_is_never_asked_about(story_with: Scripted) -> None:

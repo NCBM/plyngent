@@ -11,8 +11,9 @@ from plyngent.kernel.approvals import Approved
 from plyngent.kernel.paths import key
 from plyngent.wire.ask import Severity
 
-_PERSISTENT = "file-overwrite-v1"
-_SUBJECT_FIELDS = 6
+_PERSISTENT = "file-decision-v2"
+_SUBJECT_FIELDS = 7
+CAPABILITIES = ("overwrite", "delete", "move", "copy")
 
 
 class Lifetime(StrEnum):
@@ -68,13 +69,14 @@ class FileDecisions:
         return {token: rule for rule, token in self._rules.items() if rule.scope in shared_scopes(session).values()}
 
     def row(self, rule: FileRule) -> Approved:
-        if rule.scope.lifetime not in (Lifetime.SESSION, Lifetime.WORKSPACE) or rule.capability != "overwrite":
-            msg = "Only session and workspace overwrite decisions belong in the journal"
+        if rule.scope.lifetime not in (Lifetime.SESSION, Lifetime.WORKSPACE) or rule.capability not in CAPABILITIES:
+            msg = "Only session and workspace file decisions belong in the journal"
             raise ValueError(msg)
         subject = (
             key(self._root),
             rule.scope.lifetime.value,
             rule.scope.identity,
+            rule.capability,
             key(rule.target),
             "directory" if rule.subtree else "file",
             "allow" if rule.allow else "deny",
@@ -89,13 +91,15 @@ class FileDecisions:
         for row in rows:
             if row.scope != _PERSISTENT or row.severity is not Severity.CONFIRM or len(row.subject) != _SUBJECT_FIELDS:
                 continue
-            root, lifetime, identity, target, kind, decision = row.subject
-            if root != key(self._root) or lifetime not in (Lifetime.SESSION.value, Lifetime.WORKSPACE.value):
+            root, lifetime, identity, capability, target, kind, decision = row.subject
+            if capability not in CAPABILITIES or root != key(self._root):
+                continue
+            if lifetime not in (Lifetime.SESSION.value, Lifetime.WORKSPACE.value):
                 continue
             if kind not in ("directory", "file") or decision not in ("allow", "deny"):
                 continue
             scope = Scope(Lifetime(lifetime), identity)
-            self.record(FileRule(scope, "overwrite", Path(target), kind == "directory", decision == "allow"))
+            self.record(FileRule(scope, capability, Path(target), kind == "directory", decision == "allow"))
 
     def remove(self, rule: FileRule) -> None:
         _ = self._rules.pop(rule, None)

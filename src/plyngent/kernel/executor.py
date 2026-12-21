@@ -66,7 +66,7 @@ from plyngent.kernel.file_decisions import Scope as FileScope
 from plyngent.kernel.history import History, HistoryLimitError, SweepBudget, Unreadable
 from plyngent.kernel.listing import walk
 from plyngent.kernel.model import Call
-from plyngent.kernel.paths import display, key
+from plyngent.kernel.paths import display, key, normalize
 from plyngent.kernel.redact import Redaction
 from plyngent.kernel.toolresult import DenialKind, Document, Effects, Hint, ToolResult
 from plyngent.kernel.toolspec import ArgsError, ExternalArgs, Mutation, Posture, Remember, Res, Role, argument
@@ -571,16 +571,9 @@ class ToolExecutor:
             or (asking.posture is Posture.AUTO and not writing)
         ):
             return None
-        if (
-            not writing
-            and not confined
-            and spec.name == "write_file"
-            and asking.escalated
-            and asking.severity is Severity.CONFIRM
-            and len(writes) == 1
-            and writes[0].is_relative_to(ctx.host.workspace.root)
-        ):
-            return await _overwrite(ctx, node.segments, node.script, writes[0])
+        escalated = _addressed(ctx, spec.name, node.args, writes) if asking.escalated and not writing else None
+        if escalated is not None and not confined:
+            return await _decided(ctx, node.segments, node.script, escalated, asking.severity)
         subjects, scoped = _subjects(ctx, spec, node.args, asking.remember, node.held)
         approvals = ctx.session.approvals
         if not writing and not approvals.needs(
@@ -864,14 +857,67 @@ _PLAN_STEP = (
 """What a program's step is told when plan mode stops it: the mode, and the one place the call can go."""
 
 
-async def _overwrite(ctx: TurnCtx, call: Segments, script: FileDecisions | None, path: Path) -> ToolResult | None:
+_SAYS: dict[str, str] = {
+    "overwrite": "Overwrite",
+    "delete": "Delete",
+    "move": "Replace",
+    "copy": "Replace",
+}
+
+
+_CAPABILITY: dict[str, str | None] = {
+    "write_file": "overwrite",
+    "delete_path": "delete",
+    "move_path": "move",
+    "copy_path": "copy",
+}
+
+_ADDRESSED: dict[str, str] = {
+    "write_file": "path",
+    "delete_path": "path",
+    "move_path": "dst",
+    "copy_path": "dst",
+}
+"""Which argument names the thing an escalated call changes, for the question about it."""
+"""What a file call is remembered by when it is the escalated form of that call, and nothing for a call
+whose escalated form is still an ordinary write."""
+
+
+def _addressed(ctx: TurnCtx, name: str, args: object, writes: tuple[Path, ...]) -> tuple[str, Path] | None:
+    """What an escalated file call is about: the capability it is asked as, and the path it changes.
+
+    A write and a delete name the one thing they touch, so the path a call held is the answer. A move and
+    a copy name two, and the one the question is about is the destination — the case that says this is
+    the call that replaces something.
+    """
+    capability = _CAPABILITY.get(name)
+    field = _ADDRESSED.get(name)
+    if capability is None or field is None:
+        return None
+    if field == "path":
+        return (capability, writes[0]) if len(writes) == 1 else None
+    said = argument(args, field)
+    if not isinstance(said, str) or not said:
+        return None
+    target = normalize(said, base=ctx.host.workspace.root)
+    return (capability, target) if target.is_relative_to(ctx.host.workspace.root) else None
+
+
+async def _decided(
+    ctx: TurnCtx,
+    call: Segments,
+    script: FileDecisions | None,
+    escalated: tuple[str, Path],
+    severity: Severity,
+) -> ToolResult | None:
     shared = ctx.host.file_decisions
     scopes = {label: (shared, scope) for label, scope in shared_scopes(ctx.session.session_key).items()}
     if script is not None:
         scopes["this script"] = (script, FileScope(Lifetime.SCRIPT, "current"))
-    decisions = {table.decide(frozenset({scope}), "overwrite", path) for table, scope in scopes.values()}
+    capability, path = escalated
+    decisions = {table.decide(frozenset({scope}), capability, path) for table, scope in scopes.values()}
     if False in decisions:
-        return ToolResult.denied(DenialKind.RULE, "an active rule denies this overwrite")
+        return ToolResult.denied(DenialKind.RULE, f"an active rule denies this {capability}")
     allowed = True in decisions
     if not allowed:
         root = ctx.host.workspace.root
@@ -883,15 +929,18 @@ async def _overwrite(ctx: TurnCtx, call: Segments, script: FileDecisions | None,
                 for verb, grant in (("Deny", False), ("Allow", True)):
                     option = f"{verb} {label} for {lifetime}"
                     choices[option] = grant
-                    rules[option] = table, FileRule(scope, "overwrite", target, subtree, grant)
+                    rules[option] = table, FileRule(scope, capability, target, subtree, grant)
         answer = as_picked(
             await ctx.ask(
                 Selection(
-                    prompt=f"Overwrite {display(path, root=root)}? Session and workspace choices survive restart.",
+                    prompt=(
+                        f"{_SAYS[capability]} {display(path, root=root)}?"
+                        " Session and workspace choices survive restart."
+                    ),
                     options=tuple(choices),
-                    severity=Severity.CONFIRM,
+                    severity=severity,
                 ),
-                tool="write_file",
+                tool=capability,
                 call=call,
                 at="approve",
             )
@@ -905,7 +954,7 @@ async def _overwrite(ctx: TurnCtx, call: Segments, script: FileDecisions | None,
             table.record(rule)
     if allowed:
         return None
-    return ToolResult.denied(DenialKind.RULE, "overwrite denied for this call")
+    return ToolResult.denied(DenialKind.RULE, f"{capability} denied for this call")
 
 
 def _asking_every_time(node: _Call) -> ToolResult | None:
