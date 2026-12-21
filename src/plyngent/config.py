@@ -1090,6 +1090,13 @@ LENT = frozenset(
         "NODE_EXTRA_CA_CERTS",
         "SSL_CERT_FILE",
         "SSL_CERT_DIR",
+        "XDG_CONFIG_HOME",
+        "XDG_CONFIG_DIRS",
+        "XDG_DATA_HOME",
+        "XDG_DATA_DIRS",
+        "XDG_CACHE_HOME",
+        "XDG_STATE_HOME",
+        "XDG_RUNTIME_DIR",
     }
 )
 """What a server is given without the file saying so: finding a program, and speaking to one over HTTP.
@@ -1099,8 +1106,12 @@ absence turns a working server into a puzzling failure. Everything else is the f
 this process is holding credentials that belong to the person and not to a program it starts.
 """
 
-LENT_PREFIXES = ("LC_", "XDG_")
-"""The families whose every member is lent: a locale and the standard directory names."""
+LENT_PREFIXES = ("LC_",)
+"""The family whose every member is lent, because a locale is a set of names and not one of them.
+
+Nothing else is lent by prefix: a session's own ``XDG_SESSION_*`` says which login this is, and a program
+that needs one is a program whose file names it.
+"""
 
 
 def _lent(environ: Mapping[str, str]) -> dict[str, str]:
