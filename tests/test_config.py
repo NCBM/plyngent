@@ -78,6 +78,28 @@ def _written(tmp_path: Path, text: str, name: str = "config.toml") -> Path:
     return path
 
 
+def test_a_server_is_handed_this_programs_environment_with_the_files_names_over_it(tmp_path: Path) -> None:
+    """A program the file starts is a program like any other: a launcher is found by ``PATH`` and by nothing else.
+
+    The file's own names win, and it cannot take one away — what it does not name is what this process had.
+    """
+    path = _written(
+        tmp_path,
+        '[[mcp.server]]\nname = "one"\ncommand = ["npx", "server"]\n\n'
+        '[mcp.server.env]\nPATH = "/usr/local/bin"\nTOKEN = "declared"\n',
+    )
+
+    settings = config.load(path, env={"PATH": "/usr/bin", "HOME": "/home/somebody"})
+
+    (server,) = settings.mcp.servers
+    assert server.env["PATH"] == "/usr/local/bin", "the file's own name is the one the server reads"
+    assert server.env["HOME"] == "/home/somebody", "and what the file said nothing about is this process's"
+
+    path = _written(tmp_path, '[[mcp.server]]\nname = "one"\ncommand = ["npx", "server"]\n', name="bare.toml")
+    (bare,) = config.load(path, env={"PATH": "/usr/bin"}).mcp.servers
+    assert bare.env == {"PATH": "/usr/bin"}, "a server that asks for nothing still gets what starts it"
+
+
 def test_a_program_nobody_configured_is_the_one_this_tree_ships(tmp_path: Path, monkeypatch) -> None:
     """No file at the default place is not an error: it is a kernel with nothing to ask and its own budgets.
 
@@ -1511,7 +1533,9 @@ def test_the_file_names_the_servers_this_program_may_ask(tmp_path: Path) -> None
         ("files", ("npx", "-y", "@modelcontextprotocol/server-filesystem", "/tmp")),
         ("lookup", ("./lookup",)),
     ]
-    assert settings.mcp.servers[0].env == {"LOG": "debug"} and settings.mcp.servers[0].cwd is None
+    assert settings.mcp.servers[0].env.items() >= {"LOG": "debug"}.items(), "the file's own name reaches the server"
+    assert settings.mcp.servers[0].env != {"LOG": "debug"}, "and this process's environment is under it"
+    assert settings.mcp.servers[0].cwd is None
     assert settings.mcp.servers[0].severity is Severity.DANGER, "a server is a program, so its calls are heavy"
     assert settings.mcp.servers[1].cwd == tmp_path / "servers"
     assert settings.mcp.servers[1].severity is Severity.ROUTINE, "and a row may say lighter, by name"

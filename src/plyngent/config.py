@@ -385,11 +385,15 @@ class McpFile(Struct, forbid_unknown_fields=True, kw_only=True):
     wait_seconds: Annotated[float, msgspec.Meta(ge=0)] = DEFAULT_MCP_WAIT
     server: list[McpServerFile] = msgspec.field(default_factory=list)
 
-    def into_kernel(self, where: Path) -> Mcp:
+    def into_kernel(self, where: Path, environ: Mapping[str, str]) -> Mcp:
         """The servers as the kernel's value, each ``cwd`` taken against the file that wrote it.
 
         ``cwd`` empty is the directory this program was started in, which the kernel is never handed as
         a "wherever I am": the value carries a place, and ``None`` is the one thing it cannot say.
+
+        ``env`` is this process's own with the file's names over it, composed here because this is the one
+        function that was handed an environment. A server is a program the file starts, and a program
+        handed nothing has no ``PATH``: a launcher such as ``npx`` is found by that name and by no other.
         """
         return Mcp(
             wait_seconds=self.wait_seconds,
@@ -397,7 +401,7 @@ class McpFile(Struct, forbid_unknown_fields=True, kw_only=True):
                 McpLaunch(
                     name=one.name.strip(),
                     argv=one.command,
-                    env=dict(one.env),
+                    env={**environ, **one.env},
                     cwd=_resolved(one.cwd, where) if one.cwd else None,
                     severity=one.severity,
                 )
@@ -1079,7 +1083,7 @@ def _settings(
         max_tool_result_chars=agent.max_tool_result_chars,
         assume_public=(parsed.net or NetFile()).into_kernel(),
         plugins=(parsed.plugins or PluginsFile()).enable,
-        mcp=(parsed.mcp or McpFile()).into_kernel(path),
+        mcp=(parsed.mcp or McpFile()).into_kernel(path, environment),
         document=document,
         source=path,
         text=text,
