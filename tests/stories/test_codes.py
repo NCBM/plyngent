@@ -373,9 +373,12 @@ print(str(first))
     assert "needle" in answered, "the handle the first step handed back is what the second one read"
 
 
-async def test_a_step_that_would_ask_a_person_every_time_is_refused_inside_a_program(story_with: Scripted) -> None:
-    """One question allowed the program, and a step cannot put another one in front of somebody."""
-    code = 'write_file(path="notes.txt", content="new", overwrite=True)\nprint("wrote it")\n'
+@pytest.mark.parametrize("approve", [True, False])
+async def test_a_program_asks_when_a_step_escalates(story_with: Scripted, approve: bool) -> None:
+    code = (
+        'for name in ["first", "notes"]:\n'
+        '    write_file(path=name+".txt", content="new", overwrite=name == "notes")\nprint("wrote it")\n'
+    )
     story = await story_with(
         _GROUP,
         calling("run_toolscript", {"code": code, "tools": ["write_file"], "intention": "replace the note"}),
@@ -385,13 +388,14 @@ async def test_a_step_that_would_ask_a_person_every_time_is_refused_inside_a_pro
 
     await story.type("replace the note from inside a program")
     await story.answer("y")
+    await story.answer("y" if approve else "n")
     await story.finished()
 
-    answered = told(story.requests()[-1])
-    assert "asks a person every time" in answered, answered
-    assert "wrote it" not in answered, "the program stopped at the step that could not be agreed to"
-    assert (story.workspace / "notes.txt").read_text(encoding="utf-8") == "old", "and nothing was replaced"
-    assert len(story.questions()) == 1, "the one question was about the program"
+    _, step = story.questions()
+    assert step.severity is Severity.CONFIRM
+    assert (story.workspace / "first.txt").read_text() == "new"
+    assert (story.workspace / "notes.txt").read_text() == ("new" if approve else "old")
+    assert ("wrote it" in told(story.requests()[-1])) is approve
 
 
 async def test_a_program_is_given_a_few_modules_and_no_way_to_reach_the_rest(story_with: Scripted) -> None:

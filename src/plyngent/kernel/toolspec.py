@@ -183,6 +183,7 @@ class Asking:
     posture: Posture
     remember: Remember | None
     severity: Severity
+    escalated: bool = False
 
 
 class ArgsError(Exception):
@@ -419,7 +420,7 @@ class ToolSpec:
             return Asking(Posture.AUTO, None, Severity.NONE)
         for name, level in (self.escalates or {}).items():
             if argument(args, name):
-                return Asking(Posture.ALWAYS, None, level)
+                return Asking(Posture.ALWAYS, None, level, escalated=True)
         posture, remembers = _baseline(self.uses, self.mutates)
         if self.posture is not None:
             posture = self.posture

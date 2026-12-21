@@ -243,8 +243,8 @@ class ToolExecutor:
 
         A program's step is one call: it goes through the same envelope a round's call does
         — the arguments read, the paths held, the version kept — so nothing about approvals, locks, effects
-        or versions is implemented twice. Two things differ. It does not ask again, because the question
-        that allowed the program covered this call. And what it leaves is written as an effect row of its
+        or versions is implemented twice. Two things differ. The program covers ordinary steps. A step whose
+        arguments escalate asks for itself. And what it leaves is written as an effect row of its
         own, a root, since a step has no result in the history to hang below.
 
         A name this session was not shown is answered with the refusal a round would answer with, which is
@@ -543,12 +543,9 @@ class ToolExecutor:
         # asking here as well would put one call to a person twice, and the second answer would be about
         # a command line the first one never saw.
         writing = plan.on and spec.mutates is not Mutation.NONE and not spec.uses & Res.EXEC
-        if node.planned:
-            # A program's step does not ask: the one question that allowed the program covered it. Under
-            # plan mode nothing covered it, so a step that would write is stopped before it runs — which
-            # is why a program cannot be used to write around the mode.
-            return ToolResult.denied(DenialKind.RULE, _PLAN_STEP) if writing else None
         asking = spec.asking(args)
+        if node.planned and (writing or not asking.escalated):
+            return ToolResult.denied(DenialKind.RULE, _PLAN_STEP) if writing else None
         # A child's scratch is the range its writer was given, so ordinary changes there need no second
         # question. Anything heavier still asks, and nobody can answer for a child.
         writes = tuple(item.path for item in node.held if item.role is Role.WRITE)
@@ -855,16 +852,12 @@ _PLAN_STEP = (
 
 
 def _asking_every_time(node: _Call) -> ToolResult | None:
-    """The refusal for a step that would ask a person about itself, or ``None`` when it would not.
-
-    A plan is asked about once, for the program it runs, and that yes covers the steps: a question per
-    step would turn an ordinary loop into a wall of prompts. So a step whose own declaration
-    would ask every time — a client's tool, or an ordinary call used at its heaviest — is refused, and the
-    sentence says where to make it. What stays allowed is the call that *is* a question: a tool that asks
-    somebody builds its own answer, and the plan does not answer for it.
-    """
+    """Only argument-driven exceptions can ask inside a program. Client tools stay outside."""
     spec, args = node.spec, node.args
-    if spec is None or spec.asking(args).posture is not Posture.ALWAYS:
+    if spec is None:
+        return None
+    asking = spec.asking(args)
+    if asking.posture is not Posture.ALWAYS or asking.escalated:
         return None
     return ToolResult.denied(
         DenialKind.RULE,
