@@ -4,8 +4,7 @@ Two numbers count the same thing at two distances. A conversation that hands wor
 children keeps four open and opens four; one whose model opens a child per question has a count that
 climbs while the open number stays where it is, and that is the count worth putting to a person. So
 ``quota`` is a ceiling nothing passes, and ``open_quota`` is where the ordinary question stops being
-enough: past that line every new child costs one at `DANGER`, because what is being agreed to is a
-conversation that keeps making more of them.
+enough. A person can grant another batch at `DANGER`. A zero batch requires consent for each child.
 
 **Refused, never queued**, for the reason :mod:`plyngent.kernel.running` refuses a turn past its limit: a queued
 child is work the parent believes it has started, and the answer to "how many are open" would be a lie
@@ -25,6 +24,8 @@ from enum import StrEnum
 from typing import TYPE_CHECKING, Protocol, final
 
 if TYPE_CHECKING:
+    from collections.abc import Awaitable, Callable
+
     from plyngent.kernel.model import AnyMessage
 
 DEFAULT_QUOTA = 4
@@ -53,20 +54,14 @@ class NoRoom(Exception):  # noqa: N818 — a refusal
 
 
 class Escalation(Exception):  # noqa: N818 — a refusal
-    """A subagent was not started because the next one costs a question this build cannot put yet.
-
-    Past ``open_quota`` the question is one at `DANGER`, and the level is the whole point: what is being
-    agreed to is a conversation that keeps making more of them. Answering it at the ordinary level would be
-    an agreement nobody gave, so the child is not made.
-    """
+    """The parent has no consent for another opening."""
 
     opened: int
     openings: int
 
     def __init__(self, opened: int, openings: int) -> None:
         super().__init__(
-            f"this conversation has opened {opened} subagents, so the next one costs a heavier question "
-            f"than this build can put; [subagents] open_quota is the number that raises it"
+            f"subagent opening denied at {opened} used, {openings} allowed by open_quota and approved batches"
         )
         self.opened = opened
         self.openings = openings
@@ -96,7 +91,7 @@ class Quota:
 
     @property
     def openings(self) -> int:
-        """How many children may be opened before each new one costs a question at `DANGER`."""
+        """The initial allowance and the size of each additional batch."""
         return self.quota * DOUBLED if self.open_quota is None else self.open_quota
 
 
@@ -155,10 +150,13 @@ class Tally:
     at all — it is not given the tool that opens.
     """
 
-    __slots__ = ("_open", "_opened", "_placing", "_quota")
+    __slots__ = ("_allowance", "_denials", "_gate", "_open", "_opened", "_placing", "_quota")
 
     def __init__(self, quota: Quota) -> None:
         self._quota = quota
+        self._allowance = quota.openings
+        self._gate = asyncio.Lock()
+        self._denials = 0
         self._open = 0
         self._opened = 0
         self._placing = 0
@@ -188,6 +186,21 @@ class Tally:
         """How many children are being made right now: places taken that are neither kept nor given back."""
         return self._placing
 
+    async def authorize(self, request: OpenRequest) -> None:
+        """Count reservations ahead of this call. Later callers share a pending batch decision."""
+        demand = self._opened + self._placing
+        batch = self._quota.openings
+        denials = self._denials
+        async with self._gate:
+            if batch and min(demand, self._opened + self._placing) <= self._allowance:
+                return
+            if batch and denials != self._denials:
+                raise Escalation(self._opened, self._allowance)
+            if request.approve is None or not await request.approve(self._allowance, batch):
+                self._denials += 1
+                raise Escalation(self._opened, self._allowance)
+            self._allowance += batch
+
     def place(self) -> Slot:
         """Take a place for one child, or refuse because there is none.
 
@@ -199,7 +212,7 @@ class Tally:
             raise NoRoom(self._quota.quota)
         self._open += 1
         self._placing += 1
-        cost = Room.ORDINARY if self._opened + self._placing <= self._quota.openings else Room.ESCALATED
+        cost = Room.ORDINARY if self._opened + self._placing <= self._allowance else Room.ESCALATED
         return Slot(self, cost)
 
     def release(self) -> None:
@@ -313,6 +326,7 @@ class OpenRequest:
     intention: str
     prompt: str
     branch: str = ""
+    approve: Callable[[int, int], Awaitable[bool]] | None = None
 
 
 class Stopping(Protocol):

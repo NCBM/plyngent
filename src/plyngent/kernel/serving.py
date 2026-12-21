@@ -73,7 +73,7 @@ from plyngent.kernel.retry import again, waiting
 from plyngent.kernel.running import TooManyTurns
 from plyngent.kernel.session import Session
 from plyngent.kernel.space import point, unpoint
-from plyngent.kernel.subagents import ENDED, SHUT, Child, Escalation, OpenRequest, Room, State
+from plyngent.kernel.subagents import ENDED, SHUT, Child, OpenRequest, Room, State
 from plyngent.kernel.toolspec import Mutation, Res
 from plyngent.kernel.trail import (
     BY_PERSON,
@@ -1887,11 +1887,10 @@ class Serving:
         placement = nursery.begin(parent, intention=request.intention, branch=request.branch)
         owner = self._session(parent)
         await self._reserved(owner, placement)
-        if placement.cost is Room.ESCALATED:
-            placement.drop()
-            raise Escalation(nursery.tally(parent).opened, nursery.quota.openings)
         session_id = f"{parent}/{placement.child.number}-{secrets.token_hex(3)}"
         try:
+            if placement.cost is Room.ESCALATED:
+                await nursery.tally(parent).authorize(request)
             _ = await self.assembly.admit(self._declaration(session_id))
         except BaseException:
             placement.drop()

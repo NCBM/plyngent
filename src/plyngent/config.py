@@ -317,8 +317,8 @@ class SubagentsFile(Struct, forbid_unknown_fields=True, kw_only=True):
     """``[subagents]``: how many children one conversation may have, and when opening one asks harder.
 
     ``quota`` bounds what stands open at once, and ``0`` is a conversation that opens none. ``open_quota``
-    bounds what one conversation may ever open at the ordinary question: past that count every new child
-    costs one at ``DANGER``. A file that states only ``quota`` gets twice it, because the two counts bound
+    sets the initial allowance and each approved increase. Zero asks for every child
+    at ``DANGER``. A file that states only ``quota`` gets twice it, because the two counts bound
     different runs of the same thing and the second is the one worth a person's attention only once it
     has happened a few times.
     """

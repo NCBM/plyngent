@@ -9,9 +9,10 @@ from plyngent.kernel.failure import Failure
 from plyngent.kernel.model import Assistant
 from plyngent.kernel.running import TooManyTurns
 from plyngent.kernel.subagents import Escalation, NoRoom, OpenRequest
-from plyngent.kernel.toolresult import Document, ToolResult
+from plyngent.kernel.toolresult import DenialKind, Document, ToolResult
 from plyngent.kernel.toolspec import Group, Intention, Mutation, Res, ToolArgs, ToolSpec
 from plyngent.kernel.trail import transcript
+from plyngent.wire.ask import Confirmation, Severity, as_agreed
 
 if TYPE_CHECKING:
     from plyngent.kernel.env import Env, Mine
@@ -84,18 +85,29 @@ async def tool_open(env: Env, args: OpenArgs) -> ToolResult:
     """Start one child and answer with its number, which is how the parent speaks to it from then on.
 
     Two refusals are the conversation's rather than the call's: it may already hold as many children as it
-    may, and the next one may cost a question heavier than this build can put. Both are answered with the
+    may, and the person may decline another batch. Both are answered with the
     count, because a model told only "no" cannot tell a full conversation from a broken one. Nothing is
     waited for here — the child's rounds run beside this one — so the answer is the state it started in.
     """
+
+    async def approve(limit: int, batch: int) -> bool:
+        prompt = (
+            f"Raise this conversation's subagent allowance from {limit} to {limit + batch} for this run?"
+            if batch
+            else "Allow this conversation to open one subagent?"
+        )
+        return as_agreed(await env.ask(Confirmation(prompt=prompt, severity=Severity.DANGER))).accepted
+
     try:
-        child = await env.subagents.spawn(OpenRequest(intention=args.intention, prompt=args.prompt, branch=args.branch))
+        child = await env.subagents.spawn(
+            OpenRequest(intention=args.intention, prompt=args.prompt, branch=args.branch, approve=approve)
+        )
     except TooManyTurns as exc:
         return ToolResult.of(Failure.BUSY, f"{exc}. Wait for a running turn to finish, then try again.")
     except NoRoom as exc:
         return ToolResult.of(Failure.LIMIT, str(exc))
     except Escalation as exc:
-        return ToolResult.of(Failure.DENIED, str(exc))
+        return ToolResult.denied(DenialKind.RULE, str(exc))
     where = f" on branch {args.branch}" if args.branch else ""
     return ToolResult.ok(f"subagent {child.number} is {child.state}{where}: {child.intention}")
 
@@ -269,7 +281,7 @@ SUBAGENT_OPEN = ToolSpec(
     group=Group.SUBAGENT,
     args=OpenArgs,
     run=tool_open,
-    uses=Res.SUBAGENT,
+    uses=Res.SUBAGENT | Res.HUMAN,
     mutates=Mutation.SESSION,
     intention=Intention.REQUIRED,
 )

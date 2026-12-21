@@ -10,15 +10,35 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from plyngent.config import Settings
 from plyngent.kernel.model import Result
+from plyngent.kernel.subagents import Quota
+from plyngent.wire.ask import Severity
 from plyngent_creative.model import calling, text
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
+    from pathlib import Path
 
     from tests.stories.driver import Story
 
     type Scripted = Callable[..., Awaitable[Story]]
+
+
+async def test_a_zero_allowance_asks_before_starting_the_first_child(story_with: Scripted, tmp_path: Path) -> None:
+    story = await story_with(
+        calling("subagent_open", {"prompt": "review", "intention": "review"}),
+        text("finished"),
+        config=Settings(journal=tmp_path / "journal.db", subagents=Quota(open_quota=0)),
+    )
+    await story.require("subagent")
+    await story.type("open a reviewer")
+    await story.answer("n")
+    await story.until("Turn 1 finished")
+    (question,) = story.questions()
+    assert question.severity is Severity.DANGER
+    assert len(story.requests()) == 2, story.screen()
+    assert "open_quota" in await _told(story)
 
 
 async def _told(story: Story, answered: int = 1) -> str:

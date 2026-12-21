@@ -12,6 +12,7 @@ from plyngent.kernel.subagents import (
     Escalation,
     NoRoom,
     Nursery,
+    OpenRequest,
     Quota,
     Room,
     State,
@@ -87,6 +88,34 @@ def test_the_open_quota_is_twice_the_ceiling_when_the_file_states_one_number() -
     assert quota.openings == 8
     assert Quota(quota=0).openings == 0
     assert Quota(quota=2, open_quota=5).openings == 5
+
+
+@pytest.mark.parametrize("grant", [True, False])
+async def test_parallel_openings_share_one_batch_decision(grant: bool) -> None:
+    tally = Tally(Quota(quota=5, open_quota=2))
+    _opened(tally, 2)
+    asked: list[tuple[int, int]] = []
+
+    async def approve(limit: int, batch: int) -> bool:
+        asked.append((limit, batch))
+        await asyncio.sleep(0)
+        return grant
+
+    async def attempt() -> None:
+        slot = tally.place()
+        try:
+            await tally.authorize(OpenRequest("review", "review", approve=approve))
+        except Escalation:
+            slot.drop()
+        else:
+            slot.keep()
+
+    await asyncio.gather(attempt(), attempt())
+    assert asked == [(2, 2)]
+    assert tally.opened == (4 if grant else 2)
+    await attempt()
+    assert asked[-1] == (tally.opened - int(grant), 2)
+    assert len(asked) == 2
 
 
 def test_every_child_past_the_open_quota_costs_a_heavier_question() -> None:
