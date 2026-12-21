@@ -88,18 +88,31 @@ class NotUp(Exception):  # noqa: N818 — a server that did not come up is a sta
     """A program that did not come up, said with the exit code and the error text it left behind."""
 
 
-def _why_not(name: str, child: Child, exc: Exception) -> Exception:
+NOT_FOUND = (126, 127)
+"""The two codes a shell leaves for "found and could not run it" and "not found at all", which is what a
+server started through a launcher that is missing a ``PATH`` entry looks like from here.
+"""
+
+
+def _why_not(name: str, child: Child, exc: Exception, given: Mapping[str, str]) -> Exception:
     """What a server says for itself, or *exc* when it said nothing this end can add to.
 
     A program that is not installed raises before any of this and names itself. Everything else leaves its
     reason in one of two places: the code it exited with, and the last of what it wrote to its error
     stream. Both are read here, while the child is still holding them.
+
+    One of those codes is about the environment more often than about the program, so the names it was
+    handed are said beside it. The names and never the values: which variables a server can see is what a
+    person can fix, and what is in them is nobody else's business.
     """
     said, code = child.complaint, child.returncode
     if not said and code is None:
         return exc
     head = f"{name} did not come up" + ("" if code is None else f" (exit {code})")
-    return NotUp(f"{head}: {said}" if said else head)
+    body = f"{head}: {said}" if said else head
+    if code in NOT_FOUND:
+        body += f"; it was given {', '.join(sorted(given)) or 'nothing'}"
+    return NotUp(body)
 
 
 class McpServer(ToolProvider):
@@ -215,7 +228,7 @@ class McpServer(ToolProvider):
             # said for itself is read before it is stopped, because stopping is what takes the pipe away.
             self._child = None
             await child.settled(SETTLE_SECONDS)
-            said = _why_not(self.name, child, exc)
+            said = _why_not(self.name, child, exc, self.env)
             await child.stop()
             raise said from exc
         self._peer, self._tools = peer, found

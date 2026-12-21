@@ -196,6 +196,7 @@ async def test_a_server_that_cannot_start_says_which_program_and_what_it_said(
     assert "mcp:gone could not be brought up" in failed[0]
     assert "(exit 127)" in failed[0], failed[0]
     assert "playwright-mcp: command not found" in failed[0], "the program's own words are the diagnosis"
+    assert "; it was given " in failed[0], "and the names it was handed, because that is what a person can fix"
 
 
 async def test_a_server_that_is_slow_to_start_does_not_hold_the_round(story_with: Started, tmp_path: Path) -> None:
