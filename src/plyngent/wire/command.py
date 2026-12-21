@@ -351,6 +351,7 @@ class Ungrant(Command, tag="ungrant", frozen=True, kw_only=True):
     """
 
     path: str = ""
+    decision: str = ""
 
 
 class OfferedTool(Struct, frozen=True, kw_only=True):

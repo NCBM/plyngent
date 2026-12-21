@@ -1405,6 +1405,9 @@ def _setting(event: _Settled) -> tuple[_Row, ...]:  # noqa: PLR0911, C901 — on
             counted = "1 path" if len(restored) == 1 else f"{len(restored)} paths"
             said = f"Rolled back to {target[:8]}: {counted} put back ({revision[:8]})"
             return ((session, Shown(said, "notice")),)
+        case GrantRevoked(session=session, decision=token, revoked=revoked) if token:
+            said = f"Removed overwrite decision {token}" if revoked else "No matching overwrite decision"
+            return ((session, Shown(said, "notice")),)
         case GrantRevoked(session=session, path=path, revoked=revoked):
             said = f"{path} is no longer allowed" if revoked else f"{path} was not allowed"
             return ((session, Shown(said, "notice")),)

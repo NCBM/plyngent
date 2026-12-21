@@ -626,6 +626,7 @@ class GrantRevoked(Answer, tag="grant-revoked", frozen=True, kw_only=True):
     session: str = ""
     path: str = ""
     revoked: bool = False
+    decision: str = ""
 
 
 class PersistProblem(StrEnum):

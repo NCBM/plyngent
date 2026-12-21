@@ -646,7 +646,7 @@ def test_a_word_reaches_every_field_of_its_message() -> None:
     """A field a line cannot mention is a field this client would leave at its default without saying so.
 
     The words are click commands written in the client, so nothing derives them from the schema; this is
-    what holds the two sides together instead. ``--session`` is on every word and is not in the list
+    what holds the two sides together instead. The session is omitted
     because the connection fills it, and the fields a word cannot spell are named in :data:`UNSPOKEN`.
     """
     catalog = _catalog()
@@ -655,7 +655,9 @@ def test_a_word_reaches_every_field_of_its_message() -> None:
     for word, found in catalog.words.items():
         if not found.tag:
             continue  # a word whose answer is a read, a switch or a shape sends no message
-        spelled = {param.name for param in found.command.get_params(click.Context(found.command))}
+        command = found.command
+        shapes = command.commands.values() if isinstance(command, click.Group) else (command,)
+        spelled = {param.name for shape in shapes for param in shape.params}
         fields = set(by_tag[found.tag].__struct_fields__) - BASE_FIELDS - UNSPOKEN.get(found.tag, frozenset())
         assert spelled - {"session"} == fields, (
             f"/{word} spells {sorted(spelled)}, and its message has {sorted(fields)}"

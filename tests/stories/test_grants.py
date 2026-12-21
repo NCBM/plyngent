@@ -61,6 +61,35 @@ async def test_grants_lists_the_scope_and_target_of_an_overwrite_refusal(story_w
     await story.finished()
     await story.type("/grants")
     await story.wrote("deny overwrite (session) file 'notes.txt'")
+    token = next(line.split(":")[0] for line in story.notices() if "deny overwrite" in line)
+    await story.type(f"/ungrant decision {token}")
+    await story.until(f"Removed overwrite decision {token}")
+    await story.type(f"/ungrant decision {token}")
+    await story.until("No matching overwrite decision")
+
+
+async def test_a_revoked_workspace_decision_stays_gone_after_restart(tmp_path: Path) -> None:
+    from plyngent_creative.model import ScriptedModel
+    from tests.stories.driver import Story
+
+    root = tmp_path / "workspace"
+    for turn in (1, 2):
+        model = ScriptedModel(
+            [calling("write_file", {"path": "note", "content": "new", "overwrite": True}), text("done")]
+        )
+        story = await Story.start(root, journal=tmp_path / "journal.db", model=model)
+        try:
+            await story.type("replace note")
+            await story.answer("Allow this file for this workspace" if turn == 1 else "Deny once")
+            await story.finished(turn)
+            if turn == 1:
+                await story.type("/grants")
+                await story.wrote("allow overwrite (workspace)")
+                token = next(line.split(":")[0] for line in story.notices() if "allow overwrite" in line)
+                await story.type(f"/ungrant decision {token}")
+                await story.until("Removed overwrite decision")
+        finally:
+            await story.close()
 
 
 async def test_what_a_conversation_may_reach_is_what_it_says_it_may_reach(story_with: Scripted, tmp_path: Path) -> None:
@@ -81,7 +110,7 @@ async def test_a_permission_taken_back_is_one_the_next_call_does_not_have(story_
     story = await _allowed_once(story_with, tmp_path)
     other = await story.another_client()
 
-    await story.type(f"/ungrant --path {tmp_path / 'elsewhere'}")
+    await story.type(f"/ungrant path {tmp_path / 'elsewhere'}")
     await story.until("is no longer allowed")
 
     read_back = await other.query(Grants(session=SESSION))
@@ -92,7 +121,7 @@ async def test_a_permission_taken_back_is_one_the_next_call_does_not_have(story_
 async def test_taking_back_what_was_never_allowed_says_so(story_with: Scripted, tmp_path: Path) -> None:
     """Two facts: "gone now" and "was never there" are different things to be told."""
     story = await story_with(text("fine"))
-    await story.type(f"/ungrant --path {tmp_path / 'nowhere'}")
+    await story.type(f"/ungrant path {tmp_path / 'nowhere'}")
 
     await story.until("was not allowed")
 

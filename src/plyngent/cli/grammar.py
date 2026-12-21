@@ -22,7 +22,7 @@ A tag is what a frontend sends and a word is what a person types: a Web UI's but
 the same message, and no client's word is the protocol's own name for it.
 
 A line is split the way a shell splits one (``shlex``), because an argument is a value and a value may
-contain a space: ``/export --path "my notes.md"`` is one path. An argument the person wrote as
+contain a space: ``/ungrant path "my notes.md"`` is one path. An argument the person wrote as
 ``""`` is the empty string and stays one — dropping it would turn "say nothing here" into "say nothing
 at all", which click reads as a missing option.
 
@@ -863,12 +863,25 @@ def _rollback(*, version: str, paths: tuple[str, ...], force: bool, session: str
     return Rollback(session=session, version=version, paths=paths, force=force)
 
 
-@click.command(name="ungrant", add_help_option=False)
-@click.option("--path", type=str, default="")
+@click.group(name="ungrant", add_help_option=False)
+def _ungrant() -> None:
+    """Revoke a path grant or an overwrite decision from /grants."""
+
+
+@_ungrant.command(name="path", add_help_option=False)
+@click.argument("path")
 @click.option("--session", type=_named("session"), default="", help="the conversation to act on")
-def _ungrant(*, path: str, session: str) -> Command:
-    """Take back this conversation's permission to reach one path outside its workspace."""
+def _ungrant_path(*, path: str, session: str) -> Command:
+    """Revoke access to a path."""
     return Ungrant(session=session, path=path)
+
+
+@_ungrant.command(name="decision", add_help_option=False)
+@click.argument("decision")
+@click.option("--session", type=_named("session"), default="", help="the conversation to act on")
+def _ungrant_decision(*, decision: str, session: str) -> Command:
+    """Revoke an overwrite decision by its identifier."""
+    return Ungrant(session=session, path="", decision=decision)
 
 
 @click.command(name="rename", add_help_option=False)

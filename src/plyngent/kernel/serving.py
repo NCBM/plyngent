@@ -52,6 +52,7 @@ from plyngent.kernel.documents import MAX_TEXT_CHARS
 from plyngent.kernel.events import HumanChannel, NoSink
 from plyngent.kernel.executor import ToolExecutor
 from plyngent.kernel.failure import Failure
+from plyngent.kernel.file_decisions import Lifetime
 from plyngent.kernel.history import Unreadable, Unwilling
 from plyngent.kernel.host import Host
 from plyngent.kernel.link import LinkHuman
@@ -647,6 +648,8 @@ class Serving:
                 await self._model(session, model)
             case PersistModels(session=session):
                 await self._persisting(session)
+            case Ungrant(session=session, path=path, decision=token) if token:
+                await self._remove_decision(session, token, path)
             case Ungrant(session=session, path=path):
                 await self._ungrant(session, path)
             case Goal(session=session, mode=mode, depth=depth):
@@ -730,6 +733,19 @@ class Serving:
         if mode is not None:
             _ = await found.set_plan(mode)
         self._say(PlanSet(session=found.session_id, mode=found.plan_mode))
+
+    async def _remove_decision(self, session: str, token: str, path: str) -> None:
+        found = self._session(session)
+        removed = False
+        if found is not None and not path:
+            table = found.host.file_decisions
+            rule = table.visible(found.session_key).get(token)
+            if rule is not None:
+                if rule.scope.lifetime is not Lifetime.RUN:
+                    await found.host.trail.forget_approval(table.row(rule))
+                table.remove(rule)
+                removed = True
+        self._say(GrantRevoked(session=session, decision=token, revoked=removed))
 
     async def _ungrant(self, session: str, path: str) -> None:
         """Take back one path this conversation was allowed, and say which of the two happened.

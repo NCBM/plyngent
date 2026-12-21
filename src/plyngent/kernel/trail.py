@@ -944,6 +944,10 @@ class Trail(ABC):
         """
 
     @abstractmethod
+    async def forget_approval(self, row: Approved) -> None:
+        """Remove the decision identified by its scope and subject."""
+
+    @abstractmethod
     async def members(self) -> tuple[Member, ...]:
         """The trees this space has gathered, in the order each was first added.
 

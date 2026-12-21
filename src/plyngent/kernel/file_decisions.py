@@ -97,6 +97,9 @@ class FileDecisions:
             scope = Scope(Lifetime(lifetime), identity)
             self.record(FileRule(scope, "overwrite", Path(target), kind == "directory", decision == "allow"))
 
+    def remove(self, rule: FileRule) -> None:
+        _ = self._rules.pop(rule, None)
+
     def expire(self, scope: Scope) -> None:
         self._rules = {rule: token for rule, token in self._rules.items() if rule.scope != scope}
 

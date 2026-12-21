@@ -652,6 +652,13 @@ class SqliteTrail(Trail):
             },
         )
 
+    @override
+    async def forget_approval(self, row: Approved) -> None:
+        _ = await self._execute(
+            "DELETE FROM approved WHERE scope = :scope AND subject = :subject",
+            {"scope": row.scope, "subject": _held(row.subject)},
+        )
+
     async def _kept(self, session: str, payload: AnyRecord) -> None:
         """Keep this conversation's weight in step with the row just written.
 
@@ -1099,6 +1106,10 @@ class Journal(Component, Trail):
     async def approve(self, row: Approved) -> None:
         """Write one answer into this workspace's own file."""
         await self._backend.approve(row)
+
+    @override
+    async def forget_approval(self, row: Approved) -> None:
+        await self._backend.forget_approval(row)
 
     @override
     async def members(self) -> tuple[Member, ...]:

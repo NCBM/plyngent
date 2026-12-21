@@ -72,7 +72,7 @@ def test_a_windows_path_in_a_word_keeps_its_backslashes(monkeypatch: pytest.Monk
     """A backslash separates a path on Windows, so a typed path reaches the word as it was written."""
     monkeypatch.setattr(grammar, "os", SimpleNamespace(name="nt"))
 
-    intent = decode(r"/ungrant --path C:\notes\elsewhere", _catalog(), session="main")
+    intent = decode(r"/ungrant path C:\notes\elsewhere", _catalog(), session="main")
 
     assert intent == Runs(command=Ungrant(session="main", path=r"C:\notes\elsewhere")), (
         "the separators of the path are characters, not an escape shlex took away"
@@ -368,7 +368,7 @@ def test_the_listing_names_the_words_that_read() -> None:
     listed = help_text(_catalog())
 
     assert "/grants" in listed
-    assert "Which paths outside its workspace" in listed, "and it says what asking it will tell them"
+    assert "List external path grants" in listed, "and it says what asking it will tell them"
 
 
 def test_a_word_describes_itself_and_the_listing_answers_nothing_else() -> None:
