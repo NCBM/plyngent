@@ -78,26 +78,50 @@ def _written(tmp_path: Path, text: str, name: str = "config.toml") -> Path:
     return path
 
 
-def test_a_server_is_handed_this_programs_environment_with_the_files_names_over_it(tmp_path: Path) -> None:
-    """A program the file starts is a program like any other: a launcher is found by ``PATH`` and by nothing else.
+def test_a_server_is_handed_what_a_program_needs_and_nothing_else(tmp_path: Path) -> None:
+    """A program the file starts is somebody else's program: it is found by ``PATH``, and told nothing more.
 
-    The file's own names win, and it cannot take one away — what it does not name is what this process had.
+    ``PATH`` and its neighbours are lent to every server, because a launcher that is not found is a server
+    that never speaks. Every other name is the file's to ask for, and this process's credentials are not
+    handed over because they happen to be set.
     """
-    path = _written(
-        tmp_path,
-        '[[mcp.server]]\nname = "one"\ncommand = ["npx", "server"]\n\n'
-        '[mcp.server.env]\nPATH = "/usr/local/bin"\nTOKEN = "declared"\n',
-    )
+    path = _written(tmp_path, '[[mcp.server]]\nname = "one"\ncommand = ["npx", "server"]\n')
 
-    settings = config.load(path, env={"PATH": "/usr/bin", "HOME": "/home/somebody"})
+    settings = config.load(path, env={"PATH": "/usr/bin", "HOME": "/home/somebody", "OPENAI_API_KEY": "sk-x"})
 
     (server,) = settings.mcp.servers
-    assert server.env["PATH"] == "/usr/local/bin", "the file's own name is the one the server reads"
-    assert server.env["HOME"] == "/home/somebody", "and what the file said nothing about is this process's"
+    assert server.env == {"PATH": "/usr/bin", "HOME": "/home/somebody"}, "the lent names, and no others"
 
-    path = _written(tmp_path, '[[mcp.server]]\nname = "one"\ncommand = ["npx", "server"]\n', name="bare.toml")
-    (bare,) = config.load(path, env={"PATH": "/usr/bin"}).mcp.servers
-    assert bare.env == {"PATH": "/usr/bin"}, "a server that asks for nothing still gets what starts it"
+
+def test_a_server_is_handed_the_names_its_file_asks_for(tmp_path: Path) -> None:
+    """``inherit`` is how a server that needs a token says which one, and an unset name is refused."""
+    path = _written(
+        tmp_path,
+        '[[mcp.server]]\nname = "one"\ncommand = ["./server"]\ninherit = ["GITHUB_TOKEN", "TZ"]\n\n'
+        '[mcp.server.env]\nTZ = "UTC"\n',
+    )
+
+    settings = config.load(path, env={"PATH": "/usr/bin", "GITHUB_TOKEN": "gh-x", "TZ": "Asia/Shanghai"})
+
+    (server,) = settings.mcp.servers
+    assert server.env["GITHUB_TOKEN"] == "gh-x", "a name the file asked for is handed over"
+    assert server.env["TZ"] == "UTC", "and the file's own value still wins over the borrowed one"
+
+    missing = _written(
+        tmp_path, '[[mcp.server]]\nname = "two"\ncommand = ["./server"]\ninherit = ["GITHUB_TOKEN"]\n', name="b.toml"
+    )
+    with pytest.raises(config.ConfigError, match="does not have it"):
+        _ = config.load(missing, env={"PATH": "/usr/bin"})
+
+
+def test_a_file_that_means_it_can_hand_a_server_everything(tmp_path: Path) -> None:
+    """``inherit_all`` is written down because a file that did that meant to, and it is not the default."""
+    path = _written(tmp_path, '[[mcp.server]]\nname = "one"\ncommand = ["./server"]\ninherit_all = true\n')
+
+    settings = config.load(path, env={"PATH": "/usr/bin", "OPENAI_API_KEY": "sk-x"})
+
+    (server,) = settings.mcp.servers
+    assert server.env == {"PATH": "/usr/bin", "OPENAI_API_KEY": "sk-x"}, "everything, because it said so"
 
 
 def test_a_program_nobody_configured_is_the_one_this_tree_ships(tmp_path: Path, monkeypatch) -> None:

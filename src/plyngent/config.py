@@ -361,15 +361,23 @@ class McpServerFile(Struct, forbid_unknown_fields=True, kw_only=True):
     ``command`` is a list of arguments and never a line, because a shell is a way to run something this
     build cannot read before running it: a file that wants one names the shell.
 
-    ``env`` is added to this process's environment and cannot take a name away, because a server is not a
-    caller's own command. ``cwd`` is resolved against this file, and an empty one runs where the program
-    was started. ``severity`` is the level a call to this server's tools asks at — per server, because
-    what one server is asked to do is nobody else's fact.
+    ``env`` is what this file says the program is given, and it is the whole of what the file adds: a
+    server is somebody else's program, and every secret this process happens to be holding is not its
+    business. What it is given besides these is :data:`LENT` — the names a program needs to be found and
+    to speak HTTP — and whatever ``inherit`` names, because a server that needs a token is a server whose
+    file says which token. ``inherit_all`` is the one way to hand it everything, and it is written down
+    because a file that did that meant to.
+
+    ``cwd`` is resolved against this file, and an empty one runs where the program was started.
+    ``severity`` is the level a call to this server's tools asks at — per server, because what one server
+    is asked to do is nobody else's fact.
     """
 
     name: str
     command: tuple[str, ...]
     env: dict[str, str] = msgspec.field(default_factory=dict)
+    inherit: tuple[str, ...] = ()
+    inherit_all: bool = False
     cwd: str = ""
     severity: Severity = Severity.DANGER
 
@@ -391,9 +399,8 @@ class McpFile(Struct, forbid_unknown_fields=True, kw_only=True):
         ``cwd`` empty is the directory this program was started in, which the kernel is never handed as
         a "wherever I am": the value carries a place, and ``None`` is the one thing it cannot say.
 
-        ``env`` is this process's own with the file's names over it, composed here because this is the one
-        function that was handed an environment. A server is a program the file starts, and a program
-        handed nothing has no ``PATH``: a launcher such as ``npx`` is found by that name and by no other.
+        The environment each one is handed is :meth:`given`'s answer, composed here because this is the
+        one function that was handed an environment and nothing above it may read the process's own.
         """
         return Mcp(
             wait_seconds=self.wait_seconds,
@@ -401,13 +408,29 @@ class McpFile(Struct, forbid_unknown_fields=True, kw_only=True):
                 McpLaunch(
                     name=one.name.strip(),
                     argv=one.command,
-                    env={**environ, **one.env},
+                    env=_given(one, environ),
                     cwd=_resolved(one.cwd, where) if one.cwd else None,
                     severity=one.severity,
                 )
                 for one in self.server
             ),
         )
+
+
+def _given(one: McpServerFile, environ: Mapping[str, str]) -> dict[str, str]:
+    """The environment one server is handed: what is lent to every server, what it asked for, and the file.
+
+    A name ``inherit`` asks for and this process does not have is refused, because a file that named it
+    meant it: a server started without its token fails later, and about something else.
+    """
+    base = dict(environ) if one.inherit_all else _lent(environ)
+    asked = tuple(said.strip() for said in one.inherit if said.strip())
+    missing = tuple(name for name in asked if name not in environ)
+    if missing:
+        said = ", ".join(missing)
+        msg = f"server {one.name.strip()!r} asks to inherit {said}, and this process does not have it"
+        raise ConfigError(msg)
+    return {**base, **{name: environ[name] for name in asked}, **one.env}
 
 
 class SkillsFile(Struct, forbid_unknown_fields=True, kw_only=True):
@@ -1046,6 +1069,43 @@ def _decoded(text: str, path: Path) -> tuple[ConfigFile, TOMLDocument]:
     except msgspec.ValidationError as exc:
         msg = f"{path}: {exc}"
         raise ConfigError(msg) from exc
+
+
+LENT = frozenset(
+    {
+        "PATH",
+        "HOME",
+        "USER",
+        "LOGNAME",
+        "SHELL",
+        "TZ",
+        "LANG",
+        "TMPDIR",
+        "TEMP",
+        "TMP",
+        "HTTP_PROXY",
+        "HTTPS_PROXY",
+        "NO_PROXY",
+        "ALL_PROXY",
+        "NODE_EXTRA_CA_CERTS",
+        "SSL_CERT_FILE",
+        "SSL_CERT_DIR",
+    }
+)
+"""What a server is given without the file saying so: finding a program, and speaking to one over HTTP.
+
+A name here is one a program cannot work without — ``PATH`` is how ``npx`` is found at all — or one whose
+absence turns a working server into a puzzling failure. Everything else is the file's to name, because
+this process is holding credentials that belong to the person and not to a program it starts.
+"""
+
+LENT_PREFIXES = ("LC_", "XDG_")
+"""The families whose every member is lent: a locale and the standard directory names."""
+
+
+def _lent(environ: Mapping[str, str]) -> dict[str, str]:
+    """The names :data:`LENT` says, from the environment this program was started with."""
+    return {name: value for name, value in environ.items() if name.upper() in LENT or name.startswith(LENT_PREFIXES)}
 
 
 def _settings(
