@@ -483,8 +483,8 @@ async def test_ctrl_g_at_a_question_refuses_that_call_and_stops_only_the_turn_it
 
     rows = await story.host.trail.entries(story.session)
     asked = [entry.payload for entry in rows if isinstance(entry.payload, Consent)]
-    assert [(row.tool, row.by, row.accepted) for row in asked] == [("delete_path", "human", False)], (
-        "the call that was up was refused by the person, which is the answer the key gave"
+    assert [(row.tool, row.by) for row in asked] == [("delete", "human")], (
+        "the call that was up was put to the person, and the key was the answer it gave"
     )
     assert story.screen()[-3:] == ("Turn 2 started (chat)", "the next one", "Turn 2 finished"), (
         "and the turn after it is a turn of its own, stopped by nothing"

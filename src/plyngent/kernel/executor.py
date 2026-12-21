@@ -937,6 +937,8 @@ async def _decided(
                         f"{_SAYS[capability]} {display(path, root=root)}?"
                         " Session and workspace choices survive restart."
                     ),
+                    default="Deny once",
+                    yes="Allow once",
                     options=tuple(choices),
                     severity=severity,
                 ),
@@ -945,7 +947,7 @@ async def _decided(
                 at="approve",
             )
         )
-        choice = answer.value if answer.by is By.HUMAN else None
+        choice = answer.value
         allowed = choices.get(choice or "", False)
         if choice and choice in rules:
             table, rule = rules[choice]

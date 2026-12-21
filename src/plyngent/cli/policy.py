@@ -132,14 +132,16 @@ class Policy:
         return Answered(accepted=True, policy=AFK)
 
     def _chosen(self, ask: Selection) -> Answered | None:
-        """The default of a choice, answered by whichever switch is on — or nobody's answer at all."""
+        """A choice answered by whichever switch is on: its yes where the level allows one, its default else."""
         if ask.default is None or ask.default not in ask.options:
             return None
-        if self.yolo:
-            return Answered(accepted=True, policy=YOLO, picked=ask.default)
-        if self.afk:
-            return Answered(accepted=True, policy=AFK, picked=ask.default)
-        return None
+        if self.yolo and ask.severity is not Severity.DANGER:
+            return Answered(accepted=True, policy=YOLO, picked=ask.yes or ask.default)
+        if not self.afk:
+            return None
+        if ask.severity is Severity.DANGER and not self.afk_danger:
+            return Answered(accepted=False, policy=AFK, picked=ask.default)
+        return Answered(accepted=True, policy=AFK, picked=ask.yes or ask.default)
 
     @property
     def speaking(self) -> bool:

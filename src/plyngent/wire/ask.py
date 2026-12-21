@@ -291,10 +291,15 @@ class Selection(Ask, tag="selection", frozen=True, kw_only=True):
 
     ``default`` is suggested to the human and lives outside ``options`` (it is a pre-filled line, not
     an option), so no default means a blank line is not an answer.
+
+    ``yes`` names the option that allows what the question is about, for the answers nobody gives in
+    words: a policy that says yes to this level picks it, and the record then says the same thing the
+    option does. Empty means the question has no such option, so a policy answers only its default.
     """
 
     options: tuple[str, ...] = ()
     default: str | None = None
+    yes: str = ""
     multiple: bool = False
     """Whether more than one option may be picked. A question that can only be answered once is the
     ordinary case, so this is off unless somebody says so.

@@ -42,7 +42,7 @@ from plyngent.kernel.toolresult import DenialKind, Hint, denial_says, kind_of, w
 from plyngent.kernel.tools import lifting_hints
 from plyngent.kernel.workspace import Denied, PathRefused
 from plyngent.kernel.writers import written
-from plyngent.wire.ask import Agreed, By, Confirmation, Selection, Severity, as_agreed, as_picked
+from plyngent.wire.ask import Agreed, Confirmation, Selection, Severity, as_agreed, as_picked
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -424,7 +424,7 @@ async def _denylisted(env: Env, hit: DenylistHit, *, where: str, plan: Plan) -> 
 
     question = Selection(prompt=shown, options=tuple(choices), severity=Severity.DANGER)
     picked = as_picked(await env.ask(question, at="gate"))
-    choice = picked.value if picked.by is By.HUMAN else None
+    choice = picked.value
     lifetime, accepted = choices.get(choice or "", (None, False))
     if lifetime is not None:
         scope = Scope(lifetime, "current" if lifetime is Lifetime.RUN else env.session_key)

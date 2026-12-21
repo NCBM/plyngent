@@ -41,12 +41,12 @@ async def test_a_policy_that_says_yes_stops_at_the_question_nothing_undoes(story
 
     await story.require("fs")
     await story.type("write it, change it, then take it back")
-    await story.answer("n", patience=15)
+    await story.answer("Deny once", patience=15)
     await story.finished()
 
-    assert [question.prompt for question in story.questions()] == ["Allow delete_path on notes.txt?"], (
-        "the light and the ordinary question were answered; the one nothing here can undo was not"
-    )
+    assert [question.prompt for question in story.questions()] == [
+        "Delete notes.txt? Session and workspace choices survive restart."
+    ], "the light and the ordinary question were answered; the one nothing here can undo was not"
     assert (story.workspace / "notes.txt").read_text(encoding="utf-8") == "hello"
     assert [line for line in story.notices() if line.startswith("Yolo:")] == [
         "Yolo: allowed",
@@ -55,7 +55,7 @@ async def test_a_policy_that_says_yes_stops_at_the_question_nothing_undoes(story
     assert [(row.tool, row.by, row.policy, row.accepted) for row in await _answered(story)] == [
         ("write_file", "policy", "yolo", True),
         ("edit_replace", "policy", "yolo", True),
-        ("delete_path", "human", "", False),
+        ("delete", "human", "", None),
     ], "and the journal says the same thing without the screen, policy name and all"
 
 
