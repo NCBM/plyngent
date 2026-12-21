@@ -28,6 +28,21 @@ def test_a_denial_survives_the_end_of_a_script(tmp_path: Path) -> None:
     assert table.decide(active - {run}, "overwrite", file.with_name("two")) is None
 
 
+def test_a_session_rule_does_not_cover_another_conversation(tmp_path: Path) -> None:
+    """A child conversation is another session, so what this one agreed to is not handed to it."""
+    table = FileDecisions(tmp_path)
+    parent = Scope(Lifetime.SESSION, "parent")
+    child, workspace = Scope(Lifetime.SESSION, "child"), Scope(Lifetime.WORKSPACE, "current")
+    file = tmp_path / "notes.txt"
+    table.record(FileRule(parent, "overwrite", file, False, True))
+
+    assert table.decide(frozenset({parent, workspace}), "overwrite", file) is True
+    assert table.decide(frozenset({child, workspace}), "overwrite", file) is None, "the child asks its own question"
+
+    table.record(FileRule(workspace, "overwrite", file, False, True))
+    assert table.decide(frozenset({child, workspace}), "overwrite", file) is True, "the tree's own answer reaches it"
+
+
 def test_a_workspace_rule_stops_at_its_root(tmp_path: Path) -> None:
     table = FileDecisions(tmp_path)
     scope = Scope(Lifetime.WORKSPACE, "one")

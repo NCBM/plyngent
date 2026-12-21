@@ -280,6 +280,10 @@ async def agreed(
     could find it: a tree's node knows its own input and its own directory, and a caller that hands
     nothing here still gets the code an interpreter carries on its line.
 
+    A child conversation is a conversation with nobody behind it: the answers a person gave this one are
+    kept by the scope they were given for, so a decision about this session is not a decision about a
+    child, and a decision about the workspace is.
+
     Plan mode changes two things and neither is which commands are asked about: a program the scanner
     proved is read-only still runs unasked, and what a yes answers is not kept — the mode says every
     write is put to a person, so a program agreed to once is asked about again for the next one.
