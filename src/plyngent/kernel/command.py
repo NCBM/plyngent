@@ -259,62 +259,43 @@ def _argument_words(command: Sequence[str]) -> frozenset[str]:
 
 
 class CommandPolicy:
-    """The denylist this host is judged by, and the entries already agreed to past it.
+    """The denylist this host is judged by, and nothing it remembers about answers.
 
-    An approval outlives the command that earned it — that is what a process-scoped grant is — and
-    it is dropped when a new denylist stops covering it, so a stale answer can never be read as an
-    approval of something the config now blocks. It is kept by *key* (:attr:`DenylistHit.key`), so a
-    yes to ``systemctl reboot`` is not a yes to ``systemctl poweroff``, and it is not kept at all for an
-    entry that ends something (:data:`NEVER_REMEMBERED`) or blocks a word.
+    What a person agreed to is kept by :class:`~plyngent.kernel.command_decisions.CommandDecisions`,
+    which is the one table that knows a scope. This table answers what the denylist says and what this
+    build can read, so a decision and a verdict never disagree about which entry is which.
     """
 
     denylist: frozenset[str]
-    _approved: set[str]
     _trusted: set[str]
     """The fingerprints a person has read and said yes to, one per exact text — see
     :attr:`~plyngent.kernel.hooks.Hooks.key`."""
 
-    def __init__(
-        self,
-        denylist: Iterable[str] = DEFAULT_COMMAND_DENYLIST,
-        *,
-        approved: Iterable[str] = (),
-    ) -> None:
+    def __init__(self, denylist: Iterable[str] = DEFAULT_COMMAND_DENYLIST) -> None:
         self.denylist = frozenset(denylist)
-        self._approved = {_normalize(entry) for entry in approved} & _keys(self.denylist)
         self._trusted = set()
 
     def verdict(self, argv: Sequence[str]) -> Verdict:
         """Judge *argv* without asking anybody.
 
         ``ValueError`` is for an argv this policy cannot read at all (empty, or a shell line in place of
-        an argv list): that is a bug in the caller
-        allow. A model-facing complaint about the shape belongs to the tool that took the argument.
+        an argv list): that is a bug in the caller. A model-facing complaint about the shape belongs to
+        the tool that took the argument.
 
-        A denylisted entry is the answer when there is one — it is a fact, and its yes is kept by key.
-        Anything this build could not answer for comes beside it (and alone, when nothing is denylisted),
-        and that is what makes the answer worth one call,.
+        A denylisted entry is the answer when there is one, and what a person said about it is the gate's
+        to keep. Anything this build could not answer for comes beside it (and alone, when nothing is
+        denylisted), and that is what makes the answer worth one call.
         """
         if not argv:
             msg = "command argv must not be empty"
             raise ValueError(msg)
-        pending = tuple(hit for hit in match(argv, self.denylist) if not self._agreed(hit))
+        pending = match(argv, self.denylist)
         reasons = reasons_for(argv)
         if pending:
             return NeedsHuman(pending, reasons)
         if reasons:
             return NeedsReview(reasons)
         return Allowed()
-
-    def _agreed(self, hit: DenylistHit) -> bool:
-        """Whether this hit is one a yes has already covered, and one a yes may cover at all."""
-        return hit.kept and hit.key in self._approved
-
-    def approve(self, key: str) -> None:
-        """Keep a yes to the entry *key* names, unless this policy keeps no yes for it."""
-        name = _normalize(key)
-        if name and name in _kept_keys(self.denylist):
-            self._approved.add(name)
 
     def trust(self, key: str) -> None:
         """Keep a yes to the text *key* fingerprints.
@@ -343,44 +324,19 @@ class CommandPolicy:
         """
         self._trusted = {row.subject[0] for row in rows if row.scope == TEXT and row.subject and row.subject[0]}
 
-    def approvals(self) -> tuple[str, ...]:
-        """The entries allowed past the denylist, sorted, each a program or a program and its word."""
-        return tuple(sorted(self._approved))
-
-    def forget_approvals(self) -> None:
-        """Drop every approval (a new chat, or the human switching policy off)."""
-        self._approved.clear()
+    def forget_trusted(self) -> None:
+        """Drop what this host has read and agreed to, which a new conversation starts without."""
         self._trusted.clear()
 
     def use_denylist(self, denylist: Iterable[str]) -> None:
-        """Judge by *denylist* from now on, keeping only the approvals it still covers."""
+        """Judge by *denylist* from now on."""
         self.denylist = frozenset(denylist)
-        self._approved &= _keys(self.denylist)
 
 
 def _key(program: str, keyword: str | None) -> str:
     """What a yes to *program* is kept by: its name, and the word beside it when there is one."""
     name = _normalize(program)
     return name if keyword is None else f"{name} {keyword.strip().lower()}"
-
-
-def _keys(denylist: Iterable[str]) -> frozenset[str]:
-    """Every key a yes against *denylist* could be kept by."""
-    keys: set[str] = set()
-    for entry in denylist:
-        parts = entry.split()
-        if not parts:
-            continue
-        program = basename(parts[0])
-        keys.add(_normalize(program))
-        keys.update(_key(program, word) for word in parts[1:])
-    return frozenset(keys)
-
-
-def _kept_keys(denylist: Iterable[str]) -> frozenset[str]:
-    """The keys of *denylist* a yes may be kept for: a program, and no word beside it."""
-    come_back = {_normalize(program) for program in NEVER_REMEMBERED}
-    return frozenset(key for key in _keys(denylist) if " " not in key and key not in come_back)
 
 
 def _normalize(program: str) -> str:

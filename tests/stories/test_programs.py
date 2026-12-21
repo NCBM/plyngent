@@ -47,7 +47,7 @@ def _file(story: Story, name: str) -> None:
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="chmod and its mode bits belong to POSIX")
-async def test_a_denylisted_program_that_can_be_taken_back_is_asked_about_once(story_with: Scripted) -> None:
+async def test_a_yes_kept_for_one_call_is_asked_about_on_the_next(story_with: Scripted) -> None:
     story = await story_with(
         calling(
             "execute",
@@ -63,17 +63,37 @@ async def test_a_denylisted_program_that_can_be_taken_back_is_asked_about_once(s
         _file(story, name)
 
     await story.type("make the three notes runnable")
-    await story.answer("Allow once")
+    await story.answer("Allow for this run")
     await story.finished()
 
     (_, first, second) = story.requests()
     assert [question.prompt for question in story.questions()] == ["Run 'chmod'? it is on the command denylist"], (
-        "one program, one question: the yes is remembered for the host, not for the call"
+        "one program, one question: the yes is kept for the scope the person named"
     )
     assert story.questions()[0].severity is Severity.DANGER, "and it is asked at the level a program is"
     assert told(first).count("cmd=") == 2, told(first)
     assert told(second).count("cmd=") == 1, "the second call ran its command without asking again"
     assert all((story.workspace / name).stat().st_mode & 0o100 for name in ("a.txt", "b.txt", "c.txt"))
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="chmod and its mode bits belong to POSIX")
+async def test_a_yes_for_one_call_is_a_yes_for_one_call(story_with: Scripted) -> None:
+    """The shortest answer is the one that says nothing about the next call."""
+    story = await story_with(
+        calling("execute", {"steps": [{"argv": ["chmod", "+x", "a.txt"]}], "intention": "make it runnable"}),
+        calling("execute", {"steps": [{"argv": ["chmod", "+x", "b.txt"]}], "intention": "and this one"}),
+        text("both runnable"),
+    )
+    for name in ("a.txt", "b.txt"):
+        _file(story, name)
+
+    await story.type("make both runnable")
+    await story.answer("Allow once")
+    await story.answer("Allow once")
+    await story.finished()
+
+    assert len(story.questions()) == 2, "nothing was written down, so the second call asks its own question"
+    assert all((story.workspace / name).stat().st_mode & 0o100 for name in ("a.txt", "b.txt"))
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="rm is a POSIX program")

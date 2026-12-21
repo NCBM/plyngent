@@ -324,7 +324,7 @@ async def agreed(
 async def _denylisted_program(env: Env, hit: DenylistHit, *, where: str, plan: Plan) -> str | Refused:
     """The key one denylisted program runs under, or why it does not run."""
     name = hit.key
-    state = env.workspace.command_decisions.decide(env.session, name)
+    state = env.workspace.command_decisions.decide(env.session_key, name)
     if state is True:
         return name
     if state is False:
@@ -432,8 +432,6 @@ async def _denylisted(env: Env, hit: DenylistHit, *, where: str, plan: Plan) -> 
         if lifetime is not Lifetime.RUN:
             await env.remember(env.workspace.command_decisions.row(rule))
         env.workspace.command_decisions.record(rule)
-    if accepted and hit.kept:
-        env.workspace.commands.approve(hit.key)
     return Agreed(accepted=accepted, by=picked.by)
 
 

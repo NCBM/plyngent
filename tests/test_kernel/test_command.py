@@ -116,37 +116,14 @@ def test_a_match_says_which_word_made_it_dangerous() -> None:
     assert match(["loginctl", "list-sessions"], denylist) == ()
 
 
-def test_an_approval_lets_the_same_entry_past_and_nothing_else() -> None:
+def test_a_denylisted_entry_is_judged_by_its_program_and_its_word() -> None:
+    """Nothing is remembered here: every entry the chain matches comes back for the gate to decide."""
     policy = CommandPolicy()
-    policy.approve("chmod")
 
-    assert isinstance(policy.verdict(["pdm", "run", "chmod", "+x", "build.sh"]), Allowed)
-    assert isinstance(policy.verdict(["pdm", "run", "chmod", "-R", "644", "dist"]), Allowed)
-    assert _blocked(policy, ["sudo", "id"]) == ("sudo",), "a yes to one entry is not a yes to another"
-    assert policy.approvals() == ("chmod",)
-
-    policy.forget_approvals()
-    assert _blocked(policy, ["chmod", "+x", "build.sh"]) == ("chmod",)
-
-
-def test_a_subcommand_entry_is_asked_about_with_its_word_and_never_kept() -> None:
-    """A yes is kept for a program; a word that makes one dangerous is not a program."""
-    policy = CommandPolicy()
-    policy.approve("systemctl reboot")
-
-    assert policy.approvals() == (), "the word is the whole of what made it dangerous"
-    assert _blocked(policy, ["systemctl", "reboot"]) == ("systemctl reboot",), "and the question says so"
+    assert _blocked(policy, ["pdm", "run", "chmod", "+x", "build.sh"]) == ("chmod",)
+    assert _blocked(policy, ["sudo", "id"]) == ("sudo",), "one entry says nothing about another"
+    assert _blocked(policy, ["systemctl", "reboot"]) == ("systemctl reboot",), "the word is part of the key"
     assert _blocked(policy, ["systemctl", "poweroff"]) == ("systemctl poweroff",)
-
-
-def test_an_entry_that_ends_something_is_asked_again() -> None:
-    """A version can put a file back; it cannot put a process or a machine back."""
-    policy = CommandPolicy()
-
-    for key in ("rm", "dd", "mkfs", "kill", "systemctl reboot"):
-        policy.approve(key)
-        assert policy.approvals() == (), f"{key} is not one a yes may be kept for"
-        assert isinstance(policy.verdict([*key.split(), "x"]), NeedsHuman), key
 
 
 def test_kill_is_judged_like_any_other_way_of_ending_something() -> None:
@@ -157,11 +134,10 @@ def test_kill_is_judged_like_any_other_way_of_ending_something() -> None:
     assert _blocked(policy, ["killall", "python"]) == ("killall",)
 
 
-def test_a_denylist_approval_is_kept_by_key_and_a_fingerprint_by_its_text() -> None:
-    """The two memories this policy keeps, and what each is compared against."""
+def test_a_fingerprint_is_kept_by_the_text_a_person_read() -> None:
+    """The one memory this policy keeps, and what it is compared against."""
     policy = CommandPolicy()
 
-    policy.approve("chmod")
     policy.trust("abc123")
 
     assert policy.trusted("abc123"), "the text a person read is agreed to"
@@ -193,14 +169,12 @@ def test_what_an_earlier_process_read_is_taken_back_from_the_same_policy() -> No
     assert not policy.trusted("three"), "and what was not stored is not agreed to"
 
 
-def test_a_new_denylist_keeps_only_the_approvals_it_still_covers() -> None:
+def test_a_new_denylist_is_what_the_next_verdict_reads() -> None:
     policy = CommandPolicy()
-    policy.approve("chmod")
-    policy.approve("chown")
 
     policy.use_denylist(["chown"])
 
-    assert policy.approvals() == ("chown",)
+    assert _blocked(policy, ["chown", "root", "notes.txt"]) == ("chown",)
     assert isinstance(policy.verdict(["chmod", "+x", "build.sh"]), Allowed), "chmod is no longer denied at all"
 
 

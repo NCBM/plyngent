@@ -57,6 +57,7 @@ class _Session:
 
     grants: dict[Path, AccessMode] = field(default_factory=dict)
     session_id: str = "s1"
+    session_key: str = "s1-key"
     plan: Plan = field(default_factory=Plan)
 
 
