@@ -1097,13 +1097,22 @@ LENT = frozenset(
         "XDG_CACHE_HOME",
         "XDG_STATE_HOME",
         "XDG_RUNTIME_DIR",
+        "DISPLAY",
+        "WAYLAND_DISPLAY",
+        "XAUTHORITY",
+        "XDG_SESSION_TYPE",
     }
 )
 """What a server is given without the file saying so: finding a program, and speaking to one over HTTP.
 
 A name here is one a program cannot work without — ``PATH`` is how ``npx`` is found at all — or one whose
-absence turns a working server into a puzzling failure. Everything else is the file's to name, because
-this process is holding credentials that belong to the person and not to a program it starts.
+absence turns a working server into a puzzling failure. Where this program runs is one of those: a server
+that draws is a server that has to be told which display to draw on, and ``WAYLAND_DISPLAY`` is reached
+through ``XDG_RUNTIME_DIR``, so the two travel together.
+
+What is *not* here is anything that is a handle rather than a name: the session bus, the ssh agent and a
+socket belong to the person, and a program given one can act as them. A server that needs to is a server
+whose file says so, with ``inherit``, which is a sentence somebody wrote.
 """
 
 LENT_PREFIXES = ("LC_",)

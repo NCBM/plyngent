@@ -93,6 +93,36 @@ def test_a_server_is_handed_what_a_program_needs_and_nothing_else(tmp_path: Path
     assert server.env == {"PATH": "/usr/bin", "HOME": "/home/somebody"}, "the lent names, and no others"
 
 
+def test_a_server_that_draws_is_told_which_display_to_draw_on(tmp_path: Path) -> None:
+    """A graphical session is where this program runs, and a server that opens a window has to be told.
+
+    What is lent is the name of a display and the authority to use it. A socket that acts as the person —
+    the session bus, the ssh agent — is not lent, because a program holding one can do the person's work
+    under their name.
+    """
+    path = _written(tmp_path, '[[mcp.server]]\nname = "one"\ncommand = ["./server"]\n')
+
+    settings = config.load(
+        path,
+        env={
+            "PATH": "/usr/bin",
+            "DISPLAY": ":0",
+            "WAYLAND_DISPLAY": "wayland-0",
+            "XAUTHORITY": "/run/user/1000/xauth",
+            "XDG_RUNTIME_DIR": "/run/user/1000",
+            "XDG_SESSION_TYPE": "wayland",
+            "DBUS_SESSION_BUS_ADDRESS": "unix:path=/run/user/1000/bus",
+            "SSH_AUTH_SOCK": "/run/user/1000/ssh-agent",
+        },
+    )
+
+    (server,) = settings.mcp.servers
+    assert server.env["DISPLAY"] == ":0" and server.env["WAYLAND_DISPLAY"] == "wayland-0"
+    assert server.env["XDG_SESSION_TYPE"] == "wayland", "which kind of session it is, which the program reads"
+    assert "DBUS_SESSION_BUS_ADDRESS" not in server.env, "the session bus acts as the person"
+    assert "SSH_AUTH_SOCK" not in server.env, "and so does the agent"
+
+
 def test_a_server_is_handed_the_names_its_file_asks_for(tmp_path: Path) -> None:
     """``inherit`` is how a server that needs a token says which one, and an unset name is refused."""
     path = _written(
