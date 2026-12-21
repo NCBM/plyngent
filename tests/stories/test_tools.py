@@ -522,8 +522,8 @@ async def test_a_temporary_workspace_is_written_in_and_gone_when_the_host_stops(
     await story.require("fs")
     await story.type("write outside the workspace")
     await story.answer("y")
-    await story.answer("y")
     await story.finished()
+    assert len(story.questions()) == 1
 
     assert any("new_temporary_workspace ok: temporary workspace: " in line for line in story.screen())
     assert (made[0] / "notes.txt").read_text(encoding="utf-8") == "hi", "a path under it needs no grant"
@@ -594,7 +594,6 @@ async def test_a_cancelled_write_finishes_before_the_conversation_closes_its_scr
     await story.require("fs")
     await story.type("make a scratch and write a note")
     await story.answer("y")
-    await story.answer("y")
     _ = await asyncio.to_thread(started.wait, 5)
 
     await story.press("ctrl-c")
@@ -631,8 +630,8 @@ async def test_a_scratch_path_is_not_granted_after_a_restart(tmp_path: Path, tra
         await first.require("fs")
         await first.type("make a scratch")
         await first.answer("y")
-        await first.answer("y")
         await first.finished()
+        assert len(first.questions()) == 1
 
         assert (made[0] / "notes.txt").read_text(encoding="utf-8") == "kept"
         assert await first.stop() == 0

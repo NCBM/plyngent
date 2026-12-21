@@ -236,8 +236,12 @@ class Workspace:
         access = self.temps.access_to(resolved, scratch, need)
         if access is False:
             raise ScratchRefused(resolved)
-        if self.temps.is_child(scratch) and need > AccessMode.READ and (access is not True or _hard_linked(resolved)):
-            raise Confined(resolved)
+        if need > AccessMode.READ:
+            linked = access is True and _hard_linked(resolved)
+            if self.temps.is_child(scratch) and (access is not True or linked):
+                raise Confined(resolved)
+            if linked:
+                raise ScratchRefused(resolved)
         if access is None and not self.under_roots(resolved) and not covers(grants, resolved, need):
             raise OutsideWorkspace(
                 Path(path),

@@ -546,16 +546,15 @@ class ToolExecutor:
         asking = spec.asking(args)
         if node.script is not None and writing:
             return ToolResult.denied(DenialKind.RULE, _PLAN_STEP)
-        # A child's scratch is the range its writer was given, so ordinary changes there need no second
-        # question. Anything heavier still asks, and nobody can answer for a child.
+        # A scratch belongs to one conversation for its entire lifetime.
         writes = tuple(item.path for item in node.held if item.role is Role.WRITE)
         confined = ctx.host.workspace.temps.is_child(ctx.session.session_id)
         scratch = (
-            confined
-            and asking.posture is Posture.ONCE
+            asking.posture is Posture.ONCE
+            and (confined or asking.severity is Severity.ROUTINE)
             and not writing
             and (
-                spec.name == "new_temporary_workspace"
+                (confined and spec.name == "new_temporary_workspace")
                 or (
                     writes
                     and all(

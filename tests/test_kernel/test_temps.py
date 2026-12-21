@@ -223,11 +223,12 @@ async def test_a_symlink_in_scratch_follows_the_target_that_the_child_may_reach(
     assert workspace.resolve(to_main, AccessMode.READ, scratch="child") == main
 
 
-async def test_a_hard_link_in_scratch_cannot_be_written_by_its_child(tmp_path) -> None:
+@pytest.mark.parametrize("owner", ["parent", "child"])
+async def test_a_hard_link_in_scratch_cannot_be_written_by_its_owner(tmp_path, owner) -> None:
     """A hard link shares content with a file outside the scratch, so a write there would escape it."""
     workspace = Workspace(tmp_path)
     workspace.temps.relate("child", "parent")
-    made = await _create(workspace.temps, owner="child")
+    made = await _create(workspace.temps, owner=owner)
     main = tmp_path / "main.txt"
     _ = main.write_text("keep", encoding="utf-8")
     linked = made / "linked.txt"
@@ -236,9 +237,9 @@ async def test_a_hard_link_in_scratch_cannot_be_written_by_its_child(tmp_path) -
     except OSError as exc:
         pytest.skip(f"hard links are unavailable here: {exc}")
 
-    assert workspace.resolve(linked, AccessMode.READ, scratch="child") == linked
-    with pytest.raises(Confined):
-        _ = workspace.resolve(linked, AccessMode.WRITE, scratch="child")
+    assert workspace.resolve(linked, AccessMode.READ, scratch=owner) == linked
+    with pytest.raises(Confined if owner == "child" else ScratchRefused):
+        _ = workspace.resolve(linked, AccessMode.WRITE, scratch=owner)
 
 
 def _two_hosts(tmp_path) -> Assembly:
