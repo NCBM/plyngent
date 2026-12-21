@@ -40,7 +40,7 @@ from plyngent.kernel.serving import Serving
 from plyngent.wire.command import CloseWorkspace, Open
 from plyngent.wire.event import KernelLeaving, Refusal, WorkspaceClosed, WorkspaceRefused
 from plyngent.wire.manifest import PROTOCOL_VERSION
-from plyngent.wire.query import PluginRow, Plugins, PluginState, PluginTable
+from plyngent.wire.query import PluginRow, Plugins, PluginState, PluginTable, ServerRow, Servers, ServerTable
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -343,6 +343,8 @@ class Connection:
         """
         if isinstance(query, Plugins):
             return self._plugins(query)
+        if isinstance(query, Servers):
+            return self._servers(query)
         found = await self._tree(query.workspace)
         if isinstance(found, Refusal):
             return Serving.nothing(query)
@@ -375,6 +377,26 @@ class Connection:
                 )
             )
         return PluginTable(id=query.id, plugins=tuple(rows))
+
+    def _servers(self, query: Servers) -> ServerTable:
+        """What every group this process can give is doing, and the names each was handed.
+
+        Read out of the providers themselves, for the reason the plugin table is: a group that is up, one
+        that failed and one nothing has asked for differ in what each provider knows, and a second table
+        here would be a second answer to keep in step. A provider with nothing to say about itself says
+        nothing, which is what the program's own tools do.
+        """
+        tools = self.assembly.instance(Declaration(Tools).key)
+        grown = tools if isinstance(tools, Tools) else None
+        rows = (
+            ()
+            if grown is None
+            else tuple(
+                ServerRow(name=one.name, state=one.state, tools=one.tools, given=one.given, said=one.said)
+                for one in grown.reports()
+            )
+        )
+        return ServerTable(id=query.id, servers=rows)
 
     async def _tree(self, given: str, *, opening: bool = False) -> Serving | Refusal:
         """The serving for the tree ``given`` names, or the reason there is none.

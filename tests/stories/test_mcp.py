@@ -113,11 +113,12 @@ for line in sys.stdin:
 """A server that answers one call and then dies, which is what a crash looks like from here."""
 
 
-def _declared(where: Path) -> tuple[Declaration, ...]:
+def _declared(where: Path, env: dict[str, str] | None = None) -> tuple[Declaration, ...]:
     """The one server this story may ask, as a launcher would hand it over."""
     script = where / "echo_server.py"
     _ = script.write_text(ECHO, encoding="utf-8")
-    server = McpServer(name="echo", argv=[sys.executable, str(script)], cwd=where, env=dict(os.environ))
+    given = dict(os.environ) if env is None else env
+    server = McpServer(name="echo", argv=[sys.executable, str(script)], cwd=where, env=given)
     return (Declaration(ToolSet, instance="mcp-echo", kwargs={"providers": (server,)}),)
 
 
@@ -166,6 +167,36 @@ async def test_asking_for_a_server_brings_it_and_a_call_goes_through_the_pipe(
     assert said.startswith("mcp:echo is up: 1 tool (mcp__echo__echo)"), said
     assert "Echo is all this server does." in said, "the server's own instructions arrive with the answer"
     assert "the server heard hello" in told(last), "and the call went through the pipe and back"
+
+
+async def test_a_person_can_ask_what_each_server_is_doing(story_with: Started, tmp_path: Path) -> None:
+    """``/mcp`` is the state a frontend has no other way to see: up, how much it gives, and what it was handed.
+
+    The names of the variables and never their values, because this line is read on a screen beside
+    whoever is in the room.
+    """
+    story = await story_with(
+        calling("tool_require", {"group": "mcp:echo"}),
+        text("it is up"),
+        components=_declared(tmp_path, env={"PATH": "/usr/bin", "HOME": "/home/somebody"}),
+    )
+
+    await story.type("use the echo server")
+    await story.finished()
+    await story.type("/mcp")
+    await story.wrote("mcp:echo: up, 1 tool — given HOME, PATH")
+
+    assert not any("somebody" in line for line in story.notices()), "a value is not what this line is for"
+
+
+async def test_the_servers_line_says_when_there_are_none(story_with: Started) -> None:
+    """A program with no plugin installed has nothing to bring up, and saying so is the answer."""
+    story = await story_with(text("nothing to do"))
+
+    await story.type("what can you do?")
+    await story.asked()
+    await story.type("/mcp")
+    await story.wrote("This program was started with no server to ask")
 
 
 async def test_a_server_that_cannot_start_says_which_program_and_what_it_said(

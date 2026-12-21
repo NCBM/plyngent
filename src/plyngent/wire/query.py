@@ -71,6 +71,17 @@ class Grants(Query, tag="grants", frozen=True, kw_only=True):
     session: str = ""
 
 
+class Servers(Query, tag="servers", frozen=True, kw_only=True):
+    """What each group this program can ask is doing, and what a server was handed.
+
+    A read about the process rather than a tree, for the reason :class:`Plugins` is one: a group is brought
+    up once and serves every conversation in it. The session travels because "is it up" is a question about
+    this program, and a client with two conversations open should not be told two different things.
+    """
+
+    session: str = ""
+
+
 class Models(Query, tag="models", frozen=True, kw_only=True):
     """Which models the route answering this conversation offers, and which of them it asks for.
 
@@ -233,6 +244,31 @@ class GrantTable(Reply, tag="grant-table", frozen=True, kw_only=True):
     kind of thing it is about, and the thing itself — a path, or the program key a hit is kept by."""
 
 
+class ServerRow(Struct, frozen=True, kw_only=True):
+    """One group, as a person reads it: what it is, what it is doing, and what it was given.
+
+    ``given`` is the *names* of the variables the program was handed and never their values: which
+    variables a server can see is what a person can change, and what is in them is a secret.
+    """
+
+    name: str = ""
+    state: str = ""
+    tools: int = 0
+    given: tuple[str, ...] = ()
+    said: str = ""
+    """What the program said for itself when it did not come up: its exit code and the end of its error text."""
+
+
+class ServerTable(Reply, tag="server-table", frozen=True, kw_only=True):
+    """The answer to :class:`Servers`: one row per provider, in the order the plugins declared them.
+
+    Empty is an answer: a program started with no plugin has nothing to bring up, and saying "nothing" is
+    how a person learns that the file installed no server.
+    """
+
+    servers: tuple[ServerRow, ...] = ()
+
+
 class Forest(Reply, tag="forest", frozen=True, kw_only=True):
     """The answer to :class:`Trajectory`: one conversation's rows, parents and all.
 
@@ -389,5 +425,7 @@ The alias exists so that "this read is not about a tree" is a fact the type chec
 :data:`TreeQuery` is exhaustive over these five, and :class:`~plyngent.kernel.serving.Serving` takes
 this and not :data:`AnyQuery`.
 """
-type AnyQuery = TreeQuery | Plugins
-type AnyReply = GrantTable | ModelTable | RouteTable | Listing | Forest | SkillTable | LiveTurns | PluginTable
+type AnyQuery = TreeQuery | Plugins | Servers
+type AnyReply = (
+    GrantTable | ModelTable | RouteTable | Listing | Forest | SkillTable | LiveTurns | PluginTable | ServerTable
+)

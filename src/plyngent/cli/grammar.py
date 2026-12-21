@@ -75,7 +75,7 @@ from plyngent.wire.command import (
     Ungrant,
 )
 from plyngent.wire.event import GoalMode, PlanMode, SpaceVerb, TurnKind
-from plyngent.wire.query import AnyQuery, Grants, Listed, Models, Plugins, Routes, Skills, Trajectory, Turns
+from plyngent.wire.query import AnyQuery, Grants, Listed, Models, Plugins, Routes, Servers, Skills, Trajectory, Turns
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator, Sequence
@@ -938,6 +938,13 @@ def _history(at: _Typed, *, session: str) -> Intent:
     return Reads(query=Trajectory(session=session or at.session))
 
 
+@click.command(name="mcp", add_help_option=False)
+@click.pass_obj
+def _mcp(at: _Typed) -> Intent:
+    """List the servers this program can ask, and what each one is doing."""
+    return Reads(query=Servers(session=at.session))
+
+
 @click.command(name="plugins", add_help_option=False)
 def _plugins() -> Intent:
     """What this program was started with, as the plugins it was told about."""
@@ -1093,6 +1100,7 @@ WORDS: dict[str, Word] = {
     "grants": Word(_grants),
     "history": Word(_history),
     "plugins": Word(_plugins),
+    "mcp": Word(_mcp),
     "running": Word(_running),
     "skills": Word(_skills),
 }

@@ -107,6 +107,8 @@ from plyngent.wire.query import (
     PluginTable,
     RouteRow,
     RouteTable,
+    ServerRow,
+    ServerTable,
     ShadowedSkill,
     SkillRow,
     SkillTable,
@@ -1084,7 +1086,7 @@ def _turned(event: _Turned) -> tuple[_Row, ...]:
             assert_never(never)
 
 
-def held(answer: AnyReply, *, brief: bool = False) -> tuple[str, ...]:  # noqa: PLR0911 — one kind of answer, on purpose
+def held(answer: AnyReply, *, brief: bool = False) -> tuple[str, ...]:  # noqa: C901, PLR0911 — one case per answer
     """What one read's answer says, as the lines this client prints for it.
 
     A row per path with the permission on it, because that is what a person has to be able to check
@@ -1120,6 +1122,8 @@ def held(answer: AnyReply, *, brief: bool = False) -> tuple[str, ...]:  # noqa: 
             return tuple(
                 f"{entry.id} {entry.kind}" + (f": {entry.preview}" if entry.preview else "") for entry in entries
             )
+        case ServerTable(servers=servers):
+            return _server_table(servers)
         case SkillTable(skills=skills, shadowed=shadowed, absent=absent):
             return _skill_table(skills, shadowed, absent)
         case LiveTurns(turns=turns):
@@ -1128,6 +1132,23 @@ def held(answer: AnyReply, *, brief: bool = False) -> tuple[str, ...]:  # noqa: 
             return _plugin_table(plugins)
         case _ as never:
             assert_never(never)
+
+
+def _server_table(servers: tuple[ServerRow, ...]) -> tuple[str, ...]:
+    """One line per group: what it is doing, how much it gives, and the names it was handed.
+
+    The names and never the values, because this line is read on a screen beside other people. What the
+    server itself said goes after the state it explains, since a failure with no reason is a puzzle.
+    """
+    if not servers:
+        return ("This program was started with no server to ask",)
+    lines: list[str] = []
+    for one in servers:
+        counted_tools = "" if not one.tools else f", {one.tools} tool" if one.tools == 1 else f", {one.tools} tools"
+        given = f" — given {', '.join(one.given)}" if one.given else " — given nothing"
+        said = f": {one.said}" if one.said else ""
+        lines.append(f"{one.name}: {one.state}{counted_tools}{said}{given}")
+    return tuple(lines)
 
 
 def _model_table(route: str, current: str, models: tuple[ModelRow, ...], *, brief: bool) -> tuple[str, ...]:

@@ -535,10 +535,11 @@ def test_every_read_is_a_row_a_frontend_can_offer() -> None:
         "models",
         "plugins",
         "routes",
+        "servers",
         "trajectory",
         "skills",
         "turns",
-    }, "the eight reads, one of which is not about a tree"
+    }, "the nine reads, two of which are not about a tree"
     assert all(spec.summary for spec in specs), "a read with no summary is one a frontend cannot offer"
     assert all('"id"' not in spec.args for spec in specs), "the reply's number is the link's, not a client's"
 

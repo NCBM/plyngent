@@ -30,7 +30,7 @@ from __future__ import annotations
 import asyncio
 import time
 from abc import ABC, abstractmethod
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, override
 
 from composat import Component
@@ -167,9 +167,28 @@ class ToolProvider(ABC):
         not kept, because the thing that failed is somebody else's server and may be up in a minute.
         """
 
+    def report(self) -> Report | None:
+        """What a frontend can say about this group right now, or ``None`` for one with nothing to say."""
+        return None
+
     @abstractmethod
     async def close(self) -> None:
         """Let go of whatever this group is holding, at the end of the process."""
+
+
+@dataclass(frozen=True)
+class Report:
+    """What one group is doing, in the words a frontend prints.
+
+    ``given`` is names and never values: which variables a program was handed is the fact a person can act
+    on, and what is inside them belongs to whoever set them.
+    """
+
+    name: str
+    state: str
+    tools: int = 0
+    given: tuple[str, ...] = ()
+    said: str = ""
 
 
 class ToolSet(Component):
@@ -281,6 +300,17 @@ class Tools(Component):
         """Every tool this process has right now, in a stable order: the program's, then what came up."""
         grown = tuple(spec for group in sorted(self._materialised) for spec in self._materialised[group])
         return (*self.base, *grown)
+
+    def reports(self) -> tuple[Report, ...]:
+        """One row per provider that has something to say, with what this table knows added to it."""
+        rows: list[Report] = []
+        for one in self.providers():
+            said = one.report()
+            if said is None:
+                continue
+            retired = one.group in self._retired
+            rows.append(replace(said, state="no longer offered" if retired else said.state))
+        return tuple(rows)
 
     def available(self) -> tuple[tuple[str, str], ...]:
         """The groups that can still be brought up, with the phrase the index line prints for each."""

@@ -31,7 +31,7 @@ import msgspec
 from plyngent.kernel.failure import Failure
 from plyngent.kernel.mcp.result import answered
 from plyngent.kernel.mcp.spec import as_object, group_of, specs
-from plyngent.kernel.providing import ToolProvider
+from plyngent.kernel.providing import Report, ToolProvider
 from plyngent.kernel.rpc.child import Child
 from plyngent.kernel.rpc.peer import Peer, PeerGone, ProtocolBroken, RpcError
 from plyngent.kernel.toolresult import ToolResult
@@ -133,6 +133,8 @@ class McpServer(ToolProvider):
     _tools: tuple[ToolSpec, ...]
     _instructions: str
     _moved: bool
+    _why: str
+    """What the last attempt to start it said for itself, or empty when the last attempt is not the story."""
 
     def __init__(
         self,
@@ -153,6 +155,7 @@ class McpServer(ToolProvider):
         self._tools = ()
         self._instructions = ""
         self._moved = False
+        self._why = ""
 
     @property
     @override
@@ -197,6 +200,14 @@ class McpServer(ToolProvider):
         """
         return self._peer is not None and self._peer.failure is None and self._child is not None and self._child.running
 
+    @override
+    def report(self) -> Report | None:
+        """What this server is doing, and the names it was handed, which is what a person can act on."""
+        given = tuple(sorted(self.env))
+        if self.alive:
+            return Report(name=self.group, state="up", tools=len(self._tools), given=given)
+        return Report(name=self.group, state="failed" if self._why else "not started", given=given, said=self._why)
+
     @property
     @override
     def stale(self) -> bool:
@@ -228,9 +239,11 @@ class McpServer(ToolProvider):
             # said for itself is read before it is stopped, because stopping is what takes the pipe away.
             self._child = None
             await child.settled(SETTLE_SECONDS)
-            said = _why_not(self.name, child, exc, self.env)
+            why = _why_not(self.name, child, exc, self.env)
             await child.stop()
-            raise said from exc
+            self._why = str(why) if why is not exc else f"{self.name} did not come up: {exc}"
+            raise why from exc
+        self._why = ""
         self._peer, self._tools = peer, found
         return found
 
