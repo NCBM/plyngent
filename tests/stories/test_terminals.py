@@ -307,7 +307,7 @@ async def test_a_denylisted_program_is_asked_about_before_a_terminal_starts(stor
     await story.require("process")
 
     await story.type("clean up on a terminal")
-    await story.answer("n")
+    await story.answer("Deny once")
     await story.finished()
 
     (_, refused) = story.requests()

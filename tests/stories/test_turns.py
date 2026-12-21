@@ -23,7 +23,7 @@ from plyngent.kernel.failure import Failure
 from plyngent.kernel.model import Assistant, Call, Reply, Result, Stop, User
 from plyngent.kernel.trail import Attempt, Consent
 from plyngent.kernel.turn import Turn
-from plyngent.wire.ask import Confirmation, Selection
+from plyngent.wire.ask import Selection
 from plyngent.wire.command import Open, Steer, Submit
 from plyngent_creative.model import Failing, Held, calling, text
 from tests import repositories
@@ -498,11 +498,11 @@ async def test_a_denylisted_program_is_put_to_the_person_before_it_runs(story_wi
     )
 
     await story.type("delete the note")
-    await story.answer("n")
+    await story.answer("Deny once")
     await story.finished()
 
     (question,) = story.questions()
-    assert isinstance(question, Confirmation)
+    assert isinstance(question, Selection)
     assert "'rm'" in question.prompt, "the question names the program it is about"
     assert question.scope.startswith("1/r0/tool-1"), "and it belongs to the call that asked it"
     assert story.screen()[1:3] == (

@@ -29,6 +29,7 @@ from typing import TYPE_CHECKING
 
 from plyngent.kernel.access import AccessMode, covers
 from plyngent.kernel.command import DEFAULT_COMMAND_DENYLIST, DEFAULT_CONFIRM_TIMEOUT_SECONDS, CommandPolicy, Nudge
+from plyngent.kernel.command_decisions import CommandDecisions
 from plyngent.kernel.deferral import DeferralSwitch
 from plyngent.kernel.ignore import Rules
 from plyngent.kernel.paths import normalize
@@ -181,6 +182,7 @@ class Workspace:
         self.root = Path(root).expanduser().resolve()
         self.config = config if config is not None else WorkspaceConfig()
         self.commands = CommandPolicy(self.config.command_denylist)
+        self.command_decisions: CommandDecisions = CommandDecisions(self.root)
         self.temps = TempWorkspaces()
         self.listing = self.config.listing
         self.members = ()

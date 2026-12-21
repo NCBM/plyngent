@@ -229,6 +229,7 @@ class Host(Component):
         rows = await self.trail.approved()
         self.workspace.commands.take_fingerprints(rows)
         self.file_decisions.load(rows)
+        self.workspace.command_decisions.load(rows)
 
     @override
     async def unload(self) -> None:

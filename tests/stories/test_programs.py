@@ -63,7 +63,7 @@ async def test_a_denylisted_program_that_can_be_taken_back_is_asked_about_once(s
         _file(story, name)
 
     await story.type("make the three notes runnable")
-    await story.answer("y")
+    await story.answer("Allow once")
     await story.finished()
 
     (_, first, second) = story.requests()
@@ -90,8 +90,8 @@ async def test_a_denylisted_program_that_ends_something_is_asked_again_for_every
         _file(story, name)
 
     await story.type("delete both notes")
-    await story.answer("y")
-    await story.answer("y")
+    await story.answer("Allow once")
+    await story.answer("Allow once")
     await story.finished()
 
     assert [question.prompt for question in story.questions()] == [
@@ -99,6 +99,30 @@ async def test_a_denylisted_program_that_ends_something_is_asked_again_for_every
         "Run 'rm'? it is on the command denylist",
     ], "the same program is asked about twice, because a yes to it is worth one call"
     assert not any((story.workspace / name).exists() for name in ("a.txt", "b.txt"))
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="chmod and its mode bits belong to POSIX")
+async def test_a_refusal_kept_for_the_run_stops_the_next_question(story_with: Scripted) -> None:
+    story = await story_with(
+        calling(
+            "execute",
+            {
+                "steps": [{"argv": ["chmod", "+x", "a.txt"]}, {"argv": ["chmod", "+x", "b.txt"]}],
+                "intention": "make two notes runnable",
+            },
+        ),
+        calling("execute", {"steps": [{"argv": ["chmod", "+x", "c.txt"]}], "intention": "and the last one"}),
+        text("as you wish"),
+    )
+    for name in ("a.txt", "b.txt", "c.txt"):
+        _file(story, name)
+
+    await story.type("make the three notes runnable")
+    await story.answer("Deny for this run")
+    await story.finished()
+
+    assert len(story.questions()) == 1, "the second call reads the decision instead of asking again"
+    assert not any((story.workspace / name).stat().st_mode & 0o100 for name in ("a.txt", "b.txt", "c.txt"))
 
 
 async def test_a_denied_program_stops_the_call_and_nothing_runs(story_with: Scripted) -> None:
@@ -109,7 +133,7 @@ async def test_a_denied_program_stops_the_call_and_nothing_runs(story_with: Scri
     _file(story, "keep.txt")
 
     await story.type("delete the note")
-    await story.answer("n")
+    await story.answer("Deny once")
     await story.finished()
 
     (_, refused) = story.requests()

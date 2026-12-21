@@ -191,6 +191,11 @@ class Env:
         return self._ctx.session.session_id
 
     @property
+    def session_key(self) -> str:
+        """This conversation's stable identity, for a decision that is kept for it and nothing else."""
+        return self._ctx.session.session_key
+
+    @property
     def route(self) -> str:
         """Which of the host's routes this conversation is speaking on, or nothing when it never chose.
 

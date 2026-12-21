@@ -28,9 +28,11 @@ from typing import TYPE_CHECKING
 from plyngent.kernel.access import AccessMode
 from plyngent.kernel.approvals import TEXT, Approved
 from plyngent.kernel.argpaths import furniture, named_paths
-from plyngent.kernel.command import Allowed, NeedsHuman, NeedsReview, Nudge, Verdict
+from plyngent.kernel.command import Allowed, DenylistHit, NeedsHuman, NeedsReview, Nudge, Verdict
+from plyngent.kernel.command_decisions import CommandRule
 from plyngent.kernel.command_scan import REVIEW_SAYS, Code, Reason, Review, code_of, is_interpreter, unwrap_command
 from plyngent.kernel.failure import Failure
+from plyngent.kernel.file_decisions import Lifetime, Scope
 from plyngent.kernel.hooks import Hooks, hooks_of
 from plyngent.kernel.net.policy import NEVER_ALLOWED
 from plyngent.kernel.nudge import hints as nudge_hints
@@ -40,7 +42,7 @@ from plyngent.kernel.toolresult import DenialKind, Hint, denial_says, kind_of, w
 from plyngent.kernel.tools import lifting_hints
 from plyngent.kernel.workspace import Denied, PathRefused
 from plyngent.kernel.writers import written
-from plyngent.wire.ask import Agreed, Confirmation, Severity, as_agreed
+from plyngent.wire.ask import Agreed, By, Confirmation, Selection, Severity, as_agreed, as_picked
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -311,14 +313,26 @@ async def agreed(
             await env.remember(Approved(scope=TEXT, subject=(unread.key,), severity=Severity.DANGER))
         return ()
     remembered: list[str] = []
-    for key in verdict.keys:
-        answer = await _asked(env, _denylist_prompt(key, where=where), plan=plan)
-        if not answer.accepted:
-            return _refusal(answer, about=f"running {key!r}", plan=plan.on)
-        if not plan.on:
-            env.workspace.commands.approve(key)
-        remembered.append(key)
+    for hit in verdict.hits:
+        got = await _denylisted_program(env, hit, where=where, plan=plan)
+        if isinstance(got, Refused):
+            return got
+        remembered.append(got)
     return tuple(remembered)
+
+
+async def _denylisted_program(env: Env, hit: DenylistHit, *, where: str, plan: Plan) -> str | Refused:
+    """The key one denylisted program runs under, or why it does not run."""
+    name = hit.key
+    state = env.workspace.command_decisions.decide(env.session, name)
+    if state is True:
+        return name
+    if state is False:
+        return Refused(Failure.DENIED, f"a decision refuses {name!r} here", denial=DenialKind.HUMAN)
+    answer = await _denylisted(env, hit, where=where, plan=plan)
+    if answer.accepted:
+        return name
+    return _refusal(answer, about=f"running {name!r}", plan=plan.on)
 
 
 def _hook_detail(hooks: Hooks) -> str:
@@ -393,15 +407,34 @@ def _spelled(argv: Sequence[str], code: Code) -> str:
     return shlex.join([*argv[:at], f"{kept}{PLACEHOLDER}", *argv[at + 1 :]])
 
 
-def _denylist_prompt(entry: str, *, where: str) -> str:
-    """The question about one denylisted entry, saying what the call is doing it in.
-
-    *entry* is the key a yes is kept by, which for a subcommand entry is the program and the word that
-    made it dangerous: a person asked about ``systemctl`` alone would not know they were allowing
-    ``reboot``.
-    """
+async def _denylisted(env: Env, hit: DenylistHit, *, where: str, plan: Plan) -> Agreed:
+    """Put one denylisted program to a person, and keep the answer where that answer says to keep it."""
     place = f" {where}" if where else ""
-    return f"Run {entry!r}{place}? it is on the command denylist"
+    scopes = {"this session": Lifetime.SESSION, "this workspace": Lifetime.WORKSPACE}
+    if hit.kept:
+        scopes = {"this run": Lifetime.RUN, **scopes}
+    choices: dict[str, tuple[Lifetime | None, bool]] = {"Deny once": (None, False), "Allow once": (None, True)}
+    for label, lifetime in scopes.items():
+        choices[f"Deny for {label}"] = (lifetime, False)
+        if hit.kept:
+            choices[f"Allow for {label}"] = (lifetime, True)
+    shown = f"Run {hit.key!r}{place}? it is on the command denylist"
+    if plan.on:
+        return as_agreed(await _asked(env, shown, plan=plan))
+
+    question = Selection(prompt=shown, options=tuple(choices), severity=Severity.DANGER)
+    picked = as_picked(await env.ask(question, at="gate"))
+    choice = picked.value if picked.by is By.HUMAN else None
+    lifetime, accepted = choices.get(choice or "", (None, False))
+    if lifetime is not None:
+        scope = Scope(lifetime, "current" if lifetime is Lifetime.RUN else env.session_key)
+        rule = CommandRule(scope, hit.key, accepted)
+        if lifetime is not Lifetime.RUN:
+            await env.remember(env.workspace.command_decisions.row(rule))
+        env.workspace.command_decisions.record(rule)
+    if accepted and hit.kept:
+        env.workspace.commands.approve(hit.key)
+    return Agreed(accepted=accepted, by=picked.by)
 
 
 def _review(argv: list[str], verdict: NeedsHuman | NeedsReview, *, where: str, code: Code) -> tuple[str, str, str]:
