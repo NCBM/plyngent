@@ -61,6 +61,8 @@ from plyngent.kernel.client import declared
 from plyngent.kernel.diagnostics import ToolTrace, record_tool
 from plyngent.kernel.env import Env
 from plyngent.kernel.failure import Failure
+from plyngent.kernel.file_decisions import FileDecisions, FileRule, Lifetime
+from plyngent.kernel.file_decisions import Scope as FileScope
 from plyngent.kernel.history import History, HistoryLimitError, SweepBudget, Unreadable
 from plyngent.kernel.listing import walk
 from plyngent.kernel.model import Call
@@ -69,7 +71,7 @@ from plyngent.kernel.redact import Redaction
 from plyngent.kernel.toolresult import DenialKind, Document, Effects, Hint, ToolResult
 from plyngent.kernel.toolspec import ArgsError, ExternalArgs, Mutation, Posture, Remember, Res, Role, argument
 from plyngent.kernel.workspace import PathRefused
-from plyngent.wire.ask import By, Confirmation, Severity, as_agreed
+from plyngent.wire.ask import By, Confirmation, Selection, Severity, as_agreed, as_picked
 from plyngent.wire.event import Changed, DocumentStored, ToolCalled, ToolReturned, TurnKind
 
 if TYPE_CHECKING:
@@ -152,11 +154,7 @@ class _Call:
     held: tuple[Held, ...] = ()
     refused: bool = False
     """Whether the workspace refused a path this call named, which its own handler is about to report."""
-    planned: bool = False
-    """Whether a plan already put the question that allowed this call. A plan asks once for the program it
-    runs, so its steps do not ask again — a second question per step would make an ordinary program a
-    wall of prompts.
-    """
+    script: FileDecisions | None = None
     after: set[int] = field(default_factory=set)
     """The calls that have to finish before this one may start."""
     finished: asyncio.Event = field(default_factory=asyncio.Event)
@@ -238,7 +236,9 @@ class ToolExecutor:
             answered.append(result)
         return tuple(answered)
 
-    async def one(self, ctx: TurnCtx, name: str, arguments: str, *, segments: Segments) -> ToolResult:
+    async def one(
+        self, ctx: TurnCtx, name: str, arguments: str, *, segments: Segments, script: FileDecisions | None = None
+    ) -> ToolResult:
         """Run one call a plan asked for, under the place the plan gave it.
 
         A program's step is one call: it goes through the same envelope a round's call does
@@ -255,7 +255,7 @@ class ToolExecutor:
         (node,) = _prepared(ctx, self._table.catalog, view, [(segments, inside)])
         if node.refusal is None:
             node.refusal = _asking_every_time(node)
-        node.planned = True
+        node.script = script if script is not None else FileDecisions(ctx.host.workspace.root)
         result = await self._answer(ctx, node, view)
         row = ctx.effect(tool=name, call=segments, effects=result.effects)
         if row is not None:
@@ -544,13 +544,13 @@ class ToolExecutor:
         # a command line the first one never saw.
         writing = plan.on and spec.mutates is not Mutation.NONE and not spec.uses & Res.EXEC
         asking = spec.asking(args)
-        if node.planned and (writing or not asking.escalated):
-            return ToolResult.denied(DenialKind.RULE, _PLAN_STEP) if writing else None
+        if node.script is not None and writing:
+            return ToolResult.denied(DenialKind.RULE, _PLAN_STEP)
         # A child's scratch is the range its writer was given, so ordinary changes there need no second
         # question. Anything heavier still asks, and nobody can answer for a child.
         writes = tuple(item.path for item in node.held if item.role is Role.WRITE)
         confined = ctx.host.workspace.temps.is_child(ctx.session.session_id)
-        if (
+        scratch = (
             confined
             and asking.posture is Posture.ONCE
             and not writing
@@ -564,10 +564,23 @@ class ToolExecutor:
                     )
                 )
             )
+        )
+        if (
+            scratch
+            or node.refused
+            or (node.script is not None and not asking.escalated)
+            or (asking.posture is Posture.AUTO and not writing)
         ):
             return None
-        if node.refused or (asking.posture is Posture.AUTO and not writing):
-            return None
+        if (
+            node.script is not None
+            and spec.name == "write_file"
+            and asking.escalated
+            and asking.severity is Severity.CONFIRM
+            and len(writes) == 1
+            and writes[0].is_relative_to(ctx.host.workspace.root)
+        ):
+            return await _script_overwrite(ctx, node.segments, node.script, writes[0])
         subjects, scoped = _subjects(ctx, spec, node.args, asking.remember, node.held)
         approvals = ctx.session.approvals
         if not writing and not approvals.needs(
@@ -849,6 +862,43 @@ _PLAN_STEP = (
     "round, where the person is asked"
 )
 """What a program's step is told when plan mode stops it: the mode, and the one place the call can go."""
+
+
+async def _script_overwrite(ctx: TurnCtx, call: Segments, table: FileDecisions, path: Path) -> ToolResult | None:
+    # The outer tool's Env owns this table, so even identical concurrent programs have separate scopes.
+    scope = FileScope(Lifetime.SCRIPT, "current")
+    allowed = table.decide(frozenset({scope}), "overwrite", path)
+    if allowed is None:
+        root = ctx.host.workspace.root
+        directory = display(path.parent, root=root)
+        choices = (
+            "Deny once",
+            "Allow once",
+            "Deny this file",
+            "Allow this file",
+            f"Deny under {directory}",
+            f"Allow under {directory}",
+        )
+        answer = as_picked(
+            await ctx.ask(
+                Selection(
+                    prompt=f"Overwrite {display(path, root=root)}? File and directory choices last for this script.",
+                    options=choices,
+                    severity=Severity.CONFIRM,
+                ),
+                tool="write_file",
+                call=call,
+                at="approve",
+            )
+        )
+        choice = answer.value if answer.by is By.HUMAN else None
+        allowed = choice in choices[1::2]
+        if choice in choices[2:]:
+            subtree = choice in choices[4:]
+            table.record(FileRule(scope, "overwrite", path.parent if subtree else path, subtree, allowed))
+    if allowed:
+        return None
+    return ToolResult.denied(DenialKind.RULE, "overwrite denied for this script step")
 
 
 def _asking_every_time(node: _Call) -> ToolResult | None:

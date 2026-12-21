@@ -388,7 +388,7 @@ async def test_a_program_asks_when_a_step_escalates(story_with: Scripted, approv
 
     await story.type("replace the note from inside a program")
     await story.answer("y")
-    await story.answer("y" if approve else "n")
+    await story.answer("Allow once" if approve else "Deny once")
     await story.finished()
 
     _, step = story.questions()
@@ -396,6 +396,21 @@ async def test_a_program_asks_when_a_step_escalates(story_with: Scripted, approv
     assert (story.workspace / "first.txt").read_text() == "new"
     assert (story.workspace / "notes.txt").read_text() == ("new" if approve else "old")
     assert ("wrote it" in told(story.requests()[-1])) is approve
+
+
+async def test_overwrite_permission_ends_with_the_script(story_with: Scripted) -> None:
+    code = 'for name in ["one", "two"]:\n    write_file(path=name, content="new", overwrite=True)'
+    args = {"code": code, "tools": ["write_file"], "intention": "update notes"}
+    story = await story_with(_GROUP, calling("run_toolscript", args), calling("run_toolscript", args), text("done"))
+    for name in ("one", "two"):
+        _file(story, name, "old")
+    await story.type("update twice")
+    for answer in ("y", "Allow under .", "y", "Deny once"):
+        await story.answer(answer)
+    await story.finished()
+    assert len(story.questions()) == 4
+    for name in ("one", "two"):
+        assert (story.workspace / name).read_text() == "new"
 
 
 async def test_a_program_is_given_a_few_modules_and_no_way_to_reach_the_rest(story_with: Scripted) -> None:

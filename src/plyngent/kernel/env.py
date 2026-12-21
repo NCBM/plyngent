@@ -19,6 +19,7 @@ from typing import TYPE_CHECKING, final, override
 
 from plyngent.kernel.access import AccessMode
 from plyngent.kernel.client import NO_CLIENT
+from plyngent.kernel.file_decisions import FileDecisions
 from plyngent.kernel.redact import Redaction
 from plyngent.kernel.toolspec import Mutation, Res
 
@@ -130,6 +131,7 @@ class Env:
         "_ctx",
         "_dispatch",
         "_materialise",
+        "_script_files",
         "_segments",
         "_subagents",
         "_tool",
@@ -150,6 +152,7 @@ class Env:
         subagents: Spawning | None = None,
     ) -> None:
         self._ctx = ctx
+        self._script_files: FileDecisions | None = None
         self._uses = uses
         # This call's place in the turn's address, as its segments — ``("tool-1",)``, and ``("tool-3", "s1")``
         # for one step of a program. Segments, because a cancellation segment may hold no
@@ -364,7 +367,11 @@ class Env:
         if self._dispatch is None:
             msg = "dispatch is not reachable from an environment built without an executor behind it"
             raise AttributeError(msg)
-        result = await self._dispatch.one(self._ctx, name, arguments, segments=(*self._segments, f"s{step}"))
+        if self._script_files is None:
+            self._script_files = FileDecisions(self._ctx.host.workspace.root)
+        result = await self._dispatch.one(
+            self._ctx, name, arguments, segments=(*self._segments, f"s{step}"), script=self._script_files
+        )
         spec = self._tools.get(name)
         if (
             spec is not None

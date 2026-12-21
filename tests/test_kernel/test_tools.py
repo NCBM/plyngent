@@ -91,8 +91,10 @@ class _Reacher:
     def __init__(self) -> None:
         self.asked: list[tuple[str, str, tuple[str, ...]]] = []
 
-    async def one(self, ctx: object, name: str, arguments: str, *, segments: tuple[str, ...]) -> ToolResult:
-        _ = ctx
+    async def one(
+        self, ctx: object, name: str, arguments: str, *, segments: tuple[str, ...], script: object
+    ) -> ToolResult:
+        _ = ctx, script
         self.asked.append((name, arguments, segments))
         return ToolResult.ok("ran it")
 
