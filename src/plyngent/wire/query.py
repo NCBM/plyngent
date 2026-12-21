@@ -228,7 +228,9 @@ class GrantTable(Reply, tag="grant-table", frozen=True, kw_only=True):
     """
 
     reached: tuple[Reached, ...] = ()
-    decisions: tuple[tuple[str, str, str, str, str], ...] = ()
+    decisions: tuple[tuple[str, str, str, str, str, str], ...] = ()
+    """One row per decision: its token, whether it allows or denies, the scope, what the call does, the
+    kind of thing it is about, and the thing itself — a path, or the program key a hit is kept by."""
 
 
 class Forest(Reply, tag="forest", frozen=True, kw_only=True):

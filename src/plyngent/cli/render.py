@@ -1104,8 +1104,8 @@ def held(answer: AnyReply, *, brief: bool = False) -> tuple[str, ...]:  # noqa: 
         case GrantTable(reached=reached, decisions=decisions):
             paths = tuple(f"{one.path}: {one.mode}" for one in reached)
             rules = tuple(
-                f"{token}: {verb} overwrite ({lifetime}) {kind} {path!r}"
-                for token, verb, lifetime, kind, path in decisions
+                f"{token}: {verb} {does} ({lifetime}) {kind} {one!r}"
+                for token, verb, lifetime, does, kind, one in decisions
             )
             return (paths or ("Nothing outside this workspace is allowed",)) + rules
         case ModelTable(route=route, current=current, models=models):
@@ -1406,7 +1406,7 @@ def _setting(event: _Settled) -> tuple[_Row, ...]:  # noqa: PLR0911, C901 — on
             said = f"Rolled back to {target[:8]}: {counted} put back ({revision[:8]})"
             return ((session, Shown(said, "notice")),)
         case GrantRevoked(session=session, decision=token, revoked=revoked) if token:
-            said = f"Removed overwrite decision {token}" if revoked else "No matching overwrite decision"
+            said = f"Removed decision {token}" if revoked else "No matching decision"
             return ((session, Shown(said, "notice")),)
         case GrantRevoked(session=session, path=path, revoked=revoked):
             said = f"{path} is no longer allowed" if revoked else f"{path} was not allowed"

@@ -7,6 +7,7 @@ dangerous — so a decision about ``systemctl reboot`` says nothing about ``syst
 
 from __future__ import annotations
 
+import secrets
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -31,19 +32,22 @@ class CommandDecisions:
 
     def __init__(self, root: Path) -> None:
         self._root: Path = Path(key(root))
-        self._rules: set[CommandRule] = set()
+        self._rules: dict[CommandRule, str] = {}
 
     def record(self, rule: CommandRule) -> None:
         if not rule.scope.identity or not rule.key:
             msg = "A decision needs a scope and a key"
             raise ValueError(msg)
-        self._rules.add(rule)
+        _ = self._rules.setdefault(rule, secrets.token_hex(6))
 
     def remove(self, rule: CommandRule) -> None:
-        self._rules.discard(rule)
+        _ = self._rules.pop(rule, None)
 
     def expire(self, scope: Scope) -> None:
-        self._rules = {rule for rule in self._rules if rule.scope != scope}
+        self._rules = {rule: token for rule, token in self._rules.items() if rule.scope != scope}
+
+    def visible(self, session: str) -> dict[str, CommandRule]:
+        return {token: rule for rule, token in self._rules.items() if rule.scope in shared_scopes(session).values()}
 
     def decide(self, session: str, name: str) -> bool | None:
         answer = None

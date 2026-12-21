@@ -423,15 +423,29 @@ class Serving:
                 decisions = (
                     ()
                     if found is None
-                    else tuple(
-                        (
-                            token,
-                            "allow" if rule.allow else "deny",
-                            rule.scope.lifetime.value,
-                            "directory" if rule.subtree else "file",
-                            display(rule.target, root=found.host.workspace.root),
-                        )
-                        for token, rule in found.host.file_decisions.visible(found.session_key).items()
+                    else (
+                        *(
+                            (
+                                token,
+                                "allow" if rule.allow else "deny",
+                                rule.scope.lifetime.value,
+                                rule.capability,
+                                "directory" if rule.subtree else "file",
+                                display(rule.target, root=found.host.workspace.root),
+                            )
+                            for token, rule in found.host.file_decisions.visible(found.session_key).items()
+                        ),
+                        *(
+                            (
+                                token,
+                                "allow" if rule.allow else "deny",
+                                rule.scope.lifetime.value,
+                                "run",
+                                "program",
+                                rule.key,
+                            )
+                            for token, rule in found.host.workspace.command_decisions.visible(found.session_key).items()
+                        ),
                     )
                 )
                 return GrantTable(id=query.id, reached=held, decisions=decisions)
@@ -738,12 +752,19 @@ class Serving:
         found = self._session(session)
         removed = False
         if found is not None and not path:
-            table = found.host.file_decisions
-            rule = table.visible(found.session_key).get(token)
-            if rule is not None:
-                if rule.scope.lifetime is not Lifetime.RUN:
-                    await found.host.trail.forget_approval(table.row(rule))
-                table.remove(rule)
+            files = found.host.file_decisions
+            file_rule = files.visible(found.session_key).get(token)
+            programs = found.host.workspace.command_decisions
+            program_rule = programs.visible(found.session_key).get(token)
+            if file_rule is not None:
+                if file_rule.scope.lifetime is not Lifetime.RUN:
+                    await found.host.trail.forget_approval(files.row(file_rule))
+                files.remove(file_rule)
+                removed = True
+            elif program_rule is not None:
+                if program_rule.scope.lifetime is not Lifetime.RUN:
+                    await found.host.trail.forget_approval(programs.row(program_rule))
+                programs.remove(program_rule)
                 removed = True
         self._say(GrantRevoked(session=session, decision=token, revoked=removed))
 

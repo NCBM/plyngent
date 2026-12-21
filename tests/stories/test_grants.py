@@ -8,7 +8,10 @@ so a read and a command, and the two of them are what these stories are about.
 
 from __future__ import annotations
 
+import sys
 from typing import TYPE_CHECKING
+
+import pytest
 
 from plyngent.wire.command import Open
 from plyngent.wire.query import Grants, GrantTable, Reached
@@ -63,12 +66,37 @@ async def test_grants_lists_the_scope_and_target_of_an_overwrite_refusal(story_w
     await story.wrote("deny overwrite (session) file 'notes.txt'")
     token = next(line.split(":")[0] for line in story.notices() if "deny overwrite" in line)
     await story.type(f"/ungrant decision {token}")
-    await story.until(f"Removed overwrite decision {token}")
+    await story.until(f"Removed decision {token}")
     await story.type(f"/ungrant decision {token}")
-    await story.until("No matching overwrite decision")
+    await story.until("No matching decision")
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="rm is a POSIX program")
+async def test_grants_lists_a_program_decision_and_takes_it_back(story_with: Scripted) -> None:
+    """A yes or no about a program is one row of the same table, with its own word for what it is about."""
+    story = await story_with(
+        calling("execute", {"steps": [{"argv": ["rm", "one.txt"]}], "intention": "clear the note"}),
+        calling("execute", {"steps": [{"argv": ["rm", "two.txt"]}], "intention": "and this one"}),
+        text("done"),
+    )
+    for name in ("one.txt", "two.txt"):
+        _ = (story.workspace / name).write_text("x", encoding="utf-8")
+    await story.require("fs", "process")
+
+    await story.type("clear both notes")
+    await story.answer("Deny for this session")
+    await story.finished()
+
+    await story.type("/grants")
+    await story.wrote("deny run (session) program 'rm'")
+    token = next(line.split(":")[0] for line in story.notices() if "deny run" in line)
+
+    await story.type(f"/ungrant decision {token}")
+    await story.until(f"Removed decision {token}")
 
 
 async def test_a_revoked_workspace_decision_stays_gone_after_restart(tmp_path: Path) -> None:
+
     from plyngent_creative.model import ScriptedModel
     from tests.stories.driver import Story
 
@@ -87,7 +115,7 @@ async def test_a_revoked_workspace_decision_stays_gone_after_restart(tmp_path: P
                 await story.wrote("allow overwrite (workspace)")
                 token = next(line.split(":")[0] for line in story.notices() if "allow overwrite" in line)
                 await story.type(f"/ungrant decision {token}")
-                await story.until("Removed overwrite decision")
+                await story.until("Removed decision")
         finally:
             await story.close()
 
