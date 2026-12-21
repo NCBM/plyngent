@@ -82,4 +82,5 @@ Inside the client, `/help` lists the commands; `/travel` moves to another conver
 ## More
 
 - `plyngent --help` — every flag, one line each.
+- `plyngent --check-mcp` — check each configured MCP server. Use `--config PATH` to select a file.
 - `plyngent-admin --help` — the offline program that reads the ledgers under one data directory.

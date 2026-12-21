@@ -35,7 +35,7 @@ from typing import TYPE_CHECKING
 import click
 from prompt_toolkit.input import create_input
 
-from plyngent import boot, config, places, plugins
+from plyngent import boot, config, mcpcheck, places, plugins
 from plyngent.cli.announce import Announcements, Desktop, available
 from plyngent.cli.app import App
 from plyngent.cli.grammar import build
@@ -164,6 +164,7 @@ connection is made to something it has no tree to say about.
 # The number is the installed distribution's own, read when the option is given: a constant here would be a
 # second copy of it, and the one a person is told has to be the one that was built. Being eager, the answer
 # arrives before a file is read or an address is opened, so a build that cannot start still says what it is.
+@click.option("--check-mcp", is_flag=True, help="Start each configured MCP server, report its tools and exit.")
 @click.version_option(package_name="plyngent")
 def main(
     session: str,
@@ -174,6 +175,7 @@ def main(
     plugins_named: tuple[str, ...],
     plugin_files: tuple[str, ...],
     *,
+    check_mcp: bool,
     no_color: bool,
     no_diff: bool,
     yolo: bool,
@@ -182,6 +184,12 @@ def main(
     debug: bool,
 ) -> None:
     """Talk to a kernel over one connection."""
+    if check_mcp:
+        if serve_at is not None or connect_at is not None or once is not None:
+            msg = "Run --check-mcp separately from --serve, --connect and -p"
+            raise click.UsageError(msg)
+        mcpcheck.check(config_path)
+        return
     if serve_at is not None and connect_at is not None:
         msg = "--serve and --connect are two different programs: one listens, the other talks"
         raise click.UsageError(msg)
