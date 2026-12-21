@@ -226,7 +226,9 @@ class Host(Component):
         # What this tree has already read and agreed to. A fingerprint names the exact text a person was
         # shown, so one stored from a hook edited since never matches what the gate computes now — the row
         # costs a string and answers nothing, which is the safe half of the same rule.
-        self.workspace.commands.take_fingerprints(await self.trail.approved())
+        rows = await self.trail.approved()
+        self.workspace.commands.take_fingerprints(rows)
+        self.file_decisions.load(rows)
 
     @override
     async def unload(self) -> None:

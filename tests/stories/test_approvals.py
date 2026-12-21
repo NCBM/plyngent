@@ -202,6 +202,36 @@ async def test_a_run_decision_covers_later_overwrites(story_with: Scripted, gran
     assert note.read_bytes() == (b"three" if grant else b"one")
 
 
+@pytest.mark.parametrize("lifetime", ["this session", "this workspace"])
+@pytest.mark.parametrize("grant", [True, False])
+async def test_an_overwrite_decision_survives_restart(tmp_path: Path, lifetime: str, grant: bool) -> None:
+    from tests.stories.driver import Story
+
+    root = tmp_path / "project"
+    root.mkdir()
+    note = root / "notes.txt"
+    note.write_bytes(b"old")
+    for turn, session in ((1, "main"), (2, "main"), (1, "other")):
+        value = f"{session}-{turn}"
+        model = ScriptedModel(
+            [calling("write_file", {"path": note.name, "content": value, "overwrite": True}), text("done")]
+        )
+        story = await Story.start(root, session=session, model=model, journal=tmp_path / "journal.db")
+        try:
+            await story.type("replace the note")
+            independent = session == "other" and lifetime == "this session"
+            if independent:
+                await story.answer("Allow once")
+            elif turn == 1 and session == "main":
+                verb = "Allow" if grant else "Deny"
+                await story.answer(f"{verb} this file for {lifetime}")
+            await story.finished(turn)
+            assert len(story.questions()) == int(independent or (session == "main" and turn == 1))
+            assert note.read_text() == (value if grant or independent else "old")
+        finally:
+            await story.close()
+
+
 _FOUR = ("a.txt", "b.txt", "c.txt", "d.txt")
 
 

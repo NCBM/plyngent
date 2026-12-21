@@ -6,7 +6,12 @@ from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
 
+from plyngent.kernel.approvals import Approved
 from plyngent.kernel.paths import key
+from plyngent.wire.ask import Severity
+
+_PERSISTENT = "file-overwrite-v1"
+_SUBJECT_FIELDS = 6
 
 
 class Lifetime(StrEnum):
@@ -48,6 +53,36 @@ class FileDecisions:
             msg = "A decision needs a scope and a resolved workspace target"
             raise ValueError(msg)
         self._rules.add(FileRule(rule.scope, rule.capability, target, rule.subtree, rule.allow))
+
+    def row(self, rule: FileRule) -> Approved:
+        if rule.scope.lifetime not in (Lifetime.SESSION, Lifetime.WORKSPACE) or rule.capability != "overwrite":
+            msg = "Only session and workspace overwrite decisions belong in the journal"
+            raise ValueError(msg)
+        subject = (
+            key(self._root),
+            rule.scope.lifetime.value,
+            rule.scope.identity,
+            key(rule.target),
+            "directory" if rule.subtree else "file",
+            "allow" if rule.allow else "deny",
+        )
+        # The journal separates subject parts with a control character legal in POSIX filenames.
+        if any("\x1f" in part for part in subject):
+            msg = "A journal subject cannot contain the field separator"
+            raise ValueError(msg)
+        return Approved(scope=_PERSISTENT, subject=subject, severity=Severity.CONFIRM)
+
+    def load(self, rows: tuple[Approved, ...]) -> None:
+        for row in rows:
+            if row.scope != _PERSISTENT or row.severity is not Severity.CONFIRM or len(row.subject) != _SUBJECT_FIELDS:
+                continue
+            root, lifetime, identity, target, kind, decision = row.subject
+            if root != key(self._root) or lifetime not in (Lifetime.SESSION.value, Lifetime.WORKSPACE.value):
+                continue
+            if kind not in ("directory", "file") or decision not in ("allow", "deny"):
+                continue
+            scope = Scope(Lifetime(lifetime), identity)
+            self.record(FileRule(scope, "overwrite", Path(target), kind == "directory", decision == "allow"))
 
     def expire(self, scope: Scope) -> None:
         self._rules = {rule for rule in self._rules if rule.scope != scope}

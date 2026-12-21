@@ -866,7 +866,12 @@ _PLAN_STEP = (
 
 
 async def _overwrite(ctx: TurnCtx, call: Segments, script: FileDecisions | None, path: Path) -> ToolResult | None:
-    scopes = {"this run": (ctx.host.file_decisions, FileScope(Lifetime.RUN, "current"))}
+    shared = ctx.host.file_decisions
+    scopes = {
+        "this workspace": (shared, FileScope(Lifetime.WORKSPACE, "current")),
+        "this session": (shared, FileScope(Lifetime.SESSION, ctx.session.session_key)),
+        "this run": (shared, FileScope(Lifetime.RUN, "current")),
+    }
     if script is not None:
         scopes["this script"] = (script, FileScope(Lifetime.SCRIPT, "current"))
     decisions = {table.decide(frozenset({scope}), "overwrite", path) for table, scope in scopes.values()}
@@ -887,7 +892,7 @@ async def _overwrite(ctx: TurnCtx, call: Segments, script: FileDecisions | None,
         answer = as_picked(
             await ctx.ask(
                 Selection(
-                    prompt=f"Overwrite {display(path, root=root)}? Run choices apply to all workspace sessions.",
+                    prompt=f"Overwrite {display(path, root=root)}? Session and workspace choices survive restart.",
                     options=tuple(choices),
                     severity=Severity.CONFIRM,
                 ),
@@ -900,6 +905,8 @@ async def _overwrite(ctx: TurnCtx, call: Segments, script: FileDecisions | None,
         allowed = choices.get(choice or "", False)
         if choice and choice in rules:
             table, rule = rules[choice]
+            if rule.scope.lifetime in (Lifetime.SESSION, Lifetime.WORKSPACE):
+                await ctx.host.trail.approve(table.row(rule))
             table.record(rule)
     if allowed:
         return None
