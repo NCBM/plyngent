@@ -19,6 +19,7 @@ from composat import Component, require
 from plyngent.kernel.client import Offers  # noqa: TC001
 from plyngent.kernel.documents import Documents  # noqa: TC001
 from plyngent.kernel.events import HumanChannel  # noqa: TC001
+from plyngent.kernel.file_decisions import FileDecisions
 from plyngent.kernel.history import History  # noqa: TC001
 from plyngent.kernel.journal import Journal  # noqa: TC001
 from plyngent.kernel.lm.route import Routes
@@ -86,6 +87,7 @@ class Host(Component):
     documents: Documents = require()
     # Not a component: the root is the host's own identity, so it is stored once, here.
     workspace: Workspace
+    file_decisions: FileDecisions
     # Whether a delete goes to the system trash, where the human can take it back, or straight away.
     # It is the host's field because it decides what one verb does: a
     # workspace does not stop having a trash when a config value changes.
@@ -188,6 +190,7 @@ class Host(Component):
     ) -> None:
         super().__init__()
         self.workspace = Workspace(root, workspace_config)
+        self.file_decisions = FileDecisions(self.workspace.root)
         self.trash_enabled = trash_enabled
         self.pty_policy = PtyPolicy()
         self.running = Running(running)

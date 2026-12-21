@@ -678,7 +678,7 @@ async def test_replacing_a_file_is_refused_with_the_one_value_that_allows_it(sto
 
     await story.type("replace the note")
     await story.answer("y")
-    await story.answer("y")
+    await story.answer("Allow once")
     await story.finished()
 
     (_, refused, replaced) = story.requests()
@@ -687,7 +687,9 @@ async def test_replacing_a_file_is_refused_with_the_one_value_that_allows_it(sto
     )
     assert existing.read_text(encoding="utf-8") == "new"
     assert _told_of(replaced).startswith("wrote 3 chars to notes.txt")
-    assert [question.prompt for question in story.questions()] == ["Allow write_file on notes.txt?"] * 2, (
+    created, replaced_question = story.questions()
+    assert created.prompt == "Allow write_file on notes.txt?"
+    assert replaced_question.prompt.startswith("Overwrite notes.txt?"), (
         "the second call replaces a file that was already there, and a replacement is not an ordinary write"
     )
 

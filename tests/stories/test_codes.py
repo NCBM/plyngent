@@ -405,7 +405,7 @@ async def test_overwrite_permission_ends_with_the_script(story_with: Scripted) -
     for name in ("one", "two"):
         _file(story, name, "old")
     await story.type("update twice")
-    for answer in ("y", "Allow under .", "y", "Deny once"):
+    for answer in ("y", "Allow under . for this script", "y", "Deny once"):
         await story.answer(answer)
     await story.finished()
     assert len(story.questions()) == 4

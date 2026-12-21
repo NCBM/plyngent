@@ -178,14 +178,28 @@ async def test_replacing_a_file_is_asked_about_every_time(story_with: Scripted) 
     )
 
     await story.type("write some notes")
-    for _ in range(3):
-        await story.answer("y")
-
-    assert [question.prompt for question in story.questions()] == ["Allow write_file on notes.txt?"] * 3, (
-        "the third write is the second replacement, and a replacement is not remembered"
-    )
+    await story.answer("y")
+    await story.answer("Allow once")
+    await story.answer("Allow once")
+    assert len(story.questions()) == 3
     await story.until("wrote 5 chars to notes.txt")
     assert (story.workspace / "notes.txt").read_text(encoding="utf-8") == "three"
+
+
+@pytest.mark.parametrize("grant", [True, False])
+async def test_a_run_decision_covers_later_overwrites(story_with: Scripted, grant: bool) -> None:
+    story = await story_with(
+        calling("write_file", {"path": "notes.txt", "content": "two", "overwrite": True}),
+        calling("write_file", {"path": "notes.txt", "content": "three", "overwrite": True}),
+        text("done"),
+    )
+    note = story.workspace / "notes.txt"
+    note.write_bytes(b"one")
+    await story.type("update twice")
+    await story.answer("Allow this file for this run" if grant else "Deny this file for this run")
+    await story.finished()
+    assert len(story.questions()) == 1
+    assert note.read_bytes() == (b"three" if grant else b"one")
 
 
 _FOUR = ("a.txt", "b.txt", "c.txt", "d.txt")

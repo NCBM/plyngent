@@ -573,14 +573,15 @@ class ToolExecutor:
         ):
             return None
         if (
-            node.script is not None
+            not writing
+            and not confined
             and spec.name == "write_file"
             and asking.escalated
             and asking.severity is Severity.CONFIRM
             and len(writes) == 1
             and writes[0].is_relative_to(ctx.host.workspace.root)
         ):
-            return await _script_overwrite(ctx, node.segments, node.script, writes[0])
+            return await _overwrite(ctx, node.segments, node.script, writes[0])
         subjects, scoped = _subjects(ctx, spec, node.args, asking.remember, node.held)
         approvals = ctx.session.approvals
         if not writing and not approvals.needs(
@@ -864,26 +865,30 @@ _PLAN_STEP = (
 """What a program's step is told when plan mode stops it: the mode, and the one place the call can go."""
 
 
-async def _script_overwrite(ctx: TurnCtx, call: Segments, table: FileDecisions, path: Path) -> ToolResult | None:
-    # The outer tool's Env owns this table, so even identical concurrent programs have separate scopes.
-    scope = FileScope(Lifetime.SCRIPT, "current")
-    allowed = table.decide(frozenset({scope}), "overwrite", path)
-    if allowed is None:
+async def _overwrite(ctx: TurnCtx, call: Segments, script: FileDecisions | None, path: Path) -> ToolResult | None:
+    scopes = {"this run": (ctx.host.file_decisions, FileScope(Lifetime.RUN, "current"))}
+    if script is not None:
+        scopes["this script"] = (script, FileScope(Lifetime.SCRIPT, "current"))
+    decisions = {table.decide(frozenset({scope}), "overwrite", path) for table, scope in scopes.values()}
+    if False in decisions:
+        return ToolResult.denied(DenialKind.RULE, "an active rule denies this overwrite")
+    allowed = True in decisions
+    if not allowed:
         root = ctx.host.workspace.root
         directory = display(path.parent, root=root)
-        choices = (
-            "Deny once",
-            "Allow once",
-            "Deny this file",
-            "Allow this file",
-            f"Deny under {directory}",
-            f"Allow under {directory}",
-        )
+        choices = {"Deny once": False, "Allow once": True}
+        rules: dict[str, tuple[FileDecisions, FileRule]] = {}
+        for lifetime, (table, scope) in reversed(scopes.items()):
+            for label, target, subtree in (("this file", path, False), (f"under {directory}", path.parent, True)):
+                for verb, grant in (("Deny", False), ("Allow", True)):
+                    option = f"{verb} {label} for {lifetime}"
+                    choices[option] = grant
+                    rules[option] = table, FileRule(scope, "overwrite", target, subtree, grant)
         answer = as_picked(
             await ctx.ask(
                 Selection(
-                    prompt=f"Overwrite {display(path, root=root)}? File and directory choices last for this script.",
-                    options=choices,
+                    prompt=f"Overwrite {display(path, root=root)}? Run choices apply to all workspace sessions.",
+                    options=tuple(choices),
                     severity=Severity.CONFIRM,
                 ),
                 tool="write_file",
@@ -892,13 +897,13 @@ async def _script_overwrite(ctx: TurnCtx, call: Segments, table: FileDecisions, 
             )
         )
         choice = answer.value if answer.by is By.HUMAN else None
-        allowed = choice in choices[1::2]
-        if choice in choices[2:]:
-            subtree = choice in choices[4:]
-            table.record(FileRule(scope, "overwrite", path.parent if subtree else path, subtree, allowed))
+        allowed = choices.get(choice or "", False)
+        if choice and choice in rules:
+            table, rule = rules[choice]
+            table.record(rule)
     if allowed:
         return None
-    return ToolResult.denied(DenialKind.RULE, "overwrite denied for this script step")
+    return ToolResult.denied(DenialKind.RULE, "overwrite denied for this call")
 
 
 def _asking_every_time(node: _Call) -> ToolResult | None:

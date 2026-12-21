@@ -80,7 +80,7 @@ async def test_a_rollback_puts_back_what_the_last_call_left(story_with: Scripted
 
     await story.type("write the note, then write it again")
     await story.answer("y")
-    await story.answer("y")
+    await story.answer("Allow once")
     await story.finished(1)
     assert (story.workspace / "notes.txt").read_text(encoding="utf-8") == "two\n"
 
