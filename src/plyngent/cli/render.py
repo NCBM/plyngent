@@ -1084,7 +1084,7 @@ def _turned(event: _Turned) -> tuple[_Row, ...]:
             assert_never(never)
 
 
-def held(answer: AnyReply, *, brief: bool = False) -> tuple[str, ...]:  # noqa: PLR0911, C901 — one kind of answer, on purpose
+def held(answer: AnyReply, *, brief: bool = False) -> tuple[str, ...]:  # noqa: PLR0911 — one kind of answer, on purpose
     """What one read's answer says, as the lines this client prints for it.
 
     A row per path with the permission on it, because that is what a person has to be able to check
@@ -1101,10 +1101,13 @@ def held(answer: AnyReply, *, brief: bool = False) -> tuple[str, ...]:  # noqa: 
     answer is the same value either way.
     """
     match answer:
-        case GrantTable(reached=reached):
-            if not reached:
-                return ("Nothing outside this workspace is allowed",)
-            return tuple(f"{one.path}: {one.mode}" for one in reached)
+        case GrantTable(reached=reached, decisions=decisions):
+            paths = tuple(f"{one.path}: {one.mode}" for one in reached)
+            rules = tuple(
+                f"{token}: {verb} overwrite ({lifetime}) {kind} {path!r}"
+                for token, verb, lifetime, kind, path in decisions
+            )
+            return (paths or ("Nothing outside this workspace is allowed",)) + rules
         case ModelTable(route=route, current=current, models=models):
             return _model_table(route, current, models, brief=brief)
         case RouteTable(current=current, routes=routes):

@@ -52,6 +52,17 @@ def _shown(story: Story) -> str:
     return next(line.removeprefix(prefix) for line in story.screen() if line.startswith(prefix))
 
 
+async def test_grants_lists_the_scope_and_target_of_an_overwrite_refusal(story_with: Scripted) -> None:
+    story = await story_with(
+        calling("write_file", {"path": "notes.txt", "content": "new", "overwrite": True}), text("done")
+    )
+    await story.type("replace notes")
+    await story.answer("Deny this file for this session")
+    await story.finished()
+    await story.type("/grants")
+    await story.wrote("deny overwrite (session) file 'notes.txt'")
+
+
 async def test_what_a_conversation_may_reach_is_what_it_says_it_may_reach(story_with: Scripted, tmp_path: Path) -> None:
     """The read half: the table a person answered into is a fact a client can ask for."""
     story = await _allowed_once(story_with, tmp_path)

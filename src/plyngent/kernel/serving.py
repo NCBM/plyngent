@@ -419,7 +419,21 @@ class Serving:
                         for path, mode in found.grants.items()
                     )
                 )
-                return GrantTable(id=query.id, reached=held)
+                decisions = (
+                    ()
+                    if found is None
+                    else tuple(
+                        (
+                            token,
+                            "allow" if rule.allow else "deny",
+                            rule.scope.lifetime.value,
+                            "directory" if rule.subtree else "file",
+                            display(rule.target, root=found.host.workspace.root),
+                        )
+                        for token, rule in found.host.file_decisions.visible(found.session_key).items()
+                    )
+                )
+                return GrantTable(id=query.id, reached=held, decisions=decisions)
             case Models(session=session):
                 return self._models(query.id, session)
             case Routes(session=session):

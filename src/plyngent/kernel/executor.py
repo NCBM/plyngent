@@ -61,7 +61,7 @@ from plyngent.kernel.client import declared
 from plyngent.kernel.diagnostics import ToolTrace, record_tool
 from plyngent.kernel.env import Env
 from plyngent.kernel.failure import Failure
-from plyngent.kernel.file_decisions import FileDecisions, FileRule, Lifetime
+from plyngent.kernel.file_decisions import FileDecisions, FileRule, Lifetime, shared_scopes
 from plyngent.kernel.file_decisions import Scope as FileScope
 from plyngent.kernel.history import History, HistoryLimitError, SweepBudget, Unreadable
 from plyngent.kernel.listing import walk
@@ -867,11 +867,7 @@ _PLAN_STEP = (
 
 async def _overwrite(ctx: TurnCtx, call: Segments, script: FileDecisions | None, path: Path) -> ToolResult | None:
     shared = ctx.host.file_decisions
-    scopes = {
-        "this workspace": (shared, FileScope(Lifetime.WORKSPACE, "current")),
-        "this session": (shared, FileScope(Lifetime.SESSION, ctx.session.session_key)),
-        "this run": (shared, FileScope(Lifetime.RUN, "current")),
-    }
+    scopes = {label: (shared, scope) for label, scope in shared_scopes(ctx.session.session_key).items()}
     if script is not None:
         scopes["this script"] = (script, FileScope(Lifetime.SCRIPT, "current"))
     decisions = {table.decide(frozenset({scope}), "overwrite", path) for table, scope in scopes.values()}

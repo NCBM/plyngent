@@ -913,7 +913,7 @@ def _unserve(*, session: str) -> Command:
 @click.option("--session", type=_named("session"), default="", help="the conversation to ask about")
 @click.pass_obj
 def _grants(at: _Typed, *, session: str) -> Intent:
-    """Which paths outside its workspace this conversation may reach, and how far on each."""
+    """List external path grants and active overwrite decisions."""
     return Reads(query=Grants(session=session or at.session))
 
 

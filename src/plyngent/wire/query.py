@@ -228,6 +228,7 @@ class GrantTable(Reply, tag="grant-table", frozen=True, kw_only=True):
     """
 
     reached: tuple[Reached, ...] = ()
+    decisions: tuple[tuple[str, str, str, str, str], ...] = ()
 
 
 class Forest(Reply, tag="forest", frozen=True, kw_only=True):
