@@ -70,7 +70,7 @@ async def test_a_closed_conversation_nothing_was_said_in_leaves_the_list(story: 
     gone: closing stops this kernel serving it, and the journal never held it."""
     await story.type("/new --session work")
     await story.type("/sessions")
-    await story.type("/close --session work")
+    await story.type("/close work")
     await story.type("/sessions")
     await story.drew("Sessions: main")
 
@@ -101,11 +101,11 @@ async def test_a_deleted_conversation_leaves_the_list_and_keeps_its_rows(story: 
     in a list.
     """
     await story.type("/new --session work")
-    await story.type("/delete --session work")
+    await story.type("/delete work")
     await story.type("/sessions")
     await story.type("/open --session work")
-    await story.type("/close --session work")
-    await story.type("/delete --session nowhere")
+    await story.type("/close work")
+    await story.type("/delete nowhere")
     await story.until("[nowhere] Session refused: no such session here")
 
     assert story.screen() == (

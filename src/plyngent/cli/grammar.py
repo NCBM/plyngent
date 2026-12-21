@@ -774,7 +774,7 @@ def _open(*, inherit: str | None, seed_from: tuple[str, ...], session: str) -> C
 
 
 @click.command(name="close", add_help_option=False)
-@click.option("--session", type=_named("session"), default="", help="the conversation to act on")
+@click.argument("session", type=_named("session"), required=False, default="")
 def _close(*, session: str) -> Command:
     """Stop serving a conversation. Its entries stay on disk."""
     return Close(session=session)
@@ -789,7 +789,7 @@ def _retry(*, begin_after: str, session: str) -> Command:
 
 
 @click.command(name="cancel", add_help_option=False)
-@click.option("--session", type=_named("session"), default="", help="the conversation to act on")
+@click.argument("session", type=_named("session"), required=False, default="")
 def _cancel(*, session: str) -> Command:
     """Stop one piece of work, or everything this conversation is doing."""
     return Cancel(session=session)
@@ -893,7 +893,7 @@ def _rename(*, name: str, session: str) -> Command:
 
 
 @click.command(name="delete", add_help_option=False)
-@click.option("--session", type=_named("session"), default="", help="the conversation to act on")
+@click.argument("session", type=_named("session"), required=False, default="")
 def _delete(*, session: str) -> Command:
     """Take this conversation out of the list, keeping everything it said."""
     return Delete(session=session)
@@ -910,7 +910,7 @@ def _space(*, verb: str, path: str, label: str, session: str) -> Command:
 
 
 @click.command(name="unserve", add_help_option=False)
-@click.option("--session", type=_named("session"), default="", help="the conversation to act on")
+@click.argument("session", type=_named("session"), required=False, default="")
 def _unserve(*, session: str) -> Command:
     """Close one workspace, and every conversation open in it. Its history stays on disk."""
     return CloseWorkspace(session=session)
@@ -923,7 +923,7 @@ def _unserve(*, session: str) -> Command:
 
 
 @click.command(name="grants", add_help_option=False)
-@click.option("--session", type=_named("session"), default="", help="the conversation to ask about")
+@click.argument("session", type=_named("session"), required=False, default="")
 @click.pass_obj
 def _grants(at: _Typed, *, session: str) -> Intent:
     """List external path grants and active overwrite decisions."""
@@ -931,7 +931,7 @@ def _grants(at: _Typed, *, session: str) -> Intent:
 
 
 @click.command(name="history", add_help_option=False)
-@click.option("--session", type=_named("session"), default="", help="the conversation to read")
+@click.argument("session", type=_named("session"), required=False, default="")
 @click.pass_obj
 def _history(at: _Typed, *, session: str) -> Intent:
     """Every row of one conversation, in the order it was written."""
@@ -945,7 +945,7 @@ def _plugins() -> Intent:
 
 
 @click.command(name="running", add_help_option=False)
-@click.option("--session", type=_named("session"), default="", help="the conversation to ask about")
+@click.argument("session", type=_named("session"), required=False, default="")
 @click.pass_obj
 def _running(at: _Typed, *, session: str) -> Intent:
     """Which turns of one conversation are still running, right now."""
@@ -1019,7 +1019,7 @@ def _model_use(at: _Typed, *, model: str) -> Intent:
 
 
 @click.command(name=TRAVELLED, add_help_option=False)
-@click.option("--entry", type=_named("entry"), required=True, help="which entry to stand at")
+@click.argument("entry", type=_named("entry"))
 def _travelling(*, entry: str) -> Intent:
     """Continue this conversation from an earlier entry.
 

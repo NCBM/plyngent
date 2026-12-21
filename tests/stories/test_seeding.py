@@ -41,7 +41,7 @@ async def test_a_new_conversation_can_start_from_another_ones_text(story_with: S
     assert story.screen()[read_from:] == ("[work] Seeded 2 messages from main",)
 
     read_from = len(story.notices())
-    await story.type("/history --session work")
+    await story.type("/history work")
     await story.wrote("e6 user: one", "e7 assistant: first")
     assert story.notices()[read_from:] == ("e6 user: one", "e7 assistant: first"), (
         "the same text, written down as rows of the new conversation"
@@ -116,7 +116,7 @@ async def test_a_seeded_conversation_does_not_inherit_what_was_agreed_in_the_oth
     await story.type("/new --session work --seed-from main --seed-from e4")
     read_from = len(story.notices())
 
-    await story.type("/grants --session work")
+    await story.type("/grants work")
     await story.wrote("Nothing outside this workspace is allowed")
 
     assert story.notices()[read_from:] == ("Nothing outside this workspace is allowed",)

@@ -163,7 +163,7 @@ async def test_a_conversation_that_was_closed_is_still_listed(story_with: Script
     await story.finished()
     await story.type("/new --session work --seed-from main --seed-from e3")
     await story.until("Seeded")
-    await story.type("/close --session work")
+    await story.type("/close work")
     await story.type("/sessions")
     await story.until("Sessions: main")
 

@@ -237,11 +237,11 @@ def test_a_positional_is_completed_in_its_own_slot() -> None:
 
 
 def test_a_name_only_the_kernel_can_list_is_completed_from_what_was_heard() -> None:
-    """``--session`` and ``--begin-after`` are ids, so the list is the kernel's, and the prompt keeps a copy."""
+    """The session and ``--begin-after`` are ids, so the list is the kernel's, and the prompt keeps a copy."""
     completer = SlashCompleter(_catalog())
     completer.retold({"session": ("main", "spike"), "entry": ("e1", "e2")})
 
-    sessions = list(completer.get_completions(Document("/close --session "), CompleteEvent()))
+    sessions = list(completer.get_completions(Document("/close "), CompleteEvent()))
     entries = list(completer.get_completions(Document("/retry --begin-after e"), CompleteEvent()))
     routes = list(completer.get_completions(Document("/route "), CompleteEvent()))
 
@@ -323,7 +323,7 @@ def test_the_stop_word_takes_a_conversation_and_nothing_a_person_cannot_say() ->
     assert decode("/cancel", catalog, session="main") == Runs(command=Cancel(session="main")), (
         "one conversation, and no narrower scope than that"
     )
-    assert decode("/cancel --session other", catalog, session="main") == Runs(command=Cancel(session="other"))
+    assert decode("/cancel other", catalog, session="main") == Runs(command=Cancel(session="other"))
     for field in ("--scope", "--reason", "--detail"):
         assert isinstance(decode(f"/cancel {field} x", catalog, session="main"), Wrong), (
             f"{field} is not a thing a person types"
@@ -333,7 +333,7 @@ def test_the_stop_word_takes_a_conversation_and_nothing_a_person_cannot_say() ->
 def test_a_read_word_asks_instead_of_asking_for_something() -> None:
     """A word that reads comes back as a query, and its one argument is which conversation it means."""
     assert decode("/grants", _catalog(), session="main") == Reads(query=Grants(session="main"))
-    assert decode("/grants --session other", _catalog(), session="main") == Reads(query=Grants(session="other"))
+    assert decode("/grants other", _catalog(), session="main") == Reads(query=Grants(session="other"))
     assert decode("/history", _catalog(), session="main") == Reads(query=Trajectory(session="main")), (
         "two reads, one shape: the word is the query's tag and the session is what it is about"
     )
@@ -341,7 +341,7 @@ def test_a_read_word_asks_instead_of_asking_for_something() -> None:
 
 def test_the_word_that_moves_where_this_client_stands_sends_nothing() -> None:
     """Where a frontend is reading is its own state, so this word is a value here and no command at all."""
-    assert decode("/travel --entry e7", _catalog(), session="main") == Travels(entry="e7")
+    assert decode("/travel e7", _catalog(), session="main") == Travels(entry="e7")
     assert isinstance(decode("/travel", _catalog(), session="main"), Wrong), "a place has to be named"
 
 
@@ -352,7 +352,7 @@ def test_a_read_word_takes_an_argument_it_cannot_and_nothing_else() -> None:
 
     assert isinstance(intent, Wrong)
     assert "--path" in intent.text, "the line is refused by name, so the person sees what it did not take"
-    assert "--session" in word_help(catalog, "grants"), "and the one it does take is in its own help"
+    assert "[<session>]" in word_help(catalog, "grants"), "and the one it does take is in its own help"
 
 
 def test_the_word_about_the_program_takes_no_conversation_to_be_about() -> None:

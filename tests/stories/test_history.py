@@ -77,7 +77,7 @@ async def test_a_conversation_nothing_was_said_in_yet_reads_as_nothing(story_wit
     await story.type("/new --session work")
     read_from = len(story.notices())
 
-    await story.type("/history --session work")
+    await story.type("/history work")
     await story.wrote("This conversation has nothing in it yet")
 
     assert story.notices()[read_from:] == ("This conversation has nothing in it yet",)
@@ -166,7 +166,7 @@ async def test_travelling_moves_where_the_next_message_continues(story_with: Scr
     await story.finished()
     read_from = len(story.notices())
 
-    await story.type("/travel --entry e3")
+    await story.type("/travel e3")
     await story.wrote("Continuing from e3")
     assert story.notices()[read_from:] == ("Continuing from e3",), "the cursor moved, and says where to"
 
@@ -185,7 +185,7 @@ async def test_travelling_to_an_entry_that_is_not_there_says_so_and_stays(story_
     await story.finished()
     read_from = len(story.notices())
 
-    await story.type("/travel --entry e99")
+    await story.type("/travel e99")
     await story.wrote("No entry e99")
     assert story.notices()[read_from:] == ("No entry e99 in this conversation; /history lists the ones there are",)
 
