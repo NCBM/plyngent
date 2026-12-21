@@ -71,10 +71,35 @@ CLIENT_INFO: Mapping[str, str] = {"name": "plyngent", "version": "1"}
 what comes back except the version.
 """
 
+SETTLE_SECONDS = 1.0
+"""How long a server that has stopped talking is given to end, so that its exit code can be said.
+
+A program writes its last line and exits a moment later. The pipe closes first, and an answer about the
+failure that read the code before then would say nothing about the one thing worth knowing.
+"""
+
 MAX_PAGES = 64
 """How many pages of one ``tools/list`` this end will follow before it decides the cursor is going in a
 circle. Generous, because a server with many tools is a real thing and a loop is not.
 """
+
+
+class NotUp(Exception):  # noqa: N818 — a server that did not come up is a state of the machine
+    """A program that did not come up, said with the exit code and the error text it left behind."""
+
+
+def _why_not(name: str, child: Child, exc: Exception) -> Exception:
+    """What a server says for itself, or *exc* when it said nothing this end can add to.
+
+    A program that is not installed raises before any of this and names itself. Everything else leaves its
+    reason in one of two places: the code it exited with, and the last of what it wrote to its error
+    stream. Both are read here, while the child is still holding them.
+    """
+    said, code = child.complaint, child.returncode
+    if not said and code is None:
+        return exc
+    head = f"{name} did not come up" + ("" if code is None else f" (exit {code})")
+    return NotUp(f"{head}: {said}" if said else head)
 
 
 class McpServer(ToolProvider):
@@ -184,12 +209,15 @@ class McpServer(ToolProvider):
             peer = await child.start()
             await self._ready(peer)
             found = await self._listed(peer)
-        except BaseException:
+        except Exception as exc:
             # Whatever started is stopped on the way out: a group that could not come up has no process
-            # to look after it, and a half-initialised server is a child nobody will ever close.
+            # to look after it, and a half-initialised server is a child nobody will ever close. What it
+            # said for itself is read before it is stopped, because stopping is what takes the pipe away.
             self._child = None
+            await child.settled(SETTLE_SECONDS)
+            said = _why_not(self.name, child, exc)
             await child.stop()
-            raise
+            raise said from exc
         self._peer, self._tools = peer, found
         return found
 

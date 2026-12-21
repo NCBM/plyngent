@@ -118,6 +118,12 @@ class Child:
         return self._process is not None and self._process.returncode is None
 
     @property
+    def returncode(self) -> int | None:
+        """The code the program exited with, or ``None`` while it runs and when it never started."""
+        process = self._process
+        return None if process is None else process.returncode
+
+    @property
     def complaint(self) -> str:
         """The last of what it wrote to its error stream, stripped, and nothing when it was quiet."""
         return self._tail.text.strip()
@@ -159,6 +165,18 @@ class Child:
         peer.start()
         self._peer = peer
         return peer
+
+    async def settled(self, seconds: float) -> None:
+        """Wait up to *seconds* for the program to end, so that its exit code is there to be read.
+
+        A pipe that closed is not a program that has been reaped: the reason a call failed is often the
+        code the program left, and a sentence about a failure without it is a sentence about nothing.
+        """
+        process = self._process
+        if process is None or process.returncode is not None:
+            return
+        with contextlib.suppress(TimeoutError):
+            _ = await asyncio.wait_for(process.wait(), seconds)
 
     async def stop(self) -> None:
         """Stop speaking, then ask the program to stop, then make it.

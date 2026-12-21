@@ -168,6 +168,36 @@ async def test_asking_for_a_server_brings_it_and_a_call_goes_through_the_pipe(
     assert "the server heard hello" in told(last), "and the call went through the pipe and back"
 
 
+async def test_a_server_that_cannot_start_says_which_program_and_what_it_said(
+    story_with: Started, tmp_path: Path
+) -> None:
+    """A program that dies instead of answering leaves two facts behind: its exit code and its own words.
+
+    Both are kept while the pipe is still open, because stopping the child is what takes them away — and a
+    missing ``PATH`` entry looks exactly like this from outside: nothing on the protocol, one line of text.
+    """
+    script = tmp_path / "gone.py"
+    _ = script.write_text(
+        'import sys\n\nsys.stderr.write("playwright-mcp: command not found\\n")\nsys.exit(127)\n', encoding="utf-8"
+    )
+    settings = Settings(
+        journal=tmp_path / "journal.db",
+        mcp=Mcp(
+            servers=(McpLaunch(name="gone", argv=(sys.executable, str(script)), env=dict(os.environ), cwd=tmp_path),)
+        ),
+    )
+    story = await story_with(calling("tool_require", {"group": "mcp:gone"}), text("no server then"), config=settings)
+
+    await story.type("bring the missing one")
+    await story.finished()
+
+    failed = [line for line in story.screen() if line.startswith("tool_require failed:")]
+    assert len(failed) == 1, story.screen()
+    assert "mcp:gone could not be brought up" in failed[0]
+    assert "(exit 127)" in failed[0], failed[0]
+    assert "playwright-mcp: command not found" in failed[0], "the program's own words are the diagnosis"
+
+
 async def test_a_server_that_is_slow_to_start_does_not_hold_the_round(story_with: Started, tmp_path: Path) -> None:
     """``[mcp] wait_seconds`` is how long a round stands still, and a server may take longer than that.
 
