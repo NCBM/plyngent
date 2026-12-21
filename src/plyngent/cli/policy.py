@@ -14,8 +14,8 @@ Two names for two promises:
   promise to run programs nobody was asked about. A delete into the system trash is an ordinary
   question — a person can take it back — so it is answered here; the same delete for good is not.
 * ``--afk`` answers by level: the light question is allowed, the ordinary one is answered as its own
-  silence would have answered it, and the heaviest is refused. ``--afk-danger`` is a second switch
-  that allows the heaviest too, because "I am not here" and "I am not here and you may run anything"
+  silence would have answered it, and the heaviest is refused. ``--afk danger`` is this switch at its
+  loudest, which allows the heaviest too, because "I am not here" and "I am not here and you may run anything"
   are different things to have said — and it says so once when the program starts.
 
 Both may be on at once, and then the first one with an answer gives it: ``--yolo`` is consulted first
@@ -43,7 +43,7 @@ to a ``danger`` question?" is answered by the record, and needs no inference.
 AFK = "afk"
 
 AFK_DANGER = "afk-danger"
-"""The second afk switch is a *mode*, and what it answers is still ``afk``: a question it answers is
+"""The loudest afk setting is a *mode*, and what it answers is still ``afk``: a question it answers is
 answered by ``afk``, but a run that was started with it is a different run to be in, and the status
 line says which one this is. That line says this word alone, since ``danger`` already means the
 switch is on.
@@ -190,7 +190,7 @@ class Policy:
         It is a word about *this* frontend, which is why it is named here and
         why the screen may say it: a person who left ``--yolo`` on three hours ago should be able to see
         it without reading their own shell history. The loudest switch is one word of its own, since
-        ``afk-danger`` already says the switch is on.
+        ``danger`` already says the switch is on.
         """
         named = [name for name, on in ((YOLO, self.yolo), (AFK, self.afk)) if on]
         if self.afk_danger:
@@ -200,7 +200,7 @@ class Policy:
     def opening(self) -> str:
         """What the program says about itself when it is started with the loudest switch.
 
-        Once, at the start, because a person who typed ``--afk-danger`` needs to know it took effect
+        Once, at the start, because a person who typed ``--afk danger`` needs to know it took effect
         — and it is the one line that says what every later ``afk: allowed`` on a heavy question means.
         """
         return "Afk: the heaviest questions are answered with a yes too"

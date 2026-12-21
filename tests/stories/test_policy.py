@@ -77,7 +77,7 @@ async def test_afk_answers_each_question_as_its_own_silence_would_have(story_wit
 
 
 async def test_answering_the_heaviest_with_a_yes_is_a_switch_of_its_own(story_with: Scripted) -> None:
-    """``--afk-danger`` is what allows what nothing here can undo, and it says so once at the start."""
+    """``--afk danger`` is what allows what nothing here can undo, and it says so once at the start."""
     story = await story_with(
         calling("delete_path", {"path": "gone.txt", "permanent": True, "intention": "clean up"}),
         text("done"),

@@ -7,7 +7,7 @@ one line each answer leaves on the screen.
 
 from __future__ import annotations
 
-from plyngent.cli.policy import AFK, YOLO, Answered, Policy, YoloMode
+from plyngent.cli.policy import AFK, YOLO, AfkMode, Answered, Policy, YoloMode
 from plyngent.wire.ask import Agreed, By, Confirmation, FreeText, Picked, Secret, Selection, Severity
 
 
@@ -123,6 +123,23 @@ def test_a_choice_with_nothing_in_front_of_the_person_stays_theirs() -> None:
     assert everything.answers(Selection(prompt="?", options=("a", "b"), default="c")) is None, (
         "a suggested line that is not an option is not an offer either"
     )
+
+
+def test_the_afk_switch_carries_its_loudest_setting_with_it() -> None:
+    """One switch with three states: off, on, and the one that allows what nothing here can undo."""
+    assert Policy().with_afk(AfkMode.ON) == Policy(afk=True)
+    assert Policy().with_afk(AfkMode.DANGER) == Policy(afk=True, afk_danger=True)
+    assert Policy(afk=True, afk_danger=True).with_afk(AfkMode.OFF) == Policy()
+
+
+def test_the_command_line_takes_the_afk_state_as_a_word() -> None:
+    """``--afk`` on its own is the switch on, and ``--afk danger`` is the same word at its loudest."""
+    from plyngent.__main__ import main
+
+    option = next(one for one in main.params if one.name == "afk")
+
+    assert option.flag_value == AfkMode.ON.value, "the bare option is a state, not a flag of its own"
+    assert set(option.type.choices) == {"off", "on", "danger"}, "and it takes the words a person types"
 
 
 def test_a_run_with_nobody_in_front_of_it_answers_as_the_away_switch_would() -> None:

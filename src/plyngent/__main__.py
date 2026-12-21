@@ -40,7 +40,7 @@ from plyngent.cli.announce import Announcements, Desktop, available
 from plyngent.cli.app import App
 from plyngent.cli.grammar import build
 from plyngent.cli.line import PlainEditor, PromptEditor, history_path, mark_path
-from plyngent.cli.policy import Policy
+from plyngent.cli.policy import AfkMode, Policy
 from plyngent.cli.profile import NAME as PROFILE_FILE
 from plyngent.cli.profile import Notify, Profile, ProfileError
 from plyngent.cli.profile import load as load_profile
@@ -121,7 +121,15 @@ connection is made to something it has no tree to say about.
     help="talk to the kernel serving at this address, or at this user's own address",
 )
 @click.option("--yolo", "yolo", is_flag=True, help="answer the light and ordinary questions with a yes")
-@click.option("--afk", "afk", is_flag=True, help="answer each question as its own silence would have")
+@click.option(
+    "--afk",
+    "afk",
+    type=click.Choice([one.value for one in AfkMode]),
+    is_flag=False,
+    flag_value=AfkMode.ON.value,
+    default=None,
+    help="answer each question as its own silence would have; danger allows the heaviest too",
+)
 @click.option(
     "-p",
     "--print",
@@ -129,12 +137,6 @@ connection is made to something it has no tree to say about.
     metavar="TEXT",
     default=None,
     help="send one message, wait for its turn, and exit",
-)
-@click.option(
-    "--afk-danger",
-    "afk_danger",
-    is_flag=True,
-    help="and answer the heaviest questions with a yes too; implies --afk",
 )
 @click.option(
     "--plugin",
@@ -175,8 +177,7 @@ def main(
     no_color: bool,
     no_diff: bool,
     yolo: bool,
-    afk: bool,
-    afk_danger: bool,
+    afk: str | None,
     once: str | None,
     debug: bool,
 ) -> None:
@@ -212,8 +213,7 @@ def main(
                 no_color=no_color,
                 no_diff=no_diff,
                 yolo=yolo,
-                afk=afk,
-                afk_danger=afk_danger,
+                afk=AfkMode(afk) if afk is not None else None,
                 once=once,
                 serve_at=serve_at,
                 connect_at=connect_at,
@@ -283,8 +283,7 @@ async def run(
     no_color: bool = False,
     no_diff: bool = False,
     yolo: bool = False,
-    afk: bool = False,
-    afk_danger: bool = False,
+    afk: AfkMode | None = None,
     once: str | None = None,
     serve_at: Path | str | None = None,
     connect_at: Path | str | None = None,
@@ -314,7 +313,7 @@ async def run(
     frontend = load_profile(places.config() / PROFILE_FILE)
     # What this client answers by itself is a flag: a policy is about *this* run,
     # while the file says how the program starts.
-    policy = Policy(yolo=yolo, afk=afk or afk_danger, afk_danger=afk_danger)
+    policy = Policy(yolo=yolo).with_afk(afk if afk is not None else AfkMode.OFF)
     return await _serve(
         session=session,
         root=workspace,
