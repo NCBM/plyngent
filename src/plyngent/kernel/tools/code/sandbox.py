@@ -259,7 +259,7 @@ def _callable(name):
     return name.isidentifier() and not keyword.iskeyword(name) and name not in _TAKEN
 
 
-def call(name, **kwargs):
+def call(name, /, **kwargs):
     """Call one tool of this program's plan, and answer what it came back with."""
     _calls[0] += 1
     if _MAX_CALLS and _calls[0] > _MAX_CALLS:

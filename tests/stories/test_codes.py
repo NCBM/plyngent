@@ -17,6 +17,8 @@ from typing import TYPE_CHECKING
 import pytest
 
 from plyngent.kernel.cancel import CancelToken
+from plyngent.kernel.resources import Root
+from plyngent.kernel.skills import Skills
 from plyngent.kernel.trail import Effect
 from plyngent.wire.ask import Severity
 from plyngent_creative.model import calling, text, told
@@ -66,6 +68,7 @@ async def test_a_step_inherits_the_programs_intention_unless_it_gives_its_own(st
 async def test_a_program_calls_the_tools_in_its_plan_and_prints_what_it_found(story_with: Scripted) -> None:
     story = await story_with(
         _GROUP,
+        calling("tool_require", {"group": "skills"}),
         calling(
             "run_toolscript",
             {"code": _FINDING, "tools": ["glob_paths", "write_file"], "intention": "find the notes"},
@@ -90,6 +93,39 @@ async def test_a_program_calls_the_tools_in_its_plan_and_prints_what_it_found(st
     assert "notes.txt" in answered, answered
     assert "that is all" in answered, "what the program printed is what came back"
     assert any(line.startswith("run_toolscript ok: the program printed") for line in story.screen()), story.screen()
+
+
+async def test_a_program_can_call_a_tool_whose_field_is_named_name(story_with: Scripted, tmp_path: Path) -> None:
+    """``call``'s own first parameter is positional-only, so a tool with a ``name`` field is still callable.
+
+    Every field a generated function passes is a keyword, and ``skill_read`` takes one called ``name``: bound
+    to the shim's own parameter it stops the program before it reads anything, with an error about a name
+    being given twice.
+    """
+    root = tmp_path / "skills"
+    directory = root / "alpha"
+    directory.mkdir(parents=True)
+    _ = (directory / "SKILL.md").write_text("---\nname: alpha\ndescription: the first\n---\n\n# it\n\nbody\n")
+    store = Skills((Root(path=root, origin="mine", scope="user"),))
+
+    story = await story_with(
+        _GROUP,
+        calling("tool_require", {"group": "skills"}),
+        calling(
+            "run_toolscript",
+            {"code": 'print(skill_read(name="alpha"))', "tools": ["skill_read"], "intention": "read it"},
+        ),
+        text("done"),
+        skills=store,
+    )
+
+    await story.type("show me the tools, then read the first skill")
+    await story.finished()
+
+    screen = "\n".join(story.screen())
+    assert "skill_read ok: read alpha/SKILL.md" in screen, screen
+    assert "run_toolscript ok: the program printed" in screen, "the step came back to the program and it printed"
+    assert "multiple values" not in screen, "the shim took the name the tool asked for"
 
 
 async def test_a_program_carries_text_that_is_not_ascii_through_both_pipes(story_with: Scripted) -> None:
