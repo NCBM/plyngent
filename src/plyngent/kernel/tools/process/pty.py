@@ -11,7 +11,7 @@ Six verbs over one registry, and every one of them answers the same three questi
   and made safe by the renderer, never here.
 
 A secret asked for with ``ask_into_pty`` goes from the human to the terminal and nowhere else: it is not
-in the summary,.
+in the summary.
 """
 
 from __future__ import annotations

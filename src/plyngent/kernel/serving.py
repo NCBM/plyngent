@@ -1599,7 +1599,7 @@ class Serving:
         found.steers.append(text)
 
     async def _retry(self, session: str, begin_after: str | None) -> None:
-        """Ask the model again from the chain's end,.
+        """Ask the model again from the chain's end.
 
         A retry that names no place continues where the conversation stands, which is what "again" means;
         a conversation with nothing in it has nothing to ask again, and is told so, with no request

@@ -730,7 +730,7 @@ class _Run:
 
 
 def _pipefail(mode: Failfast) -> bool:
-    """Whether the whole chain decides,."""
+    """Whether the whole chain decides."""
     return mode == "pipefail"
 
 

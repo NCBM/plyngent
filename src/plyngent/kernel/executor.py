@@ -722,18 +722,17 @@ def _subjects(
 ) -> tuple[str, tuple[str, ...]]:
     """What an approval of this call is about: something to say, and something to remember it by.
 
-     A path is keyed by :func:`~plyngent.kernel.paths.key` — the same normalization a lock uses — so
-     ``a/../b`` and ``b`` are one approval. A conversation-wide approval is keyed by nothing, because the
-     table it is written into already belongs to that conversation; its row still differs from a
-     ``Remember.HOST`` one, since the scope a person meant is part of the key.
+    A path is keyed by :func:`~plyngent.kernel.paths.key` — the same normalization a lock uses — so
+    ``a/../b`` and ``b`` are one approval. A conversation-wide approval is keyed by nothing, because the
+    table it is written into already belongs to that conversation; its row still differs from a
+    ``Remember.HOST`` one, since the scope a person meant is part of the key.
 
-     A tool whose subject is one of its arguments (:attr:`~plyngent.kernel.toolspec.ToolSpec.subject`)
-     names that value instead, so the person is asked about the one skill or directory the call is about,
-    .
+    A tool whose subject is one of its arguments (:attr:`~plyngent.kernel.toolspec.ToolSpec.subject`)
+    names that value instead, so the person is asked about the one skill or directory the call is about.
 
-     A tool that says where its own paths are (:attr:`~plyngent.kernel.toolspec.ToolSpec.holds`) is keyed
-     by them like any other: the question a batch's locks answer and the question a person answers have to
-     be about the same paths, or a yes would be remembered for something the call never touched.
+    A tool that says where its own paths are (:attr:`~plyngent.kernel.toolspec.ToolSpec.holds`) is keyed
+    by them like any other: the question a batch's locks answer and the question a person answers have to
+    be about the same paths, or a yes would be remembered for something the call never touched.
     """
     if spec.holds is not None or any(role in _ACCESS for role in (spec.roles or {}).values()):
         if not held:

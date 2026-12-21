@@ -368,7 +368,7 @@ async def test_asking_for_the_group_twice_costs_one_change_of_the_tool_set(
 
 
 async def test_a_kernel_with_no_skills_directory_has_no_skill_tools(story_with: Scripted) -> None:
-    """No store is no skill tools at all,."""
+    """No store is no skill tools at all."""
     story = await story_with(
         calling("skill_list", {}),
         calling("tool_require", {"group": "skills"}),

@@ -17,7 +17,7 @@ import pytest
 from plyngent_creative.tools.checks import Subject, run, summary, taken
 
 EXTRAS = Path(__file__).parent.parent / "extras" / "creative"
-"""Where this distribution keeps its examples — beside the package,."""
+"""Where this distribution keeps its examples — beside the package."""
 
 
 def _subject(name: str) -> Subject:

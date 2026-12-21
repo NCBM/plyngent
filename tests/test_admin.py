@@ -235,7 +235,7 @@ async def test_a_conversation_somebody_deleted_is_reported_as_one(tmp_path: Path
 
 
 async def test_reading_a_ledger_leaves_it_exactly_as_it_was(tmp_path: Path) -> None:
-    """``mode=ro`` is the promise: no migration, no write,.
+    """``mode=ro`` is the promise: no migration, no write.
 
     A reader that opened the file read-write would migrate it, and the migration would set the very clock
     this report is about to the instant of the question.

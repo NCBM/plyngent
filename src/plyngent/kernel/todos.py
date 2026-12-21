@@ -141,7 +141,7 @@ class Todos(Struct, kw_only=True):
         return [item for item in self.items() if item.status in OPEN]
 
     def paused_items(self) -> list[TodoItem]:
-        """Every item that was set aside for now: still in the plan,."""
+        """Every item that was set aside for now: still in the plan."""
         return [item for item in self.items() if item.status is TodoStatus.PAUSED]
 
     def has_work(self) -> bool:

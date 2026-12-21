@@ -11,7 +11,7 @@ Four rules, and they are the whole of it:
 * **One sentence per writer.** Writers are told apart by a key, and a second fire under one key replaces
   what the first said. What a model needs is what is true now.
 * **Declaration order.** The lines are said in the order their writers were declared,
-  so what a model reads is a function of the state,.
+  so what a model reads is a function of the state.
   A key nobody declared is refused: a line under a key no flush consults would be a sentence nobody ever
   says.
 * **Nothing is said when nothing changed**, and a reminder that stopped being true is said as an empty

@@ -58,7 +58,7 @@ longer than this: the end of the line above the range, the start of the line bel
 """
 
 _LINE_PREVIEW = 200
-"""How much of a matching line a search shows: enough to recognise it,."""
+"""How much of a matching line a search shows: enough to recognise it."""
 
 
 class ReadArgs(ToolArgs, kw_only=True):

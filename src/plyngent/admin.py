@@ -6,12 +6,12 @@ runs. What is *not* reachable is a question asked about a machine where nothing 
 a ledger here, what one of them has carried, and what may be let go. That is this program, and it is why it
 is a program of its own.
 
-**It is on the composition root's side of the boundary,.** It reads the store modules
+**It is on the composition root's side of the boundary.** It reads the store modules
 directly and it may ask :func:`plyngent.boot.endpoint_for` whether something is answering; what it may not
 do is import :mod:`plyngent.cli`, which would drag a terminal library into a command a supervisor runs.
 
 **Reading is reading.** Every question is answered from a connection opened ``mode=ro``: no migration, no
-write,. That is a promise with a reason — a build that opened the
+write. That is a promise with a reason — a build that opened the
 file read-write would move the very clock the report is about, so the answer would be wrong about the one
 thing it exists to say.
 

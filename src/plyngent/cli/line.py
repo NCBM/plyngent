@@ -329,7 +329,7 @@ class _Spoken(History):
     """What this person *said* at the line: kept for this run, and in a file when there is one.
 
     An answer is not something somebody said — it answers a question the kernel asked, and ``y`` or a
-    path coming back out of the arrow keys is noise,. The case that turns this into a rule
+    path coming back out of the arrow keys is noise. The case that turns this into a rule
     is :class:`~plyngent.wire.ask.Secret`: a password that scrolls back is a
     password on the screen, and a history file is a file that outlives the screen.
 

@@ -39,7 +39,7 @@ class Serving:
     """What one end of a JSON-RPC conversation may be asked, and the answer to one request.
 
     Handed to a :class:`~plyngent.kernel.rpc.peer.Peer` at construction for the reason its notifications
-    are: the set of methods is a fact about the protocol above it,.
+    are: the set of methods is a fact about the protocol above it.
     """
 
     _methods: Mapping[str, Method]

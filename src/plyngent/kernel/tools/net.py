@@ -40,7 +40,7 @@ _KILO = 1000
 _MEGA = 1_000_000
 
 DEFAULT_MAX_HITS = 8
-"""How many hits a search shows by default: enough to choose from,."""
+"""How many hits a search shows by default: enough to choose from."""
 
 
 class ClientFetchArgs(ToolArgs, kw_only=True):

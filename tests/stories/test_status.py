@@ -83,7 +83,7 @@ async def test_the_context_row_says_a_share_when_the_route_stated_a_window(story
 
     This row stayed an absolute number while ``Caps`` had no window to divide by; the number lives
     on the route announcement, so a route that stated one gets the share and a route that did not gets the
-    count alone,.
+    count alone.
 
     The window is a real one: a route whose window cannot even hold this
     program's standing prompt — a persona, the playbook and the tool declarations — is a route whose

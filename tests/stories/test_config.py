@@ -289,7 +289,7 @@ async def test_a_host_whose_file_says_one_terminal_says_the_number_it_hit(
 
     The story is the same one ``test_terminals`` tells about a session's own budget, one level up: what is
     being counted here is the host's, and the point of starting the kernel from a file is that the number in
-    the sentence is the number in the file,.
+    the sentence is the number in the file.
     """
     settings = _settings(tmp_path, "[pty]\nmax_sessions = 1\n")
 

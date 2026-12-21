@@ -177,7 +177,7 @@ def _dunder(attribute: str) -> bool:
 
 
 def _rule() -> DenialKind:
-    """The kind of denial a rule of this build is: fixable,."""
+    """The kind of denial a rule of this build is: fixable."""
     return DenialKind.RULE
 
 

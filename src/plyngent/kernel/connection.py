@@ -402,7 +402,7 @@ class Connection:
         """This connection's half of one tree, made the first time it is named and joined once.
 
         Idempotent, because a tree may be named again by any later command: what a second naming gets is
-        the same object, already listening,.
+        the same object, already listening.
         """
         found = self._servings.get(looked.path)
         if found is not None:

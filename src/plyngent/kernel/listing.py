@@ -211,7 +211,7 @@ class _Walk:
         return tuple(self.workspace.listing.ignore.files if wanted is None else wanted)
 
     def _reaches(self, child: Path, *, is_dir: bool, level: int) -> bool:
-        """Whether the walk looks inside *child*: a real directory,.
+        """Whether the walk looks inside *child*: a real directory.
 
         A symlinked directory is shown, because a walk that followed one could leave
         the root or come back around to where it started.

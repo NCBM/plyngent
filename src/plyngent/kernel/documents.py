@@ -94,7 +94,7 @@ searching would be a second opinion about the same trade.
 MAX_KEPT_BYTES = 8 * 1024 * 1024
 """The most bytes it will keep: a picture, and a screenshot is the biggest thing that arrives.
 Bytes are not text in any window, so there is no size at which handing them over would be a favour —
-which is why the binary limit is checked once, at the door,.
+which is why the binary limit is checked once, at the door.
 """
 
 SUMMARY_CHARS = 200

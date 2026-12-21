@@ -176,7 +176,7 @@ class PluginState(StrEnum):
 
     ``ABSENT`` is a plugin this program was declared with and nothing of which has been asked for: its
     tools do not exist yet, because that is what a provider is. ``RECOVERING`` is one that is being
-    brought up now — asked for,. ``UP`` is one whose tools are in the table.
+    brought up now — asked for. ``UP`` is one whose tools are in the table.
     """
 
     ABSENT = "absent"

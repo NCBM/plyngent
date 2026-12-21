@@ -229,7 +229,7 @@ class PtyBroker(Component):
         return self._exits.get(session_id)
 
     def status(self) -> BrokerStatus:
-        """Who this broker is and how its children ended — no round trip,."""
+        """Who this broker is and how its children ended — no round trip."""
         return BrokerStatus(epoch=self._epoch, exits=dict(self._exits))
 
     async def spawn(self, argv: list[str], *, cwd: Path, keep_bytes: int) -> BrokerSession:

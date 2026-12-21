@@ -39,7 +39,7 @@ class Skills(Resources[Skill]):
         person installed for themselves. The two ``claude`` roots follow — the user's own directory, then
         the one a checkout ships — so a project's copy of a name loses to the user's. That is the one place
         this tree turns the usual specificity around, and on purpose: a skill is a piece of somebody's
-        environment,.
+        environment.
 
         ``workspace`` is the tree whose ``.claude`` directory is the third root, and ``None`` is a program
         that was started without one — a daemon serving trees a client names. A store is one per

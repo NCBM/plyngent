@@ -6,7 +6,7 @@ is a loop, so the two stories that matter are the ones about *not* driving: a sw
 turn that answered without doing anything.
 
 A goal turn is an ordinary turn in every other respect — its own number, its own end row, its own cost —
-which is why what a story reads here is the turn list and the requests,.
+which is why what a story reads here is the turn list and the requests.
 """
 
 from __future__ import annotations
