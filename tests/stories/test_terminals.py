@@ -21,6 +21,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from plyngent.kernel.command_scan import basename
 from plyngent.kernel.pty.registry import Limits
 from plyngent.kernel.trail import Consent
 from plyngent.wire.ask import Severity
@@ -82,7 +83,7 @@ async def test_a_program_on_a_terminal_is_written_to_and_read_back(story_with: S
     assert used != opened, "two terminals were opened, so neither number is the only one that could work"
     asked = (
         f"Run {shlex.join([*child[:-1], '<script>'])} on a terminal? "
-        "python runs code given on its own command line, and its code is below"
+        f"{basename(child[0])} runs code given on its own command line, and its code is below"
     )
     assert [question.prompt for question in story.questions()] == [
         asked,
@@ -240,7 +241,7 @@ async def test_keys_are_what_a_terminal_reads_and_a_typo_is_reported(story_with:
     session = _session_id(opened)
     asked = (
         f"Run {shlex.join([*child[:-1], '<script>'])} on a terminal? "
-        "python runs code given on its own command line, and its code is below"
+        f"{basename(child[0])} runs code given on its own command line, and its code is below"
     )
     assert [question.prompt for question in story.questions()] == [
         asked,
