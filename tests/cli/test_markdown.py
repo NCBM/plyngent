@@ -127,7 +127,7 @@ def test_a_link_is_an_underline_and_not_its_url() -> None:
 
 
 def test_every_style_a_row_carries_is_one_a_terminal_can_take() -> None:
-    """rich spells a style its own way, and a word prompt_toolkit cannot read is an answer lost to an error.
+    """Rich spells a style its own way, and a word prompt_toolkit cannot read is an answer lost to an error.
 
     The two spellings differ in exactly the places that raise: rich writes a background as ``on #272822``
     and a refusal as ``not bold``, and prompt_toolkit's grammar has neither.

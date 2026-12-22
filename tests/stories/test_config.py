@@ -536,7 +536,7 @@ async def test_a_model_that_cannot_take_a_moving_block_gets_every_tool_callable(
 
 
 async def test_defer_chat_lets_chat_join_by_rewriting_the_list(tmp_path: Path, transport: str) -> None:
-    """chat has no word for "declared and not offered", so ``force`` falls back to rewriting the list.
+    """Chat has no word for "declared and not offered", so ``force`` falls back to rewriting the list.
 
     A group arriving rewrites the tool list, and the prefix with it. That is the expected cost of chat
     taking part: the story reads the list before and after, and the two differ by exactly the group the

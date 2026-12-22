@@ -1,4 +1,4 @@
-# pywinpty is Windows-only; the stub under typings/ provides the import on other platforms.
+# PyWinpty is Windows-only; the stub under typings/ provides the import on other platforms.
 # pyright: reportMissingModuleSource=false
 """Platform PTY backends (POSIX openpty/fork; Windows ConPTY via pywinpty).
 
@@ -215,7 +215,7 @@ class PosixPtyHandle:
 
 
 if sys.platform == "win32":
-    # pywinpty is a Windows-only dependency; its stub lives under typings/ and is all there is.
+    # PyWinpty is a Windows-only dependency; its stub lives under typings/ and is all there is.
     from winpty import PtyProcess
 
     @dataclass
@@ -253,7 +253,7 @@ if sys.platform == "win32":
         def read_bytes(self, max_bytes: int, timeout: float) -> bytes:
             """Read up to *max_bytes*.
 
-            pywinpty ``PtyProcess.read(size)`` is blocking and has no timeout kwarg;
+            PyWinpty ``PtyProcess.read(size)`` is blocking and has no timeout kwarg;
             *timeout* is accepted for API parity with the POSIX backend. Side-effect free on
             purpose: this is the one method the registry calls on a worker thread.
             """
@@ -286,7 +286,7 @@ if sys.platform == "win32":
         def terminate(self) -> None:
             """Ask the child to stop the way a person at its terminal does: a Ctrl-C on the input.
 
-            pywinpty's own ``terminate`` cancels the read it parked on, and the output the child
+            PyWinpty's own ``terminate`` cancels the read it parked on, and the output the child
             wrote just before is exactly what that read was about to deliver: it would go with the
             child. A control character is what the console host turns into a Ctrl-C event instead.
             """

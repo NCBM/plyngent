@@ -531,7 +531,7 @@ async def test_a_deadline_stops_the_command_and_says_it_did(story_with: Scripted
 
 
 async def test_a_process_that_outlived_its_group_is_said_to_the_model(story_with: Scripted) -> None:
-    """a deadline cannot reach what left the group, so the record says so and this end is closed.
+    """A deadline cannot reach what left the group, so the record says so and this end is closed.
 
     The command is a shell that starts a ``setsid`` in the background and then hangs. The kill takes the
     shell and everything still in its group; that one process is not in it and is still holding the

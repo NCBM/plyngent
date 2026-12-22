@@ -1010,7 +1010,7 @@ class Link:
         caller owes its history — an unanswered call is a failure either way.
 
         The deadline is ``call_timeout`` and not the connection's backlog clock: a call is a person in
-        front of a form, and a form half filled in is somebody thinking.
+        front of a form, and a form half filled in is somebody thinking rather than a client that is
         behind. ``None`` is no clock at all, which is what a run with nobody watching says.
 
         That clock is for a connection that is alive and silent. One that has ended releases the call at

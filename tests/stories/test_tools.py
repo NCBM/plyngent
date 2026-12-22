@@ -446,7 +446,7 @@ async def test_a_path_outside_the_workspace_is_refused_and_says_where_the_tree_e
 
 
 async def test_a_granted_path_reads_again_and_still_reads_after_a_restart(tmp_path: Path, transport: str) -> None:
-    """the refusal, the grant it names, and the same call working — here and in the next process."""
+    """The refusal, the grant it names, and the same call working — here and in the next process."""
     journal = tmp_path / "journal.db"
     root = tmp_path / "workspace"
     root.mkdir()
@@ -504,7 +504,7 @@ async def test_a_granted_path_reads_again_and_still_reads_after_a_restart(tmp_pa
 
 
 async def test_a_temporary_workspace_is_written_in_and_gone_when_the_host_stops(story_with: Scripted) -> None:
-    """the other way to lift a refusal — a directory the host makes, and later removes."""
+    """The other way to lift a refusal — a directory the host makes, and later removes."""
     made: list[Path] = []
 
     def scratch(request: Request) -> Reply:

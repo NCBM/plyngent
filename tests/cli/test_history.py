@@ -128,7 +128,7 @@ async def test_a_run_that_keeps_nothing_is_still_a_prompt(tmp_path: Path) -> Non
 def test_the_history_sits_beside_the_journal_and_is_named_twice_over(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """one file per session, under the user's data directory, and nothing created by asking."""
+    """One file per session, under the user's data directory, and nothing created by asking."""
     monkeypatch.setattr(line, "user_data_path", lambda _name: tmp_path / "data" / "plyngent")
 
     first, second = history_path("main"), history_path("main two")
@@ -152,7 +152,7 @@ def test_no_session_name_can_name_a_path_outside_that_directory(
 
 
 def test_one_session_name_is_two_marks_in_two_trees_and_on_two_kernels() -> None:
-    """a mark says how far a client read *there*, so the tree and the address are part of its name.
+    """A mark says how far a client read *there*, so the tree and the address are part of its name.
 
     Two trees of one kernel may both hold a conversation called ``main``, and two kernels may both serve
     a tree of the same name: one file would then claim a number from a count it does not belong to, and

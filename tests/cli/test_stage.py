@@ -95,7 +95,7 @@ def test_a_route_that_changes_gets_a_row_and_keeps_the_kernels_own() -> None:
 
 
 def test_a_model_that_changes_gets_a_row_and_moves_the_status_bar() -> None:
-    """the model is a fact about this conversation, so a change to it is a row like a route's.
+    """The model is a fact about this conversation, so a change to it is a row like a route's.
 
     The window travels with it, which is the reason the two are one event: the fullness line is drawn
     against this model's number, and a client that kept the gateway's would draw the wrong one.

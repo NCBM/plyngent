@@ -237,7 +237,7 @@ async def test_what_a_summary_replaces_is_bookkeeping_and_the_summary_outlives_t
 
 
 async def test_a_notice_is_a_row_a_model_reads_and_an_empty_one_is_not(tmp_path) -> None:
-    """a reminder is on the chain, so the bytes a model is given are the bytes the log keeps.
+    """A reminder is on the chain, so the bytes a model is given are the bytes the log keeps.
 
     Two rows and one projection rule. A notice with words is the harness speaking, at the place it was
     written — so a later turn continues from it and reads it above its own line. A notice with no words is

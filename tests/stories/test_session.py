@@ -52,7 +52,7 @@ async def _round(story: Story, request: int, count: int) -> tuple[str, ...]:
 
 
 async def test_a_push_past_the_stack_ceiling_is_refused(story_with: Scripted) -> None:
-    """a stack has as many levels as this program allows, and the refusal names both ways out.
+    """A stack has as many levels as this program allows, and the refusal names both ways out.
 
     ``Turn(depth=2)`` is the ceiling here, where a program nobody configured goes to three. What the number
     protects is the one thing a stack of groups is for: the TOP group is the work being done now, and a
@@ -115,7 +115,7 @@ async def test_a_pause_is_recorded_at_the_next_turn_the_kernel_starts(story_with
 
 
 async def test_a_pause_with_no_turn_left_to_spend_is_recorded_at_once(story_with: Scripted) -> None:
-    """the wait is asked for only while there is a turn to protect, and ``Turn(goals=1)`` has none left.
+    """The wait is asked for only while there is a turn to protect, and ``Turn(goals=1)`` has none left.
 
     What a deferral buys is the rest of a chain, so a chain at its ceiling has nothing a pause could empty:
     the answer is the layer it changed, written where it was asked.
@@ -154,7 +154,7 @@ async def test_a_pause_with_the_switch_off_is_recorded_at_once(story_with: Scrip
 
 
 async def test_a_pause_of_the_last_open_task_still_gets_its_turn(story_with: Scripted) -> None:
-    """the request is a reason to start one more turn, even with nothing else open in the plan.
+    """The request is a reason to start one more turn, even with nothing else open in the plan.
 
     The chain has to survive the asking: the one open task is the one waiting to be set aside, so a driver
     that judged "is there open work" alone would end here, and the request would be the thing that stopped
@@ -192,7 +192,7 @@ async def test_a_pause_of_the_last_open_task_still_gets_its_turn(story_with: Scr
 
 
 async def test_a_layer_holding_a_set_aside_task_cannot_be_popped(story_with: Scripted) -> None:
-    """a paused task keeps its layer on the stack, and the refusal names the one way out.
+    """A paused task keeps its layer on the stack, and the refusal names the one way out.
 
     A pop takes the whole level back off, so a level with something set aside in it would lose the only
     record of a task somebody may still come back to. Nobody else can unlock it — a person has no todo
@@ -538,7 +538,7 @@ async def test_clearing_the_stack_needs_the_group_first(story_with: Scripted) ->
 
 
 async def test_what_is_left_of_the_plan_is_said_above_the_next_answer(story_with: Scripted) -> None:
-    """the plan lives in the session, so the model is told what is left of it while it works.
+    """The plan lives in the session, so the model is told what is left of it while it works.
 
     A checklist written two rounds ago is one a model goes on working from memory, and a notice is the
     one row that fixes that: the round after the call carries it as the harness speaking — marker and all

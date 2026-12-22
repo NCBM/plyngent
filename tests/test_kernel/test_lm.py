@@ -135,7 +135,7 @@ def test_the_two_dialects_are_the_same_conversation() -> None:
 
 
 def test_a_notice_is_put_where_each_dialect_has_room_for_it() -> None:
-    """the harness speaking takes a role, a developer item, and the person's role — in that order.
+    """The harness speaking takes a role, a developer item, and the person's role — in that order.
 
     Three answers because the three vocabularies differ: a flat list of roles has a word for "instructions
     below the front", typed items have ``developer``, and the block dialect has no role for it at all — so
@@ -158,7 +158,7 @@ def test_a_notice_is_put_where_each_dialect_has_room_for_it() -> None:
 
 
 def test_the_older_row_puts_a_notice_in_the_role_it_is_named_for() -> None:
-    """the two chat rows differ by one word, and the word is the row's name.
+    """The two chat rows differ by one word, and the word is the row's name.
 
     ``chat-completions`` is the newer family, which reserves ``system`` for the front of the list; the
     older one reads ``system`` anywhere. Both are the same codec filed twice, so this is a test of the
@@ -424,7 +424,7 @@ def test_a_reveal_answers_the_search_with_the_definitions_it_found() -> None:
 
 
 def test_thinking_is_written_in_the_shape_the_endpoint_was_told_about() -> None:
-    """one cap, and each wire's own word for it — a budget, a choice, a level, a switch.
+    """One cap, and each wire's own word for it — a budget, a choice, a level, a switch.
 
     ``Off`` writes nothing, which is the shape: a field with an empty value is
     something the endpoint never asked for and a cached prefix would have to carry.
@@ -569,7 +569,7 @@ def test_what_an_answer_asked_for_arrives_as_calls() -> None:
 
 
 def test_a_thought_is_given_back_with_the_round_in_each_dialects_own_spelling() -> None:
-    """the thinking is not a display, it is part of the next request.
+    """The thinking is not a display, it is part of the next request.
 
     A thinking endpoint refuses a tool round whose thinking went missing, so what is asserted is the
     body the *following* round would send. The block dialect is the strict one — it needs the text and

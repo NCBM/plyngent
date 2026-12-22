@@ -290,7 +290,7 @@ async def test_the_address_is_the_person_s_own_and_not_a_tree_s(daemon, tmp_path
 async def test_a_daemon_starts_with_no_tree_and_a_client_names_one(daemon, tmp_path: Path) -> None:
     """A kernel that was pointed at no tree opens none: what it serves is what a client names.
 
-    one command that opens a tree is ``Open``, which is what makes a daemon's first tree a client's
+    One command that opens a tree is ``Open``, which is what makes a daemon's first tree a client's
     choice.
 
     The declaration is sent *after* the greeting, which is what a frontend that had to ask a person does:

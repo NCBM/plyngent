@@ -202,7 +202,7 @@ def _colour(colour: Color | None) -> str:
 
 
 def _console(width: int) -> Console:
-    """rich's renderer with no terminal under it: it is asked for rows, and it may not ask anything else.
+    """Rich's renderer with no terminal under it: it is asked for rows, and it may not ask anything else.
 
     No color system, no terminal detection, no wrapping to a screen it cannot see: the width is the
     argument, which is the whole of what this layer is allowed to know about a screen.

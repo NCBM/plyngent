@@ -375,7 +375,7 @@ def test_the_kernel_does_not_know_how_it_was_configured() -> None:
 
 
 def test_only_the_loader_reads_the_environment() -> None:
-    """the environment holds a secret and never a setting, so one function reads it — the loader's.
+    """The environment holds a secret and never a setting, so one function reads it — the loader's.
 
     The readers that are not configuration are named, because a name in
     this list is a claim somebody has to write down: a child process is handed the environment its parent
@@ -416,7 +416,7 @@ def test_only_the_loader_reads_the_environment() -> None:
 
 
 def test_this_programs_own_directory_is_spelled_in_a_few_places_and_the_suite_knows_all_of_them() -> None:
-    """two directories of this program's own, and the modules that spell them are listed so a leak is loud.
+    """Two directories of this program's own, and the modules that spell them are listed so a leak is loud.
 
     A kernel brought up with no journal named keeps its history under the program's own data directory, which
     is the directory the program is *run* from, and a run with no file named reads its configuration from the
@@ -494,7 +494,7 @@ def test_every_event_can_be_read() -> None:
 
 
 def test_every_line_an_event_makes_says_what_kind_of_line_it_is() -> None:
-    """the roles are a closed set, so a new kind of line is a decision."""
+    """The roles are a closed set, so a new kind of line is a decision."""
     roles = set(get_args(Role.__value__))
     wrong = [
         (type(sample).__name__, shown.role)
@@ -865,7 +865,7 @@ def test_the_asking_tools_are_an_offer_and_never_a_builtin() -> None:
 
 
 def test_the_terminal_offers_one_way_to_ask_and_nothing_else() -> None:
-    """a client offers questions and no other privilege, and it does not shape them itself.
+    """A client offers questions and no other privilege, and it does not shape them itself.
 
     One name, because the questions are one array: a line, a menu, and a block of five are
     the same tool with a different list, and the array is the kernel's shape.
@@ -1344,7 +1344,7 @@ def test_a_refusal_reads_the_way_the_workspace_put_it() -> None:
 
 
 def test_the_two_ways_out_of_the_workspace_declare_what_they_are() -> None:
-    """the grant tool is the question itself, and a scratch directory is agreed to once.
+    """The grant tool is the question itself, and a scratch directory is agreed to once.
 
     Neither judgement is written in a handler: the posture comes off ``uses``/``mutates``, and the two
     that cannot be derived — nothing to ask twice, and one yes per host — say why beside the field.
@@ -1367,7 +1367,7 @@ def test_the_two_ways_out_of_the_workspace_declare_what_they_are() -> None:
 
 
 def test_waiting_is_the_third_way_a_turn_spends_a_person_s_time() -> None:
-    """a wait *is* a question, and it is always available.
+    """A wait *is* a question, and it is always available.
 
     ``HUMAN`` derives both answers — nothing to ask twice, and every call says why —
     and ``TOOLS`` rides along because a wait has to know whether anybody is there to wait for.

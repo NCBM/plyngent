@@ -77,7 +77,7 @@ async def test_nobody_is_asked_after_the_client_left(story: Story) -> None:
 
 
 async def test_a_question_that_runs_out_of_time_takes_the_prompt_with_it(story: Story) -> None:
-    """a question asks for a hundredth of a second, and the hundredth passes."""
+    """A question asks for a hundredth of a second, and the hundredth passes."""
     asked = asyncio.ensure_future(story.human.text(prompt="what next?", default="whatever you like", timeout=0.01))
 
     answer = await asked
@@ -91,7 +91,7 @@ async def test_a_question_that_runs_out_of_time_takes_the_prompt_with_it(story: 
 
 
 async def test_an_answer_that_arrives_too_late_changes_nothing(story: Story) -> None:
-    """the wait is over, so an answer to it changes nothing.
+    """The wait is over, so an answer to it changes nothing.
 
     What a connection can say about a late answer is only that it was taken and handed over — whether
     anybody is still waiting is on the kernel's end of the lane, which over a socket is another process.
@@ -109,7 +109,7 @@ async def test_an_answer_that_arrives_too_late_changes_nothing(story: Story) -> 
 
 
 async def test_a_question_with_no_deadline_of_its_own_gets_its_levels_grade(story_with: Scripted) -> None:
-    """the level is where a question's deadline comes from, and the client counts to it."""
+    """The level is where a question's deadline comes from, and the client counts to it."""
     story = await story_with(grades=Grades(confirm=0.01))
 
     asked = asyncio.ensure_future(story.human.confirm(prompt="keep it?"))
@@ -121,7 +121,7 @@ async def test_a_question_with_no_deadline_of_its_own_gets_its_levels_grade(stor
 
 
 async def test_a_question_with_no_clock_of_its_own_waits_for_a_person(story_with: Scripted) -> None:
-    """no number from the caller and none from the level either is no clock at all."""
+    """No number from the caller and none from the level either is no clock at all."""
     story = await story_with(deadline=0.01)
 
     asked = asyncio.ensure_future(story.human.text(prompt="what next?"))
@@ -202,7 +202,7 @@ async def test_a_deadline_takes_its_question_down_once_and_the_next_one_still_wa
 
 
 async def test_a_wait_comes_back_with_what_the_person_wrote(story_with: Scripted) -> None:
-    """the first of a wait's three endings — somebody wrote a line."""
+    """The first of a wait's three endings — somebody wrote a line."""
     story = await story_with(
         calling("wait", {"seconds": 30, "intention": "they are reading the plan"}),
         text("thanks"),

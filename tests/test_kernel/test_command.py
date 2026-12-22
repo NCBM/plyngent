@@ -233,7 +233,7 @@ _CORPUS: tuple[tuple[list[str], str], ...] = (
     (["cmd", "/c", "del x"], "review:interpreter"),
     (["powershell", "-NoProfile", "-Command", "Remove-Item x"], "review:interpreter"),
     (["pwsh", "-EncodedCommand", _encoded("Remove-Item -Recurse C:\\x")], "review:interpreter"),
-    # git's own subcommands: the program is known and the question is what it does to the repository.
+    # Git's own subcommands: the program is known and the question is what it does to the repository.
     (["git", "reset", "--hard"], "review:irreversible"),
     (["git", "-C", "/tmp", "clean", "-fd"], "review:irreversible"),
     (["git", "checkout", "--", "."], "review:irreversible"),

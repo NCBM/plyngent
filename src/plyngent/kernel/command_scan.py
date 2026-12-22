@@ -1608,7 +1608,7 @@ def find_deletes(scan: UnwrappedCommand) -> Reason | None:
 def git_is_irreversible(command: Sequence[str]) -> Reason | None:
     """The reason a git command cannot be answered for, or ``None`` when it is one git can.
 
-    git's global options come before the subcommand (``git -c k=v -C dir status``) and a few of them take
+    Git's global options come before the subcommand (``git -c k=v -C dir status``) and a few of them take
     their value as the next token, which is the whole difficulty of reading git's own argv. What is at
     stake afterwards is not the program — it is the subcommand, and the words that make it take something
     away that cannot be put back (``_GIT_IRREVERSIBLE``).
@@ -1629,7 +1629,7 @@ def git_is_irreversible(command: Sequence[str]) -> Reason | None:
 def git_subcommand(command: Sequence[str]) -> tuple[str, tuple[str, ...]] | None:
     """The subcommand of a git command and its own arguments, or ``None`` when this is not git's.
 
-    git's global options come before the subcommand, and a few of them take their value as the next token,
+    Git's global options come before the subcommand, and a few of them take their value as the next token,
     which is the whole difficulty of reading git's own argv. Two things ask: what a subcommand can take
     away (``git_is_irreversible``), and which tool already answers for it (``alternatives``).
     """

@@ -171,7 +171,7 @@ async def test_bytes_go_through_and_are_raw(tmp_path) -> None:
 
 
 async def test_a_session_that_talked_too_much_keeps_the_newest_of_it(tmp_path) -> None:
-    """the window bounds what survives.
+    """The window bounds what survives.
 
     A child that out-writes its reader blocks in ``write(2)`` until somebody reads — for the rest of its
     life, when nobody is watching a terminal. So the broker reads every session on its own, and what a
@@ -206,7 +206,7 @@ async def test_a_session_that_talked_too_much_keeps_the_newest_of_it(tmp_path) -
 
 
 async def test_reading_less_than_the_window_loses_nothing(tmp_path) -> None:
-    """a small ``max_bytes`` is a small bite— the rest waits for the next read.
+    """A small ``max_bytes`` is a small bite— the rest waits for the next read.
 
     The window is what bounds the loss does: a model reading four bytes at a time still
     gets the whole stream, in order, as long as it comes back before the window is overwritten.

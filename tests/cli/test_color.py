@@ -40,7 +40,7 @@ async def test_painting_changes_the_style_and_never_the_text() -> None:
     await Terminal(painted, io.StringIO(), color=True).say(Shown("same words", "assistant"))
     await Terminal(refused, io.StringIO(), color=True).say(Shown("same words", "refusal"))
 
-    # Prompt_toolkit's own writer turns a newline into the terminal's line ending; that is the terminal's
+    # prompt_toolkit's own writer turns a newline into the terminal's line ending; that is the terminal's
     # convention, so the comparison is made on the text.
     assert plain.getvalue() == _text(painted) == _text(refused) == "same words\n", (
         "a role is how a line looks; what it says is the event's"

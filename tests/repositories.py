@@ -10,7 +10,7 @@ Two happenings are worth knowing about:
   ``GIT_CONFIG_SYSTEM`` point at nothing), because a signing key or a hook somebody has installed is not
   part of what a test means. The repository's own configuration still applies, which is exactly what the
   test about ``diff.external`` is about;
-* ``MISSING`` is the skip condition. git is not a package this suite installs, and a machine without one
+* ``MISSING`` is the skip condition. Git is not a package this suite installs, and a machine without one
   can still run everything else here.
 """
 

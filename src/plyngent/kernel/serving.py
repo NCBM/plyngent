@@ -1,5 +1,5 @@
 # As in `render`: the `case _ as never: assert_never(never)` at the end of the command match is the
-# assertion that a new command must be handled here. pyright calls that pattern redundant because it has
+# assertion that a new command must be handled here. Pyright calls that pattern redundant because it has
 # itself proved the union is covered. The redundancy *is* the assertion.
 # pyright: reportUnnecessaryComparison=false
 

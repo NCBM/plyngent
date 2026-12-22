@@ -193,7 +193,7 @@ async def test_a_private_host_is_asked_about_once_and_then_remembered(story_with
 
 
 async def test_a_declined_read_is_a_refusal_and_sends_nothing(story_with: Scripted, serve: Scripted) -> None:
-    """a person saying no is the same decision for a read and a write.
+    """A person saying no is the same decision for a read and a write.
 
     Nothing was unavailable, so trying the same call again would ask the same person the same question.
     """

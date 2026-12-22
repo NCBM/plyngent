@@ -76,7 +76,7 @@ def test_a_refusal_and_an_asking_cost_are_not_bookkeeping() -> None:
 
 
 def test_a_notice_is_announced_in_the_words_its_writer_chose() -> None:
-    """the sentence a person reads is the one the row carries.
+    """The sentence a person reads is the one the row carries.
 
     Which means the line says where it was written — an entry id is a place the conversation continues
     from, and it is what `/history` will list — and then the summary as it stands.
@@ -134,7 +134,7 @@ def test_a_turn_that_end_by_itself_says_nothing_about_why() -> None:
 
 
 def test_every_reason_a_write_back_did_nothing_has_one_sentence() -> None:
-    """the same rule for the four ways a file was left alone, held the same way."""
+    """The same rule for the four ways a file was left alone, held the same way."""
     assert set(_PERSIST_SENTENCES) == set(PersistProblem)
 
 

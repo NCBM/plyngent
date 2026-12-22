@@ -445,7 +445,7 @@ def test_a_dialect_this_build_does_not_speak_is_refused(tmp_path: Path) -> None:
 
 
 def test_a_route_that_asks_for_a_shape_its_dialect_lacks_is_refused(tmp_path: Path) -> None:
-    """thinking is a shape a dialect has a word for, checked where the file is read.
+    """Thinking is a shape a dialect has a word for, checked where the file is read.
 
     The alternative is a body carrying a field the endpoint never reads, and the only report of it a 400
     on the first turn — after a key was spent and a conversation was started.
@@ -506,7 +506,7 @@ def test_a_cap_a_dialect_obeys_is_spelled_as_the_model_is_asked(tmp_path: Path) 
 
 
 def test_a_route_offers_its_models_as_a_table_of_their_own(tmp_path: Path) -> None:
-    """one gateway, several models, and what each of them can do is its own fact.
+    """One gateway, several models, and what each of them can do is its own fact.
 
     The order is the file's, because that is the order the list will be read in, and one model's numbers
     never stand for another's.
@@ -835,7 +835,7 @@ def test_a_listing_s_prompt_fact_is_written_down_and_read_back(tmp_path: Path) -
 
 
 def test_a_write_back_leaves_the_file_as_the_kernel_reads_it(tmp_path: Path) -> None:
-    """one method, four gates, and a file that says what the kernel holds and nothing more.
+    """One method, four gates, and a file that says what the kernel holds and nothing more.
 
     The table written is the one the kernel is serving, and a key that only restates the program's default
     stays out of it: a write-back that said "somebody chose this" about a line they never wrote would be
@@ -1364,7 +1364,7 @@ def test_the_configured_skill_roots_come_first_and_the_standard_three_still_foll
 
 
 def test_the_file_is_kept_as_it_was_written(tmp_path: Path) -> None:
-    """the document survives the read, comments and order included, so an edit need not reflow it.
+    """The document survives the read, comments and order included, so an edit need not reflow it.
 
     Nothing writes yet. What is asserted is the reason ``tomlkit`` is here: a future ``config set`` edits
     the document somebody wrote, and a reader that kept only the values

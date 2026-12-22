@@ -106,7 +106,7 @@ async def test_a_program_on_a_terminal_is_written_to_and_read_back(story_with: S
 
 
 async def test_a_terminal_that_has_said_too_much_says_what_it_lost(story_with: Scripted) -> None:
-    """a terminal nobody is reading is still being read, and what overflowed is a number.
+    """A terminal nobody is reading is still being read, and what overflowed is a number.
 
     Only the newest ``session_output_budget`` of a session is kept, because a child that talks a lot must
     not be blocked in ``write(2)`` while it waits for somebody to look. So the window a read finds is the

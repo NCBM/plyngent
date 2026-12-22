@@ -182,7 +182,7 @@ async def test_leaving_says_the_tool_set_moved_once_more(story: Story) -> None:
 
 
 async def test_the_terminal_offers_one_way_of_asking_and_it_is_always_there(story_with: Scripted) -> None:
-    """the asking tool arrives with the connection, because a model that may ask must be able to."""
+    """The asking tool arrives with the connection, because a model that may ask must be able to."""
     story = await story_with(text("ok"))
 
     await story.type("what can you ask?")
@@ -194,7 +194,7 @@ async def test_the_terminal_offers_one_way_of_asking_and_it_is_always_there(stor
 
 
 async def test_a_question_from_the_model_is_one_question(story_with: Scripted) -> None:
-    """asking a person is not first put to a person for approval."""
+    """Asking a person is not first put to a person for approval."""
     story = await story_with(
         calling(
             "ask_user",
@@ -249,7 +249,7 @@ SETUP: dict[str, object] = {
 
 
 async def test_a_block_is_put_one_question_at_a_time_and_read_back_by_label(story_with: Scripted) -> None:
-    """the kernel's shape is an array of questions, and this lane asks them one line at a time."""
+    """The kernel's shape is an array of questions, and this lane asks them one line at a time."""
     story = await story_with(calling("ask_user", PROFILE), text("thanks"))
 
     await story.type("ask me two things")
@@ -335,7 +335,7 @@ async def test_a_row_written_where_nobody_offered_one_is_the_whole_answer(story_
 
 
 async def test_a_client_tool_is_called_and_its_answer_is_only_prose(story_with: Scripted) -> None:
-    """the call leaves this process, and what comes back is text."""
+    """The call leaves this process, and what comes back is text."""
     story = await story_with(calling("lookup", {"query": "biscuit"}), text("thanks"), tools=_with_lookup(_prose))
 
     await story.type("find it")
@@ -353,7 +353,7 @@ async def test_a_client_tool_is_called_and_its_answer_is_only_prose(story_with: 
 
 
 async def test_a_client_that_never_answers_is_a_failure_and_not_a_verdict(story_with: Scripted) -> None:
-    """a call nobody answers waits out its own deadline, and the turn goes on after it.
+    """A call nobody answers waits out its own deadline, and the turn goes on after it.
 
     The deadline is short enough to keep the story cheap and long enough for the question *before* the
     call — a client's tool is approved by the person first, and an approval that ran out while the story
@@ -376,7 +376,7 @@ async def test_a_client_that_never_answers_is_a_failure_and_not_a_verdict(story_
 
 
 async def test_a_tool_leaves_the_block_when_the_client_withdraws_it(story_with: Scripted) -> None:
-    """withdrawing a tool is a change of the set, and the next request is without it."""
+    """Withdrawing a tool is a change of the set, and the next request is without it."""
     story = await story_with(text("one"), text("two"))
     before = story.toolset_epoch
     await story.offer(_search(resident=True))

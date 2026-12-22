@@ -279,7 +279,7 @@ def test_a_shell_switch_that_carries_a_command_line_is_collected() -> None:
 
 
 def test_a_git_subcommand_that_cannot_be_undone_is_a_reason() -> None:
-    """git's global options come before the subcommand, and only the subcommand says what is at stake."""
+    """Git's global options come before the subcommand, and only the subcommand says what is at stake."""
     assert git_is_irreversible(("git", "reset", "--hard")) is not None
     assert git_is_irreversible(("git", "-c", "k=v", "-C", "/tmp", "clean", "-fdx")) is not None, (
         "the global options are stepped over, and a short cluster still says -f"

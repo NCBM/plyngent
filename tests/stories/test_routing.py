@@ -464,7 +464,7 @@ async def test_an_attempt_beside_the_chain_does_not_move_where_the_conversation_
 
 
 async def test_a_conversation_tells_the_endpoint_which_of_its_models_it_asks(story_with: Scripted) -> None:
-    """the model is a setting of the conversation, and the request carries the id it names.
+    """The model is a setting of the conversation, and the request carries the id it names.
 
     Two models behind one route, and another chosen mid-conversation: the next request asks for that id,
     which is the whole of what the endpoint is told about the choice, and the choice itself is one more
@@ -503,7 +503,7 @@ async def test_a_conversation_tells_the_endpoint_which_of_its_models_it_asks(sto
 
 
 async def test_the_model_word_says_what_answers_and_what_could(story_with: Scripted) -> None:
-    """one word, one sentence and one table — and the table is the kernel's answer.
+    """One word, one sentence and one table — and the table is the kernel's answer.
 
     ``/model`` is what this conversation asks for, ``/model list`` is every id its route offers with the
     one it is asking for marked, and ``/model use`` moves it, which the next request carries.
@@ -540,7 +540,7 @@ async def test_the_model_word_says_what_answers_and_what_could(story_with: Scrip
 
 
 async def test_the_route_word_says_which_endpoint_answers_and_which_there_are(story_with: Scripted) -> None:
-    """one word, one sentence and one table, and the table is the kernel's answer.
+    """One word, one sentence and one table, and the table is the kernel's answer.
 
     ``/route`` is what this conversation asks, and it is a read of the route table:
     a model table, a route that describes no model still has a name and a dialect, and "where am I being
@@ -571,7 +571,7 @@ async def test_the_route_word_says_which_endpoint_answers_and_which_there_are(st
 
 
 async def test_a_client_asks_for_the_model_its_profile_remembers(tmp_path: Path) -> None:
-    """the choice lives in the client's own memory, and the kernel is told with one command.
+    """The choice lives in the client's own memory, and the kernel is told with one command.
 
     A run that has chosen before says the same id again without asking, which is the whole of what the
     profile is for — and the request is what proves it reached the kernel.
@@ -609,7 +609,7 @@ async def test_a_client_asks_for_the_model_its_profile_remembers(tmp_path: Path)
 
 
 async def test_a_client_with_nobody_to_ask_lists_the_models_it_could_have_meant(tmp_path: Path) -> None:
-    """a pipe is not a person, so the run says which ids there are and lets the turn refuse.
+    """A pipe is not a person, so the run says which ids there are and lets the turn refuse.
 
     The kernel's own refusal is what a turn with no model gets; this line exists so the person who reads
     the output knows what to type next, and so a script fails.
@@ -645,7 +645,7 @@ async def test_a_client_with_nobody_to_ask_lists_the_models_it_could_have_meant(
 
 
 async def test_a_client_with_no_memory_asks_which_model_to_ask_for(tmp_path: Path) -> None:
-    """with nothing remembered and a person in front of it, the run asks — and writes the answer down.
+    """With nothing remembered and a person in front of it, the run asks — and writes the answer down.
 
     The question is the same shape every other one in this client is (a ``Selection``), so a terminal asks
     it the one way it asks anything, and the next run does not have to ask at all.

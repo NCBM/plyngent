@@ -1,5 +1,5 @@
 # As in `render`: the `case _ as never: assert_never(never)` at the end of the shell match is the
-# assertion that a new event kind must fail to type-check in the half it belongs to. pyright calls that
+# assertion that a new event kind must fail to type-check in the half it belongs to. Pyright calls that
 # pattern redundant because it has itself proved the union is covered. The redundancy *is* the assertion.
 # pyright: reportUnnecessaryComparison=false
 

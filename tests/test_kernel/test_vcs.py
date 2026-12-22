@@ -99,7 +99,7 @@ async def test_a_workspace_that_is_not_a_repository_is_answered_rather_than_refu
 
 
 async def test_a_repository_above_the_workspace_is_answered_and_says_so(tmp_path) -> None:
-    """refusing it would make this tool stricter than the command it wraps, so the summary says it."""
+    """Refusing it would make this tool stricter than the command it wraps, so the summary says it."""
     repositories.make(tmp_path)
     inside = tmp_path / "sub"
     inside.mkdir()
