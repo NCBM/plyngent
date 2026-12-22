@@ -1403,8 +1403,9 @@ def _setting(event: _Settled) -> tuple[_Row, ...]:  # noqa: PLR0911, C901 — on
             return ((session, Shown(f"Seeded {count} messages from {source}", "notice")),)
         case Compacted(session=session, entry=entry, chars=chars):
             return ((session, Shown(f"Summary {entry} written ({chars} chars)", "notice")),)
-        case Pruned(session=session, entry=entry, targets=targets):
-            return ((session, Shown(f"Prune {entry} written ({len(targets)} withheld)", "notice")),)
+        case Pruned(session=session, entry=entry, targets=targets, condensed=condensed):
+            act = "condensed" if condensed else "withheld"
+            return ((session, Shown(f"Prune {entry} written ({len(targets)} {act})", "notice")),)
         case DocumentStored(session=session, document=document, chars=chars):
             return ((session, Shown(f"Document {document} kept ({chars} chars)", "notice")),)
         case Routed(session=session, route=route, epoch=epoch):

@@ -34,6 +34,7 @@ from plyngent.kernel.trail import (
     BY_BUDGET,
     BY_PERSON,
     NOTICE_MARKER,
+    Condensed,
     Effect,
     Notice,
     Shape,
@@ -43,6 +44,7 @@ from plyngent.kernel.trail import (
     TrimOldThinking,
     Withheld,
     as_message,
+    condensed_text,
     preview,
 )
 
@@ -665,6 +667,54 @@ async def test_a_prune_writes_a_fold_at_once(tmp_path) -> None:
 
         written = await trail.latest("main")
         assert written is not None and written.seq == 2, "the prune's own row is the row the fold reached"
+    finally:
+        await trail.close()
+
+
+async def test_a_condensed_result_travels_as_a_line_and_the_log_keeps_its_text(tmp_path) -> None:
+    """Only a result's text may be shed, and the row keeps every character of it.
+
+    What the model reads is a line saying how long the text was, which is the whole of what a request
+    carries of it afterwards; what a person reads — the entry, unchanged — is the text itself. A branch
+    taken from the message below the row reads the line too, because the act is a fact about the row and
+    not about the branch that reached it.
+    """
+    path = tmp_path / "journal.db"
+    trail = SqliteTrail(path)
+    await trail.open()
+    try:
+        said = await trail.append("main", User(text="what is in the file"), turn=1)
+        asked = await trail.append(
+            "main",
+            Assistant(calls=(Call(id="c1", tool="read", arguments="{}"),)),
+            begin_after=said.id,
+            turn=1,
+        )
+        body = "y" * 4_000
+        result = await trail.append("main", Result(call="c1", tool="read", text=body), begin_after=asked.id, turn=1)
+        _ = await trail.append(
+            "main",
+            Condensed(targets=(result.id,), reason="outgrew", by=BY_BUDGET),
+            begin_after=result.id,
+            turn=1,
+        )
+        head = await trail.head("main")
+        assert head is not None
+
+        read = await trail.derive("main", head.id)
+
+        assert [type(message).__name__ for message in read] == ["User", "Assistant", "Result"], (
+            "nothing was taken out of the conversation"
+        )
+        assert read[0].text == "what is in the file", "the person's own line is read as it was written"
+        carried = read[2]
+        assert isinstance(carried, Result)
+        assert carried.text == condensed_text(len(body)), "the result is a line saying how long its text was"
+        assert carried.call == "c1" and carried.tool == "read", "and the call it answers is still named"
+        kept = await trail.entry("main", result.id)
+        assert kept is not None and isinstance(kept.payload, Result) and kept.payload.text == body, (
+            "the log keeps every character, which is the half a person reads"
+        )
     finally:
         await trail.close()
 

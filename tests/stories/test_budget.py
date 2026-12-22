@@ -19,38 +19,32 @@ from typing import TYPE_CHECKING
 from plyngent.kernel.budget import estimate
 from plyngent.kernel.lm.caps import Caps
 from plyngent.kernel.lm.route import ModelEntry, Route
-from plyngent.kernel.model import Note, Reply, Request, User
+from plyngent.kernel.model import Assistant, Reply, Request, Result, User
 from plyngent.kernel.model import Usage as Cost
-from plyngent.kernel.trail import NOTICE_MARKER
-from plyngent_creative.model import text
+from plyngent_creative.model import calling, text
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
+    from pathlib import Path
 
     from tests.stories.driver import Story
 
     type Scripted = Callable[..., Awaitable[Story]]
 
-WRITTEN = re.compile(r"Prune e\d+ written \((\d+) withheld\)")
-"""The checkpoint on the screen: the row, and how many entries it put aside."""
+WRITTEN = re.compile(r"Prune e\d+ written \((\d+) (?:withheld|condensed)\)")
+"""The checkpoint on the screen: the row, and how many entries it acted on."""
 
-NOTICED = re.compile(r"Notice e\d+ written: \d+ earlier entries put aside to fit the window")
+CONDENSED = re.compile(r"Prune e\d+ written \((\d+) condensed\)")
+"""The budget's act on the screen: a row, and how many results stopped travelling in full."""
+
+NOTICED = re.compile(r"Notice e\d+ written: \d+ results? sent without (?:its|their) text")
 """And the line the model is owed about it, said at the boundary where it can be read."""
-
-HIDDEN = (
-    "Hidden from you: 2 earlier entries of this conversation, put aside because it outgrew the room this "
-    "route gives it. It is still in the log. What you read below is not the whole conversation, so do not "
-    "assume that a decision or a result you cannot see did not happen."
-)
-"""The line the model reads in place of the stretch: what is missing, why, and that the log still has it.
-Model-visible, so pinned.
-"""
-
-CHECKPOINT = Note(text=f"{NOTICE_MARKER}\n{HIDDEN}")
-"""The message a checkpoint puts in front of what is left: the marker, then that line."""
 
 LONG = "x" * 20_000
 """An answer long enough that keeping it would not leave room for another one: five thousand tokens."""
+
+WIDE = "y" * 20_000
+"""A file whose one read is the size of an answer: the largest thing a round can come back with."""
 
 HUGE = "y" * 54_000
 """An answer no summary of it could be sent whole: thirteen and a half thousand tokens, which is more than
@@ -77,37 +71,67 @@ def _size(request: Request) -> int:
     return estimate(request.messages, system=request.system, tools=request.tools)
 
 
+def _file(story: Story, name: str, content: str) -> Path:
+    """A file in the story's workspace, put there before the story says anything."""
+    path = story.workspace / name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    _ = path.write_text(content, encoding="utf-8")
+    return path
+
+
+async def _measured(
+    story_with: Scripted,
+    *replies: Reply,
+    said: tuple[str, ...],
+    answer: str = "probe",
+    wide: str = "",
+) -> tuple[int, ...]:
+    """What every request of one run is counted as, read from requests the kernel built itself.
+
+    A window is chosen against a size, and the size of this program's own round is a fact that moves: every
+    tool declaration and every section of the playbook is in it. Taking it from live requests — with a route
+    that has no limit, so nothing is condensed — is the one measurement that cannot go stale. ``wide`` puts
+    the big file there first, so a run about tool output is measured with the tool group it needs.
+    """
+    story = await story_with(*replies, text(answer), routes=(_route("probe", room=0),), route="probe")
+    try:
+        if wide:
+            _ = _file(story, "big.txt", wide)
+            await story.require("fs")
+        for index, one in enumerate(said, 1):
+            await story.type(one)
+            await story.finished(index)
+        return tuple(_size(request) for request in story.requests())
+    finally:
+        await story.close()
+
+
 async def _sized(
     story_with: Scripted,
     *replies: Reply,
     said: tuple[str, ...],
     answer: str = "probe",
 ) -> int:
-    """What the request after *said* rounds is counted as, read from a request the kernel built itself.
+    """What the request after *said* rounds is counted as."""
+    return (await _measured(story_with, *replies, said=said, answer=answer))[len(said) - 1]
 
-    A window is chosen against a size, and the size of this program's own round is a fact that moves: every
-    tool declaration and every section of the playbook is in it. Taking it from a live request — with a route
-    that has no limit, so nothing is pruned — is the one measurement that cannot go stale.
+
+async def test_a_conversation_that_outgrows_its_window_keeps_what_was_said(story_with: Scripted) -> None:
+    """Room is made out of tool output, and never out of a word anybody said.
+
+    The room is one token short of what the second request is counted as with the first round's result in
+    it, measured from a round this program built: what has to give is that one result's text, and the
+    person's line, the call, and the answer the model gave it all stay. That is the whole difference from a
+    prune, which takes a stretch out — a conversation whose own words leave it is not a conversation.
     """
-    story = await story_with(*replies, text(answer), routes=(_route("probe", room=0),), route="probe")
-    try:
-        for index, one in enumerate(said, 1):
-            await story.type(one)
-            await story.finished(index)
-        return _size(story.requests()[len(said) - 1])
-    finally:
-        await story.close()
-
-
-async def test_a_conversation_that_outgrows_its_window_puts_the_oldest_rounds_aside(story_with: Scripted) -> None:
-    """It is written down: a row, a line about it, and the entries still there.
-
-    The room is one token short of what the second request is counted as, measured from a round this
-    program built: the first round fits and the two together do not, which is the situation this story is
-    about.
-    """
-    room = await _sized(story_with, text(LONG), said=("a first question", "a second question")) - 1
-    story = await story_with(text(LONG), text("done"), routes=(_route("roomy", room=room),), route="roomy")
+    read = calling("read", {"path": "big.txt"})
+    sizes = await _measured(
+        story_with, read, text("read it"), text("done"), said=("a first question", "a second question"), wide=WIDE
+    )
+    room = sizes[2] - 1
+    assert room >= sizes[1], "the room has to hold the first turn as it was written, or nothing is measurable"
+    story = await story_with(read, text("read it"), text("done"), routes=(_route("roomy", room=room),), route="roomy")
+    _ = _file(story, "big.txt", WIDE)
 
     await story.type("a first question")
     await story.finished(1)
@@ -118,43 +142,50 @@ async def test_a_conversation_that_outgrows_its_window_puts_the_oldest_rounds_as
     assert story.requests()[0].messages == (User(text="a first question"),), (
         "the first request carried the whole conversation, because it fitted"
     )
-    assert any(WRITTEN.fullmatch(line) for line in story.screen()), (
-        f"a checkpoint says what it put aside: {story.screen()!r}"
+    assert any(CONDENSED.fullmatch(line) for line in story.screen()), (
+        f"the checkpoint says what it took: {story.screen()!r}"
     )
     assert any(NOTICED.fullmatch(line) for line in story.screen()), (
         f"and the model is owed a line about it: {story.screen()!r}"
     )
     said = story.requests()[-1].messages
-    assert said[0] == User(text="a second question"), (
-        "the round that no longer fitted is gone from what the model reads"
+    assert User(text="a first question") in said, "the person's own line is still in the request"
+    assert [message.text for message in said if isinstance(message, Assistant) and message.text] == ["read it"], (
+        f"and so is the answer the model gave: {said!r}"
     )
-    assert isinstance(said[1], Note), f"and the hole it left is named: {said!r}"
-    assert said[1].text.split("\n")[0] == NOTICE_MARKER
-    assert said[1].text.split("\n")[1] == HIDDEN, said[1].text
+    results = [message for message in said if isinstance(message, Result)]
+    assert len(results) == 1 and results[0].tool == "read", f"the call it answers is still there: {said!r}"
+    assert "characters of this result are kept in the log" in results[0].text, (
+        f"and the result travels as a line saying how long it was: {results[0]!r}"
+    )
 
 
-async def test_a_route_that_counts_three_times_as_much_is_measured_at_what_it_charged(story_with: Scripted) -> None:
+async def test_a_route_that_counts_a_quarter_more_is_measured_at_what_it_charged(story_with: Scripted) -> None:
     """The characters were only ever a guess, and the provider's own count of the same payload is the fix.
 
-    The route charges one and a half times what the first request looks like to this build, and the room is
-    what the second request is counted as with no correction at all: the uncorrected reading fits it and the
-    corrected one does not, so a checkpoint on the second turn is the correction being in force, and no
-    checkpoint would be it having been written down and never used.
+    The route charges a quarter more than this build counted the request it answered, and the room is what
+    this build counts the second turn with no correction at all: the uncorrected reading fits it and the
+    corrected one does not, so a condensation on the second turn is the correction being in force. The
+    result is big enough that shedding it still fits, which is what makes the two readings comparable.
     """
-    alone = await _sized(story_with, text(LONG), said=("a second question",))
-    looks_like = await _sized(story_with, text(LONG), said=("a first question",))
-    charged = looks_like * 3 // 2
-    # What a checkpoint leaves behind is that one round and the line the model is owed about it, and the
-    # room is that, counted the way the route counts it. Both numbers come from here, so the ratio is the
-    # story's own choice and the sizes are this program's.
-    residue = (4 * alone + len(CHECKPOINT.text) + 3) // 4
-    room = residue * charged // looks_like + 2
-    story = await story_with(
-        Reply(text=LONG, usage=Cost(prompt=charged)),
+    read = calling("read", {"path": "big.txt"})
+    sizes = await _measured(
+        story_with,
+        read,
+        text("read it"),
         text("done"),
-        routes=(_route("roomy", room=room),),
+        said=("a first question", "a second question"),
+        wide=WIDE,
+    )
+    charged = sizes[1] * 5 // 4
+    story = await story_with(
+        read,
+        Reply(text="read it", usage=Cost(prompt=charged)),
+        text("done"),
+        routes=(_route("roomy", room=sizes[2]),),
         route="roomy",
     )
+    _ = _file(story, "big.txt", WIDE)
 
     await story.type("a first question")
     await story.finished(1)
@@ -162,14 +193,10 @@ async def test_a_route_that_counts_three_times_as_much_is_measured_at_what_it_ch
     await story.finished(2)
     await story.until("Prune e")
 
-    assert story.requests()[0].messages == (User(text="a first question"),), (
-        "nothing had been measured yet, so the first request carried the whole conversation"
+    assert any(CONDENSED.fullmatch(line) for line in story.screen()), (
+        f"what this build counted fitted the room, and what the route charged did not: {story.screen()!r}"
     )
-    said = story.requests()[-1].messages
-    assert said[0] == User(text="a second question"), (
-        f"and the second one did not fit what this route actually counts: {said!r}"
-    )
-    assert isinstance(said[1], Note), "which is a checkpoint, and the model is told about it"
+    assert User(text="a first question") in story.requests()[-1].messages, "and nothing was pruned to get there"
 
 
 async def test_a_summary_of_a_conversation_that_does_not_fit_leaves_the_beginning_out(story_with: Scripted) -> None:

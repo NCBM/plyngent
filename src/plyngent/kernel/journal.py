@@ -37,13 +37,15 @@ from typing import TYPE_CHECKING, Any, override
 import aiosqlite
 import msgspec
 from composat import Component
+from msgspec.structs import replace
 
 from plyngent import places
 from plyngent.kernel.approvals import Approved
 from plyngent.kernel.budget import CHARS_PER_TOKEN
-from plyngent.kernel.model import MODEL_TAGS, AnyMessage
+from plyngent.kernel.model import MODEL_TAGS, AnyMessage, Result
 from plyngent.kernel.trail import (
     ATTEMPT_TAG,
+    CONDENSED_TAG,
     CONSENT_TAG,
     DELETED_TAG,
     DISPATCHED_TAG,
@@ -57,6 +59,7 @@ from plyngent.kernel.trail import (
     WITHHELD_TAG,
     AnyRecord,
     Attempt,
+    Condensed,
     Consent,
     Deleted,
     Dispatched,
@@ -76,6 +79,7 @@ from plyngent.kernel.trail import (
     Weight,
     Withheld,
     as_message,
+    condensed_text,
     kind_of,
     trimmed,
     without_thinking,
@@ -302,6 +306,7 @@ _CONVERSATION_TAGS: frozenset[str] = frozenset(MODEL_TAGS) | {
     SUMMARY_TAG,
     NOTICE_TAG,
     WITHHELD_TAG,
+    CONDENSED_TAG,
     EFFECT_TAG,
 }
 """The tags a conversation continues from: what a model reads, plus the records that sit *in* a chain
@@ -735,6 +740,11 @@ class SqliteTrail(Trail):
         withheld = {
             target for _entry, _turn, record in records if isinstance(record, Withheld) for target in record.targets
         }
+        # A condensation takes no message away: it says which results travel with their text replaced, so the
+        # call the model made is still answered and what it read then is what it keeps.
+        condensed = {
+            target for _entry, _turn, record in records if isinstance(record, Condensed) for target in record.targets
+        }
         # An aside is in the log, and both halves of that are rows: the one
         # its turn ended with says which kind of turn it was, and a person keeping it later writes one
         # naming it. Read in the same pass as the prune, for the same reason.
@@ -748,7 +758,11 @@ class SqliteTrail(Trail):
         for entry, turn, record in records:
             if entry in withheld or turn in apart or (message := as_message(record)) is None:
                 continue
-            projected = without_thinking(message) if entry in old else message
+            projected = message
+            if entry in condensed and isinstance(message, Result):
+                projected = replace(message, text=condensed_text(len(message.text)))
+            elif entry in old:
+                projected = without_thinking(message)
             messages.append(projected)
             if sources is not None:
                 sources.append((entry, projected is not message))
@@ -1156,6 +1170,7 @@ _RECORDS: Mapping[str, type[AnyRecord]] = {
     NOTICE_TAG: Notice,
     ATTEMPT_TAG: Attempt,
     WITHHELD_TAG: Withheld,
+    CONDENSED_TAG: Condensed,
     EFFECT_TAG: Effect,
     DISPATCHED_TAG: Dispatched,
     CONSENT_TAG: Consent,

@@ -60,8 +60,8 @@ from plyngent.kernel.notices import (
     LIMIT,
     TERMINALS,
     brought,
-    elided,
-    elision_summary,
+    condensed,
+    condensed_summary,
     lost_terminals,
     lost_terminals_summary,
 )
@@ -72,6 +72,7 @@ from plyngent.kernel.toolresult import OUTCOMES, Status, ToolResult
 from plyngent.kernel.trail import (
     BY_BUDGET,
     Attempt,
+    Condensed,
     Dispatched,
     Notice,
     Promoted,
@@ -80,8 +81,7 @@ from plyngent.kernel.trail import (
     TurnEnded,
     Withheld,
     as_message,
-    trimmed,
-    without_thinking,
+    condensed_text,
 )
 from plyngent.kernel.trail import Usage as UsageRow
 from plyngent.kernel.words import counted
@@ -1098,7 +1098,7 @@ class TurnRunner:
         size = self._measure(state, messages, system=system, tools=tools)
         if not room or size <= room:
             return state, messages
-        taken = await self._put_aside(state, room=room, size=size)
+        taken = await self._condensed(state, room=room, size=size)
         if not taken:
             msg = (
                 f"this conversation needs {size} tokens and this route holds {room}, and nothing in it is "
@@ -1109,18 +1109,20 @@ class TurnRunner:
         ctx = state.ctx
         entry = await ctx.host.trail.append(
             ctx.session.session_id,
-            Withheld(targets=targets, reason=OUTGREW, by=BY_BUDGET),
+            Condensed(targets=targets, reason=OUTGREW, by=BY_BUDGET),
             begin_after=state.cursor,
             turn=ctx.turn_id,
         )
         # Said outward as well as written: a client's own cursor is where its next message continues from,
         # so a prune nobody announced is a stretch every other frontend would read back by growing from
         # below it.
-        self._emit(Pruned(session=ctx.session.session_id, entry=entry.id, targets=targets, reason=OUTGREW))
+        self._emit(
+            Pruned(session=ctx.session.session_id, entry=entry.id, targets=targets, reason=OUTGREW, condensed=True)
+        )
         ctx.session.notices.say(
             ELIDED,
-            elided(len(targets), by=BY_BUDGET),
-            summary=elision_summary(len(targets), by=BY_BUDGET),
+            condensed(len(targets), by=BY_BUDGET),
+            summary=condensed_summary(len(targets), by=BY_BUDGET),
         )
         # The elision is the second number a provider's prefix cache keys on: what the next prompt holds
         # has changed, and a key that did not move would claim a prefix nobody answered for.
@@ -1131,7 +1133,8 @@ class TurnRunner:
         if left > room:
             msg = (
                 f"this conversation still needs {left} tokens and this route holds {room}, even after "
-                f"putting {len(targets)} entries aside"
+                f"sending {counted(len(targets), 'result')} without their text. What was said in it is not dropped to "
+                f"make room, so the turn stops here"
             )
             raise _WalledError(msg, failure=Failure.LIMIT)
         return state, messages
@@ -1169,26 +1172,26 @@ class TurnRunner:
         room = asked.caps.context_window - asked.caps.max_output
         return max(0, room)
 
-    async def _put_aside(
+    async def _condensed(
         self,
         state: TurnState,
         *,
         room: int,
         size: int,
     ) -> tuple[tuple[Entry, AnyMessage], ...]:
-        """Which entries to put aside, and what they said: whole rounds, oldest first, to half the room.
+        """Which results stop travelling in full, taken whole rounds first, oldest first.
 
-        Read off the chain every time, because "what is still shown" is a fact
-        about the log: an earlier checkpoint already hid a stretch, and what this one may hide is what
-        that one left.
+        One rule, and it is the invariant this whole file is built on: **what a person said and what the
+        model answered are never taken out of a request.** A conversation that forgets its own words is
+        not a conversation, and no budget is a reason to have one. What may be shed is a result — the
+        largest thing in a window by an order of magnitude, and the one part of it the model has already
+        read — and it is shed by the row, with the log keeping every byte.
 
-        The target is half the room: a conversation pruned exactly to the edge
-        would be back at the wall within one answer, and every visit writes a row and moves a prefix.
+        Read off the chain every time, because "what is still sent" is a fact about the log: an earlier
+        condensation already took its results, and what this one may take is what that one left.
 
-        What each round is *measured* as is what the request would carry of it, which is the same
-        :func:`~plyngent.kernel.trail.trimmed` rule the projection applies: counting a thought the
-        request leaves out would free less than this promises, and the turn would end at the wall with a
-        prune behind it.
+        The target is half the room: a conversation taken exactly to the edge would be back at the wall
+        within one answer, and every visit writes a row and moves a prefix.
         """
         ctx = state.ctx
         rows = {row.id: row for row in await ctx.host.trail.entries(ctx.session.session_id)}
@@ -1198,15 +1201,19 @@ class TurnRunner:
             chain.append(rows[here])
             here = rows[here].begin_after
         hidden = {target for row in chain if isinstance(row.payload, Withheld) for target in row.payload.targets}
-        old = trimmed([(row.id, row.turn, row.payload) for row in reversed(chain)], ctx.host.trim_old_thinking)
+        taken_ids = {target for row in chain if isinstance(row.payload, Condensed) for target in row.payload.targets}
         wanted, freed = size - room // 2, 0
         taken: list[tuple[Entry, AnyMessage]] = []
         for round_ in _rounds(chain, hidden=hidden, skipping=ctx.turn_id):
             if freed >= wanted:
                 break
             for row, message in round_:
+                if not isinstance(message, Result) or row.id in taken_ids:
+                    continue
                 taken.append((row, message))
-                freed += self._measure(state, ((without_thinking(message) if row.id in old else message),))
+                freed += self._measure(state, (message,)) - self._measure(
+                    state, (replaced(message, text=condensed_text(len(message.text))),)
+                )
         return tuple(taken)
 
     def _transcript(

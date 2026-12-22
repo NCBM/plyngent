@@ -506,15 +506,21 @@ class Pruned(Answer, tag="pruned", frozen=True, kw_only=True):
     was on before would grow a branch that never saw the prune — and would be shown the very stretch the
     person just asked to stop seeing.
 
-    ``targets`` is what was hidden, in the order it was named, and ``reason`` is whatever the person gave.
+    ``targets`` is what was named, in the order it was named, and ``reason`` is whatever the person gave.
     Nothing was deleted: a turn pointed back at an older entry still reads those messages, which is the
     whole of "reversible" here.
+
+    ``condensed`` says which of the two acts this is: a row whose messages stopped being shown (a person
+    pruning), or a row whose results stopped travelling with their text (a budget making room). The second
+    takes nothing out of the conversation, so a screen that called it the first would be telling a person
+    their words were gone when they are not.
     """
 
     session: str = ""
     entry: str = ""
     targets: tuple[str, ...] = ()
     reason: str = ""
+    condensed: bool = False
 
 
 class PruneRefused(Answer, tag="prune-refused", frozen=True, kw_only=True):

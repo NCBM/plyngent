@@ -118,6 +118,34 @@ def elision_summary(hidden: int, *, by: str) -> str:
     return f"the person hid {entries}" if by != BY_BUDGET else f"{entries} put aside to fit the window"
 
 
+def condensed(results: int, *, by: str = BY_BUDGET) -> str:
+    """What a model is told when the results it read stopped travelling with their text.
+
+    The other half of a budget's act, and a different sentence from an elision on purpose: nothing anybody
+    said was taken away. What changed is the shape of a result — a line in place of its text, saying how
+    long it was — so a model knows the call above it did run, that the log has the whole of it, and that
+    the conversation it is reading is still all there.
+
+    ``by`` is the same fact as :func:`elided` takes: who asked for this. Only a budget does, and the
+    sentence says so when somebody else ever does.
+    """
+    said = counted(results, "result")
+    subject = f"{said} you were given are" if results != 1 else f"{said} you were given is"
+    why = "because it outgrew the room this route gives it" if by == BY_BUDGET else "by the person working with you"
+    return (
+        f"{subject} no longer sent in full {why}: a line in place of the text says how long it was, and the "
+        f"log keeps every character of it. Nothing that was said was taken away, so what you read below is "
+        f"the whole conversation."
+    )
+
+
+def condensed_summary(results: int, *, by: str = BY_BUDGET) -> str:
+    """The one line a person reads about the same act."""
+    said = counted(results, "result")
+    theirs = "its text" if results == 1 else "their text"
+    return f"the person sent {said} without {theirs}" if by != BY_BUDGET else f"{said} sent without {theirs}"
+
+
 def lost_terminals(gone: int) -> str:
     """What a model is told when the terminals it had were taken away by a broker being replaced.
 

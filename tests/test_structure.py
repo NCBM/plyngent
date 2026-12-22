@@ -75,6 +75,7 @@ from plyngent.kernel.trail import (
     SUMMARY_HEADING,
     AnyRecord,
     Attempt,
+    Condensed,
     Consent,
     Deleted,
     Dispatched,
@@ -1143,6 +1144,7 @@ def test_every_record_arrives_as_who_actually_spoke() -> None:
         Summary,
         Notice,
         Withheld,
+        Condensed,
         Attempt,
         Effect,
         Dispatched,
@@ -1160,8 +1162,9 @@ def test_every_record_arrives_as_who_actually_spoke() -> None:
     assert as_message(Notice()) is None, "a notice that stopped being true said nothing"
     assert [
         as_message(kind()) for kind in get_args(AnyRecord.__value__) if kind not in (AnyMessage, Summary, Notice)
-    ] == [None] * 10, (
-        "what a session knows, what it stopped showing, what became of a request, what one call left "
+    ] == [None] * 11, (
+        "what a session knows, what it stopped showing, what it stopped sending in full, what became of a "
+        "request, what one call left "
         "different, what was handed to a tool, what a person was asked, what a request cost, that a turn "
         "ended, a kept aside and a deletion are not things a model reads"
     )

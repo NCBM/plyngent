@@ -221,6 +221,35 @@ nowhere the model can reach.
 """
 
 
+CONDENSED_TAG = "condensed"
+"""The tag a condensation carries. Spelled here for the reason every tag here is."""
+
+
+class Condensed(Struct, tag=CONDENSED_TAG, frozen=True, kw_only=True):
+    """Tool output still in the log that no longer travels in a request in full.
+
+    The budget's own act, and the only one it is allowed: what a person said and what the model answered
+    stay in every request their round is still part of, because a conversation that forgets its own words
+    is not a conversation. A result is different in kind — a page of output or a file, the largest thing in
+    a window by an order of magnitude — and what the model needed from it is what it read when it was written.
+
+    ``targets`` are the entries whose text the projection replaces (:func:`condensed_text`). The bytes stay
+    in the log, so a person reads the whole of it and a branch taken from below the row reads it too.
+    """
+
+    targets: tuple[str, ...] = ()
+    reason: str = ""
+    by: str = BY_BUDGET
+
+
+def condensed_text(chars: int) -> str:
+    """What a model reads in place of a result's text: how much there was, and where it still is."""
+    return (
+        f"[{chars} characters of this result are kept in the log and no longer sent: the conversation "
+        f"outgrew the room this route gives it]"
+    )
+
+
 class Withheld(Struct, tag=WITHHELD_TAG, frozen=True, kw_only=True):
     """Entries a conversation has stopped showing a model, without taking them out of the log.
 
@@ -485,6 +514,7 @@ type AnyRecord = (
     | Summary
     | Notice
     | Withheld
+    | Condensed
     | Attempt
     | Effect
     | Dispatched
@@ -532,7 +562,17 @@ def as_message(record: AnyRecord) -> AnyMessage | None:
         return Note(text=record.text) if record.text else None
     if isinstance(
         record,
-        StateChange | Attempt | Withheld | Effect | Dispatched | Consent | Usage | TurnEnded | Promoted | Deleted,
+        StateChange
+        | Attempt
+        | Withheld
+        | Condensed
+        | Effect
+        | Dispatched
+        | Consent
+        | Usage
+        | TurnEnded
+        | Promoted
+        | Deleted,
     ):
         return None
     return record
