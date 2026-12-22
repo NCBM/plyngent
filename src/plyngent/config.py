@@ -86,7 +86,6 @@ from plyngent.kernel.turn import (
     DEFAULT_GOALS,
     DEFAULT_PLAN_WAIT_EDIT_SECONDS,
     DEFAULT_ROUNDS,
-    DEFAULT_TRUNCATION_CONTINUES,
     Turn,
 )
 from plyngent.kernel.workspace import WorkspaceConfig
@@ -271,10 +270,6 @@ class TurnFile(Struct, forbid_unknown_fields=True, kw_only=True):
     and a person who is not there is a no after this long, so a run nobody is watching is never waiting
     on a question that cannot be answered.
 
-    ``max_truncation_continues`` is how many times one turn asks again for an answer that stopped
-    mid-thought: an endpoint that keeps running out of room is one a turn may keep asking, and ``0`` is
-    "ask once and stop".
-
     ``retry_depth`` is how many times one turn is tried again after a failure the world may lift, and
     **a negative number is "until somebody stops it"** — no attempt is the last, and only a
     cancellation or the process going away ends the chain. It is therefore the one number here that is
@@ -292,7 +287,6 @@ class TurnFile(Struct, forbid_unknown_fields=True, kw_only=True):
     depth: Annotated[int, msgspec.Meta(ge=0)] = DEFAULT_DEPTH
     goal_depth: Annotated[int, msgspec.Meta(ge=0)] = DEFAULT_GOAL_DEPTH
     plan_wait_edit_seconds: Annotated[float, msgspec.Meta(gt=0)] = DEFAULT_PLAN_WAIT_EDIT_SECONDS
-    max_truncation_continues: Annotated[int, msgspec.Meta(ge=0)] = DEFAULT_TRUNCATION_CONTINUES
     retry_depth: int = DEFAULT_RETRY_DEPTH
     """Deliberately unbounded below: a negative depth is "keep trying until somebody stops it"."""
     trim_old_thinking: TrimOldThinking = TrimOldThinking.NO
@@ -307,7 +301,6 @@ class TurnFile(Struct, forbid_unknown_fields=True, kw_only=True):
             depth=self.depth,
             goal_depth=self.goal_depth,
             plan_wait_edit_seconds=self.plan_wait_edit_seconds,
-            truncation_continues=self.max_truncation_continues,
             retry_depth=self.retry_depth,
             trim_old_thinking=self.trim_old_thinking,
         )

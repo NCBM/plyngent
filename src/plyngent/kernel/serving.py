@@ -204,26 +204,6 @@ _KERNELS_OWN: dict[TurnKind, Refusal] = {
 ``Submit`` asking for the kind is refused with the reason that belongs to it.
 """
 
-RETRIED: frozenset[Failure] = frozenset({Failure.TIMEOUT, Failure.BUSY, Failure.STREAM, Failure.NETWORK, Failure.RATE})
-"""The kinds of trouble a whole turn is asked again for.
-
-Each is the world's answer: the endpoint was slow, it was busy, it is metering
-this caller, it stopped talking part-way, or the connection never carried the request there. A failure the
-same request would meet again — arguments, a key that was refused, a directory that is not there — is left
-where it is, because waiting changes none of them.
-
-``PROTOCOL`` is left with those on purpose: an answer this build could not read is its own trouble or a
-version the endpoint speaks and this build does not, and a second attempt says the same sentence a minute
-later. The transient half of a broken answer already has its own kind — a stream that stopped is
-``STREAM``, and a connection that went away is ``NETWORK``.
-"""
-
-NOT_RETRIED: frozenset[TurnKind] = frozenset({TurnKind.ASIDE, TurnKind.COMPACT})
-"""The turns a failure leaves alone, whatever kind of trouble it was: a summary row and a reading that
-writes nothing are answers of their own kind, and the turn a retry starts is an ordinary one that would
-neither summarize nor stay out of the history.
-"""
-
 
 class Serving:
     """One tree, as one connection sees it: what this client asked for there, and what happened said back.

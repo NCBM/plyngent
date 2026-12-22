@@ -82,13 +82,20 @@ def _gap(rung: int) -> float:
     return GAPS[rung] if rung < len(GAPS) else CAP
 
 
-RETRIED: frozenset[Failure] = frozenset({Failure.TIMEOUT, Failure.BUSY, Failure.STREAM, Failure.NETWORK, Failure.RATE})
+RETRIED: frozenset[Failure] = frozenset(
+    {Failure.TIMEOUT, Failure.BUSY, Failure.STREAM, Failure.NETWORK, Failure.RATE, Failure.LIMIT}
+)
 """The kinds of trouble a turn is asked again for, wherever it is asked.
 
 Each is the world's answer: the endpoint was slow, it was busy, it is metering this caller, it stopped
 talking part-way, or the connection never carried the request there. A failure the same request would meet
 again — arguments, a key that was refused, a directory that is not there — is left where it is, because
 waiting changes none of them.
+
+``LIMIT`` is here because an answer that ran out of room is the one the next request can finish: the
+same conversation asked again gives the model the sentence it was cut in the middle of, and a fresh
+answer starts with the room the last one spent. A request the endpoint refused as too large is the same
+kind in this set, and it is the one case the ladder spends without hope — the sentence says which.
 
 ``PROTOCOL`` is left with those on purpose: an answer this build could not read is its own trouble or a
 version the endpoint speaks and this build does not, and a second attempt says the same sentence a minute

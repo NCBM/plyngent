@@ -171,13 +171,6 @@ enough that a run nobody is watching is not sitting on a question that cannot be
 case is a client that will never say yes.
 """
 
-DEFAULT_TRUNCATION_CONTINUES = 2
-"""How many times one turn asks again for an answer that stopped mid-thought, unless
-`[turn] max_truncation_continues` says otherwise. Two, because a model cut at the same wall twice is
-one that will be cut a third time, and every further request costs what the first two did. ``0`` is
-"ask once and stop", which is the reading every other ``[turn]`` number gets from zero.
-"""
-
 NO_MORE_ROUNDS = "no more limit for this turn"
 """The two of the three answers to the round wall's question that are not another window: a person
 saying "this turn, no more counting" and a person saying "not any more". The words are the question's
@@ -210,8 +203,6 @@ class Turn:
     """The lowest group a plan may drive from, and ``0`` is the bottom one — a real answer here."""
     plan_wait_edit_seconds: float = DEFAULT_PLAN_WAIT_EDIT_SECONDS
     """How long one of plan mode's questions waits before it counts as a no."""
-    truncation_continues: int = DEFAULT_TRUNCATION_CONTINUES
-    """How many times one turn asks again after an answer that stopped mid-thought."""
     retry_depth: int = DEFAULT_RETRY_DEPTH
     """How many times one turn is tried again after a failure the world may lift, ``-1`` for ever."""
     trim_old_thinking: TrimOldThinking = TrimOldThinking.NO
@@ -231,7 +222,6 @@ class Turn:
             "depth": self.depth,
             "goal_depth": self.goal_depth,
             "plan_wait_edit_seconds": self.plan_wait_edit_seconds,
-            "truncation_continues": self.truncation_continues,
             "retry_depth": self.retry_depth,
             "trim_old_thinking": self.trim_old_thinking,
         }
@@ -489,8 +479,10 @@ class TurnRunner:
     setting, and a goal turn started afterwards begins with a fresh one.
     """
     _continued: int
-    """How many answers this turn has asked again for, after one that stopped mid-thought. The turn's own
-    count, like the round wall's, and the ceiling is `[turn] max_truncation_continues`.
+    """How many answers this turn has asked again for, after one that stopped mid-thought.
+
+    The count is the turn's, like the round wall's, and the ceiling is the same one every other request
+    this turn makes is held to: `[turn] retry_depth`.
     """
     _allowed: int | None
     _thought_said: bool
@@ -1386,11 +1378,12 @@ class TurnRunner:
         if reply.stop not in (Stop.LENGTH, Stop.PAUSED):
             return reply, False
         said = replaced(reply, calls=())
-        if not (reply.text.strip() or reply.thoughts):
+        if not reply.text.strip():
             return said, False
-        if self._continued >= self._ctx.host.truncation_continues:
+        depth = self._ctx.host.retry_depth
+        if not again(depth, self._tries):
             return said, False
-        self._continued += 1
+        self._tries += 1
         return said, True
 
     async def _cost(self, state: TurnState, reply: Reply, request: Request) -> None:
@@ -1461,21 +1454,38 @@ class TurnRunner:
         A kind the world may lift is the ladder's; a summary or an aside keeps the answer it got, because
         either is an answer of its own kind rather than a turn nobody could ask.
         """
-        ctx = state.ctx
         while True:
             try:
-                return await self.call(state, request)
+                reply = await self.call(state, request)
             except ModelFailed as unmet:
-                self._tries += 1
-                await self._attempted(state, unmet)
-                self._recorded = unmet
-                if unmet.failure not in RETRIED or ctx.kind in NOT_RETRIED:
-                    raise
-                if not again(ctx.host.retry_depth, self._tries):
-                    raise
-                waited = waiting(self._tries, asked=unmet.after)
-                paused = Paused(attempt=self._tries, seconds=waited, depth=ctx.host.retry_depth)
-                await self._pausing(ctx, paused, unmet.says)
+                await self._climbing(state, unmet)
+                continue
+            if reply.stop in (Stop.LENGTH, Stop.PAUSED) and not reply.text.strip():
+                self._show_thoughts(state, reply)
+                # An answer that ran out of room with nothing to continue from: the same request asked
+                # again is the whole of the retry, because there is no sentence here to carry on with.
+                await self._climbing(state, self._nothing_said(state, reply))
+                continue
+            return reply
+
+    async def _climbing(self, state: TurnState, unmet: ModelFailed) -> None:
+        """Write the attempt, then wait for the next one — or answer this failure, which ends the turn.
+
+        The attempt row comes first because it is the record of a request nobody answered, and the ladder
+        is the turn's: `[turn] retry_depth` counts how many of these one turn may write. The wait is under
+        the turn's own address, so a stop reaches it while it is being sat through.
+        """
+        ctx = state.ctx
+        await self._attempted(state, unmet)
+        self._recorded = unmet
+        if unmet.failure not in RETRIED or ctx.kind in NOT_RETRIED:
+            raise unmet
+        if not again(ctx.host.retry_depth, self._tries):
+            raise unmet
+        self._tries += 1
+        waited = waiting(self._tries, asked=unmet.after)
+        paused = Paused(attempt=self._tries, seconds=waited, depth=ctx.host.retry_depth)
+        await self._pausing(ctx, paused, unmet.says)
 
     async def _answered(self, state: TurnState, request: Request) -> Reply:
         """Every fragment of the answer said outward as it arrives, and then the answer itself.
@@ -1505,6 +1515,17 @@ class TurnRunner:
             return
         self._emit(AssistantDelta(session=session, turn=turn, text=piece.text))
 
+    def _show_thoughts(self, state: TurnState, reply: Reply) -> None:
+        ctx = state.ctx
+        thought = self._thought_said
+        self._thought_said = False
+        if not thought:
+            # A route that does not stream its thinking said none of it yet: what it thought is said here,
+            # in one piece each, so a person reads it whether or not the route could send it early.
+            for one in reply.thoughts:
+                if one.text:
+                    self._emit(AssistantThought(session=ctx.session.session_id, turn=ctx.turn_id, text=one.text))
+
     async def dispatch(self, state: TurnState, reply: Reply) -> TurnState:
         """Write what the model answered, then run every call it asked for, as one batch.
 
@@ -1520,14 +1541,7 @@ class TurnRunner:
         not an end, so the turn stops here saying the model answered nothing (:meth:`_nothing_said`).
         """
         ctx = state.ctx
-        thought = self._thought_said
-        self._thought_said = False
-        if not thought:
-            # A route that does not stream its thinking said none of it yet: what it thought is said here,
-            # in one piece each, so a person reads it whether or not the route could send it early.
-            for one in reply.thoughts:
-                if one.text:
-                    self._emit(AssistantThought(session=ctx.session.session_id, turn=ctx.turn_id, text=one.text))
+        self._show_thoughts(state, reply)
         if not reply.text.strip() and not reply.calls:
             raise self._nothing_said(state, reply)
         said = await self._append(state, Assistant(text=reply.text, calls=reply.calls, thoughts=reply.thoughts))

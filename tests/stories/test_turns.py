@@ -20,7 +20,7 @@ import pytest
 from plyngent.cli.policy import Policy
 from plyngent.kernel.catalog import RESIDENT
 from plyngent.kernel.failure import Failure
-from plyngent.kernel.model import Assistant, Call, Reply, Result, Stop, User
+from plyngent.kernel.model import Assistant, Call, Reply, Result, Stop, Thought, User
 from plyngent.kernel.trail import Attempt, Consent
 from plyngent.kernel.turn import Turn
 from plyngent.wire.ask import Selection
@@ -594,15 +594,49 @@ async def test_a_turn_stops_at_the_round_wall_and_says_both_numbers(story_with: 
 
 
 async def test_a_turn_asks_again_for_a_cut_answer_unless_it_was_told_not_to(story_with: Scripted) -> None:
-    """`[turn] max_truncation_continues` is a count of tries, and zero is the reading every other
-    `[turn]` number gives it: ask once, and the answer that ran out of room is the turn's last word.
+    """A cut answer is asked again, and `[turn] retry_depth` is the count every request here is held to:
+    zero is the reading every other `[turn]` number gives it, so the cut answer is the turn's last word.
     """
-    story = await story_with(Reply(text="half a sen", stop=Stop.LENGTH), turn=Turn(truncation_continues=0))
+    story = await story_with(Reply(text="half a sen", stop=Stop.LENGTH), turn=Turn(retry_depth=0))
 
     await story.type("say something long")
     await story.finished()
 
     assert len(story.requests()) == 1, "nothing was asked again"
+
+
+async def test_a_cut_answer_is_asked_again_and_what_it_said_stays(story_with: Scripted) -> None:
+    """The answer that ran out of room is kept, and the request after it is the same conversation: the model
+    reads the sentence it was cut in the middle of and finishes it.
+
+    The count is `[turn] retry_depth`, the same number every other request in a turn is held to, so the
+    ladder here is not a second setting: two cut answers and a whole one are three requests when the
+    depth allows two more.
+    """
+    cut = Reply(text="half a sen", stop=Stop.LENGTH)
+    story = await story_with(cut, cut, text("half a sentence, and then the rest"), turn=Turn(retry_depth=2))
+
+    await story.type("say something long")
+    await story.finished()
+
+    assert len(story.requests()) == 3, "the two cut answers and the one that finished the sentence"
+    shown = "\n".join(story.screen())
+    assert "half a sen" in shown and "and then the rest" in shown, shown
+    asked = [message.text for message in story.requests()[-1].messages if isinstance(message, Assistant)]
+    assert "half a sen" in asked, "the cut answer is in the history the next request reads"
+
+
+async def test_a_cut_answer_with_nothing_in_it_spends_the_same_ladder(story_with: Scripted) -> None:
+    """An answer that ran out of room and said nothing has no sentence to continue: the request is asked
+    again as it was, and ``limit`` is the kind it ends with when the ladder is spent."""
+    empty = Reply(text="", stop=Stop.LENGTH)
+    story = await story_with(empty, empty, turn=Turn(retry_depth=1))
+
+    await story.type("say something long")
+    await story.until("Turn 1 failed")
+
+    assert len(story.requests()) == 2, "one retry, which is what the depth allows"
+    assert "failed (limit)" in story.screen()[-1], f"and the end names the kind: {story.screen()!r}"
     assert "Turn 1 answer was cut short (length)" in story.screen()
 
 
@@ -610,6 +644,17 @@ async def test_a_turn_asks_again_for_a_cut_answer_unless_it_was_told_not_to(stor
 def short_retry(monkeypatch: pytest.MonkeyPatch) -> None:
     """Keep the real cancellable wait for stories that run through the retry."""
     monkeypatch.setattr("plyngent.kernel.retry.FIRST", 0.1)
+
+
+@pytest.mark.usefixtures("short_retry")
+async def test_thinking_alone_at_the_output_limit_retries_the_same_request(story_with: Scripted) -> None:
+    cut = Reply(text="", thoughts=(Thought(text="working"),), stop=Stop.LENGTH)
+    story = await story_with(cut, text("complete"), turn=Turn(retry_depth=1))
+    await story.type("finish")
+    await story.finished()
+    first, second = story.requests()
+    assert first.messages == second.messages == (User(text="finish"),)
+    assert "complete" in story.screen()
 
 
 @pytest.mark.usefixtures("short_retry")

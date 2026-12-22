@@ -197,8 +197,10 @@ async def test_a_paused_answer_is_asked_again_without_waiting(story_with: Script
 
 
 async def test_a_turn_asks_again_only_as_often_as_it_was_told(story_with: Scripted) -> None:
-    """Two continuations by default: an endpoint cut at the same wall three times ends the turn there."""
-    story = await story_with(*(Reply(text=f"part {number}", stop=Stop.LENGTH) for number in range(3)))
+    """`[turn] retry_depth` is the count for a cut answer too: two allows two continuations and no more."""
+    story = await story_with(
+        *(Reply(text=f"part {number}", stop=Stop.LENGTH) for number in range(3)), turn=Turn(retry_depth=2)
+    )
 
     await story.type("say something long")
     await story.finished()
@@ -231,7 +233,9 @@ async def test_an_answer_cut_before_it_said_anything_names_the_room_it_used(stor
     told — and the sentence carries the number that explains the shape: the answer used the whole room it
     was given, on something nobody can read.
     """
-    story = await story_with(Reply(stop=Stop.LENGTH, usage=Usage(prompt=20, completion=64)), routes=[_route("one")])
+    story = await story_with(
+        Reply(stop=Stop.LENGTH, usage=Usage(prompt=20, completion=64)), routes=[_route("one")], turn=Turn(retry_depth=0)
+    )
 
     await story.type("say something long")
     await story.until("Turn 1 failed")

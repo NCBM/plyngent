@@ -45,7 +45,6 @@ from plyngent.kernel.turn import (
     DEFAULT_GOALS,
     DEFAULT_PLAN_WAIT_EDIT_SECONDS,
     DEFAULT_ROUNDS,
-    DEFAULT_TRUNCATION_CONTINUES,
 )
 from plyngent.wire.ask import Severity
 from plyngent.wire.event import PersistProblem
@@ -1476,17 +1475,14 @@ def test_how_long_a_plan_question_waits_is_a_number_a_program_sets(tmp_path: Pat
         _ = config.load(_written(tmp_path, "[turn]\nplan_wait_edit_seconds = 0\n", "zero.toml"))
 
 
-def test_how_often_a_turn_asks_again_for_a_cut_answer_is_a_number_a_program_sets(tmp_path: Path) -> None:
-    """`[turn] max_truncation_continues` is a count of tries, and zero is a real answer: ask once."""
-    plain = config.load(_written(tmp_path, "", "none.toml")).turn
+def test_a_second_count_for_cut_answers_is_not_a_setting(tmp_path: Path) -> None:
+    """A cut answer is held to `[turn] retry_depth` like every other request, so the old key is a typo now.
 
-    assert plain.truncation_continues == DEFAULT_TRUNCATION_CONTINUES == 2
-
-    chosen = config.load(_written(tmp_path, "[turn]\nmax_truncation_continues = 0\n", "off.toml")).turn
-
-    assert chosen.truncation_continues == 0, "zero is a real answer: ask once and stop"
+    Refused with the file's own name in the sentence, which is the whole point of refusing an unknown key: a
+    number somebody meant to take effect must not be read as nothing.
+    """
     with pytest.raises(config.ConfigError, match="max_truncation_continues"):
-        _ = config.load(_written(tmp_path, "[turn]\nmax_truncation_continues = -1\n", "negative.toml"))
+        _ = config.load(_written(tmp_path, "[turn]\nmax_truncation_continues = 0\n", "gone.toml"))
 
 
 def test_how_deep_a_turn_retries_goes_below_zero_on_purpose(tmp_path: Path) -> None:

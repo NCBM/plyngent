@@ -42,7 +42,6 @@ from plyngent.kernel.turn import (
     DEFAULT_GOALS,
     DEFAULT_PLAN_WAIT_EDIT_SECONDS,
     DEFAULT_ROUNDS,
-    DEFAULT_TRUNCATION_CONTINUES,
 )
 from plyngent.kernel.workspace import Workspace, WorkspaceConfig
 from plyngent.kernel.writing import Persisting  # noqa: TC001 — a component's field annotation is resolved here
@@ -128,10 +127,6 @@ class Host(Component):
     # blocking. Without it, a plan set to ask before every write would wait forever on a client that
     # will never answer.
     plan_wait_edit_seconds: float
-    # How many times one turn asks again for an answer that stopped mid-thought. The count is the
-    # turn's, like the round wall's, and this is what a program is willing to spend on an endpoint that
-    # keeps running out of room.
-    truncation_continues: int
     # How many times one turn is tried again after a failure the world may lift. A negative number is
     # "until somebody stops it": only a cancellation or this process going away ends that chain.
     retry_depth: int
@@ -181,7 +176,6 @@ class Host(Component):
         goal_depth: int = DEFAULT_GOAL_DEPTH,
         subagents: Quota | None = None,
         plan_wait_edit_seconds: float = DEFAULT_PLAN_WAIT_EDIT_SECONDS,
-        truncation_continues: int = DEFAULT_TRUNCATION_CONTINUES,
         retry_depth: int = DEFAULT_RETRY_DEPTH,
         trim_old_thinking: TrimOldThinking = TrimOldThinking.NO,
         workspace_config: WorkspaceConfig | None = None,
@@ -201,7 +195,6 @@ class Host(Component):
         self.goal_depth = goal_depth
         self.nursery = Nursery(Quota() if subagents is None else subagents)
         self.plan_wait_edit_seconds = plan_wait_edit_seconds
-        self.truncation_continues = truncation_continues
         self.retry_depth = retry_depth
         self.trim_old_thinking = trim_old_thinking
         self.net = NetPolicy(assume_public=assume_public)
