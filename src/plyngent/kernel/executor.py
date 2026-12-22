@@ -50,6 +50,8 @@ from __future__ import annotations
 
 import asyncio
 import time
+import traceback
+from contextlib import suppress
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, cast, get_args, get_origin
 
@@ -58,7 +60,7 @@ import msgspec
 from plyngent.kernel.access import AccessMode
 from plyngent.kernel.cancel import Cancelled
 from plyngent.kernel.client import declared
-from plyngent.kernel.diagnostics import ToolTrace, record_tool
+from plyngent.kernel.diagnostics import ToolTrace, record_fault, record_tool
 from plyngent.kernel.env import Env
 from plyngent.kernel.failure import Failure
 from plyngent.kernel.file_decisions import FileDecisions, FileRule, Lifetime, shared_scopes
@@ -380,12 +382,20 @@ class ToolExecutor:
         """Ask about this call if its declarations say to, then run it — or answer the refusal."""
         spec, args = node.spec, node.args
         assert spec is not None, "a call with nothing to run is answered without reaching here"
-        rehearsed = self._rehearsed(ctx, node)
-        if rehearsed is not None:
-            return rehearsed
-        asked = time.monotonic_ns()
-        turned_down = await self._approve(ctx, node)
-        timing.approval = time.monotonic_ns() - asked
+        try:
+            rehearsed = self._rehearsed(ctx, node)
+            if rehearsed is not None:
+                return rehearsed
+            asked = time.monotonic_ns()
+            turned_down = await self._approve(ctx, node)
+            timing.approval = time.monotonic_ns() - asked
+        except Cancelled:
+            raise
+        except Exception as exc:  # noqa: BLE001 — a question nobody could answer is a result, not a dead turn
+            # The call never ran: what failed is this program's own way of putting it to somebody, and a
+            # client that cannot answer must not take the turn with it. The model is told which call it was
+            # waiting on, and it is told to ask again — nothing about the arguments was wrong.
+            return await self._faulted(ctx, Failure.BUSY, f"{spec.name} was not put to anybody", exc)
         if turned_down is not None:
             return turned_down
         reads, writes = _locks(node.held)
@@ -424,7 +434,28 @@ class ToolExecutor:
             # A tool is this program's own code and somebody else's program behind it, and either can
             # raise. What a person gets is that call's failure with its own words in it: an exception that
             # escaped here would take the turn down with it, and the model would never hear of the call.
-            return ToolResult.of(Failure.TOOL, f"{node.name} stopped: {type(exc).__name__}: {exc}")
+            return await self._faulted(ctx, Failure.TOOL, f"{node.name} stopped", exc)
+
+    async def _faulted(self, ctx: TurnCtx, failure: Failure, said: str, exc: Exception) -> ToolResult:
+        """One call's answer for a fault of this program, and the traceback kept beside the diagnostics.
+
+        The answer is what the model acts on, and the row is what a person reads afterwards: a tool that
+        raised is a bug worth finding, and a turn that is over is a place a stack cannot be printed. The
+        row is written first and never at the answer's expense — a store that is not there, or that will not
+        take the write, leaves the answer as it is.
+        """
+        path = getattr(ctx.host.trail, "debug_path", None)
+        if path is not None:
+            with suppress(Exception):
+                await record_fault(
+                    path,
+                    session=ctx.session.session_id,
+                    turn=ctx.turn_id,
+                    kind=type(exc).__name__,
+                    message=str(exc),
+                    traceback="".join(traceback.format_exception(exc)),
+                )
+        return ToolResult.of(failure, f"{said}: {type(exc).__name__}: {exc}")
 
     async def _versioned(
         self, ctx: TurnCtx, node: _Call, result: ToolResult, *, scope: Scope, accounted: bool = False

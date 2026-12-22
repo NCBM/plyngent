@@ -240,6 +240,65 @@ def _asked(address: str, tool: str, path: str) -> tuple[Segments, Call]:
     return (address,), Call(id=address, tool=tool, arguments=json.dumps({"path": path}))
 
 
+async def test_a_call_nobody_could_be_asked_about_is_that_calls_failure(tmp_path) -> None:
+    """The approval table is the client's half of a question, and a client that cannot answer is a call
+    that did not run — not a turn that dies with the name of nothing.
+
+    The answer says which call it was waiting on and that nothing about the arguments was wrong, and the
+    traceback goes in the debug store: a bug here is worth finding, and the turn being over is the one
+    place a stack cannot be printed.
+    """
+
+    class _Broken(_Session):
+        """A session whose approval table is a fault, which is what a client going wrong looks like here."""
+
+        class approvals:  # noqa: N801 — the name the executor reads off a session
+            @staticmethod
+            def needs(*_: object, **__: object) -> bool:
+                raise RuntimeError("the approval table went away")
+
+    async def writing(env: Env, args: object) -> ToolResult:
+        _ = (env, args)
+        return ToolResult.ok("wrote")
+
+    async def reading(env: Env, args: object) -> ToolResult:
+        _ = (env, args)
+        return ToolResult.ok("read it")
+
+    store = tmp_path / "debug.db"
+    context = cast(
+        "TurnCtx",
+        cast(
+            "object",
+            _Ctx(
+                _Host(Workspace(tmp_path), trail=_Trail(debug_path=store)),
+                session=_Broken(),
+            ),
+        ),
+    )
+    spec = ToolSpec(
+        name="write",
+        group=Group.FS,
+        args=_PathArgs,
+        run=writing,
+        uses=Res.PATHS,
+        mutates=Mutation.WORKSPACE,
+        roles={"path": Role.WRITE},
+    )
+    executor = ToolExecutor(ToolTable(ToolCatalog([spec, _holding("read", reading)])))
+
+    results = await executor.batch(context, [_asked("tool-1", "write", "a.txt"), _asked("tool-2", "read", "b.txt")])
+
+    assert [one.status for one in results] == [Status.FAILED, Status.OK], "the call beside it still ran"
+    assert results[0].failure is Failure.BUSY, "nothing about the arguments was wrong: asking again is the answer"
+    assert "write was not put to anybody: RuntimeError: the approval table went away" in results[0].summary
+
+    with sqlite3.connect(store) as db:
+        rows = db.execute("select kind, message, traceback from fault").fetchall()
+    assert [(kind, message) for kind, message, _ in rows] == [("RuntimeError", "the approval table went away")]
+    assert "Traceback (most recent call last)" in rows[0][2]
+
+
 async def test_a_tool_that_raises_is_that_calls_failure_and_not_a_dead_turn(tmp_path) -> None:
     """A handler is this program's code and somebody else's program behind it, and either can raise.
 
