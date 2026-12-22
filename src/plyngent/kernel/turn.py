@@ -28,6 +28,8 @@ installs one today.
 from __future__ import annotations
 
 import asyncio
+import traceback
+from contextlib import suppress
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Protocol
 
@@ -36,7 +38,7 @@ from msgspec.structs import replace as replaced
 from plyngent.kernel.budget import calibrated, estimate
 from plyngent.kernel.cancel import Cancelled
 from plyngent.kernel.deferral import Block, Deferral, decide
-from plyngent.kernel.diagnostics import Location, location
+from plyngent.kernel.diagnostics import Location, location, record_fault
 from plyngent.kernel.documents import picture_media
 from plyngent.kernel.failure import Failure
 from plyngent.kernel.model import (
@@ -548,11 +550,13 @@ class TurnRunner:
             reason = unmet.says
             after = unmet.after
             await self._attempted(state, unmet)
-        except Exception:
+        except Exception as exc:
             # A turn that raised is a bug, and the turn still has to stop being the session's live one:
             # every later `Submit` is refused while a turn is live, so a turn that vanished would take
-            # the session with it.
+            # the session with it. What it raised is said in the two places it can be read afterwards: a
+            # notice whose summary a person sees, and the traceback in the workspace's debug store.
             reason = FAILED
+            await self._faulted(state, exc)
             raise
         finally:
             ended = await self._closing(state, reason=reason, failure=failure)
@@ -855,6 +859,34 @@ class TurnRunner:
         )
         self._emit(Noticed(session=ctx.session.session_id, entry=entry.id, summary=pending.summary))
         return replace(state, cursor=entry.id)
+
+    async def _faulted(self, state: TurnState, exc: Exception) -> None:
+        """Say what a turn raised, and keep its traceback where a reader can find it later.
+
+        Both writes are best-effort and neither may replace the fault it is about: the turn is already on
+        its way out with *exc*, and a diagnostic that raised on the way would hide it.
+        """
+        ctx = state.ctx
+        summary = f"the turn stopped on a fault: {exc}"
+        with suppress(Exception):
+            entry = await ctx.host.trail.append(
+                ctx.session.session_id,
+                Notice(text="", summary=summary),
+                begin_after=state.cursor,
+                turn=ctx.turn_id,
+            )
+            self._emit(Noticed(session=ctx.session.session_id, entry=entry.id, summary=summary))
+        path = ctx.host.trail.debug_path
+        if path is not None:
+            with suppress(Exception):
+                await record_fault(
+                    path,
+                    session=ctx.session.session_id,
+                    turn=ctx.turn_id,
+                    kind=type(exc).__name__,
+                    message=str(exc),
+                    traceback="".join(traceback.format_exception(exc)),
+                )
 
     async def _ended(self, cursor: str | None, *, reason: str, failure: Failure | None) -> str:
         """Write down that this turn ended, and answer the entry a reader finds it at.

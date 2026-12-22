@@ -195,6 +195,27 @@ async def record_tool(trace: ToolTrace) -> None:
     )
 
 
+_FAULT_TABLE = """CREATE TABLE IF NOT EXISTS fault (
+    id TEXT PRIMARY KEY, session TEXT, turn INTEGER, at_ns INTEGER, kind TEXT,
+    message TEXT, traceback TEXT)"""
+
+
+async def record_fault(path: Path, *, session: str, turn: int, kind: str, message: str, traceback: str) -> None:
+    """Keep one turn's uncaught exception, traceback and all.
+
+    This is the record that outlives the terminal: a turn that raised ends with the word "the turn failed",
+    and the reason used to exist only in a stack this build was not allowed to print. It is written while
+    that turn is on its way out, and it never raises — a diagnostic that could replace the fault it
+    describes would be worse than none.
+    """
+    await _write(
+        path,
+        "INSERT INTO fault (id,session,turn,at_ns,kind,message,traceback) VALUES (?,?,?,?,?,?,?)",
+        (uuid4().hex, session, turn, time.monotonic_ns(), kind, message, traceback),
+        table=_FAULT_TABLE,
+    )
+
+
 @dataclass(slots=True)
 class Attempt:
     debug: Debug | None = None
