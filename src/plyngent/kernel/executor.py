@@ -420,6 +420,11 @@ class ToolExecutor:
             # A call that was stopped still left this process, so it still declares what it sent. The
             # handler normally records that, and a stopped call never gets as far as a result of its own.
             return ToolResult.of(Failure.LIMIT, "stopped", effects=_sent(spec, node.raw))
+        except Exception as exc:  # noqa: BLE001 — a handler that raised is a result, not a dead turn
+            # A tool is this program's own code and somebody else's program behind it, and either can
+            # raise. What a person gets is that call's failure with its own words in it: an exception that
+            # escaped here would take the turn down with it, and the model would never hear of the call.
+            return ToolResult.of(Failure.TOOL, f"{node.name} stopped: {type(exc).__name__}: {exc}")
 
     async def _versioned(
         self, ctx: TurnCtx, node: _Call, result: ToolResult, *, scope: Scope, accounted: bool = False

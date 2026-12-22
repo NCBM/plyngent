@@ -417,6 +417,17 @@ class TurnEnd:
     """
 
 
+def faulted(running: tuple[str, ...], exc: BaseException) -> str:
+    """What a person reads about a turn that raised, naming the calls that were in flight.
+
+    The name is the whole of what a person can act on: "the turn failed" says nothing about where, and a
+    call that was running is the one place to look. Each tool is named once, in the order the answer asked
+    for them, because a batch of one tool four times is not four facts.
+    """
+    during = f" during {', '.join(dict.fromkeys(running))}" if running else ""
+    return f"the turn stopped on a fault{during}: {exc}"
+
+
 class Giving(Protocol):
     """What one tree gives a round: the table to use, and the one thing a turn waits for first.
 
@@ -486,6 +497,7 @@ class TurnRunner:
         self._continued = 0
         self._allowed = ctx.host.rounds or None
         self._thought_said = False
+        self._running: tuple[str, ...] = ()
 
     async def run(self, text: str, *, paused: Paused | None = None) -> TurnEnd:
         """Run the turn to its end, which is an answer, a refusal, or somebody stopping it.
@@ -867,7 +879,7 @@ class TurnRunner:
         its way out with *exc*, and a diagnostic that raised on the way would hide it.
         """
         ctx = state.ctx
-        summary = f"the turn stopped on a fault: {exc}"
+        summary = faulted(self._running, exc)
         with suppress(Exception):
             entry = await ctx.host.trail.append(
                 ctx.session.session_id,
@@ -1488,7 +1500,13 @@ class TurnRunner:
         # that says which calls it had started.
         for call in reply.calls:
             said = await self._append(said, Dispatched(turn=ctx.turn_id, call=call.id, kind=str(ctx.kind)))
-        results = await self._executor.batch(ctx, asked)
+        # Named before the first handler runs, because a fault in one of them is a sentence a person
+        # reads: which call was in flight is the one thing that says where to look.
+        self._running = tuple(call.tool for call in reply.calls)
+        try:
+            results = await self._executor.batch(ctx, asked)
+        finally:
+            self._running = ()
         for call, result in zip(reply.calls, results, strict=True):
             said = await self._changed(said, call, result)
             text = render(result)

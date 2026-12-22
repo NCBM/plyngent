@@ -160,12 +160,20 @@ async def _arriving(env: Env, group: str) -> ToolResult:
         return ToolResult.of(Failure.TIMEOUT, f"{group} did not come up in its time; ask again if you still need it")
     except Exception as exc:  # noqa: BLE001 — a provider that failed is a result
         return ToolResult.of(Failure.BUSY, f"{group} could not be brought up: {exc}. Ask again if you still need it")
-    shown = await env.session_state.disclose([group])
-    if not shown:
-        # The group was disclosed in an earlier process or an earlier round, so the row that shows it is
-        # already in the log — but the tool block moved just now, and the count is what says so.
-        _ = await env.session_state.notice_tools()
-    _ = await env.session_state.host.trail.snapshot(env.session)
+    try:
+        shown = await env.session_state.disclose([group])
+        if not shown:
+            # The group was disclosed in an earlier process or an earlier round, so the row that shows it is
+            # already in the log — but the tool block moved just now, and the count is what says so.
+            _ = await env.session_state.notice_tools()
+        _ = await env.session_state.host.trail.snapshot(env.session)
+    except Exception as exc:  # noqa: BLE001 — the group is up; what failed is the record of it
+        # The provider is up, and the row that shows the group to this conversation is what failed. An
+        # exception from here would abort the turn over bookkeeping, so it is answered as one more
+        # reason the group is not usable yet, and asking again writes the row.
+        return ToolResult.of(
+            Failure.BUSY, f"{group} came up, and this conversation could not keep the record of it: {exc}"
+        )
     names = ", ".join(spec.name for spec in arrived.specs)
     said = f"{group} is up: {counted(len(arrived.specs), 'tool')}"
     if names:

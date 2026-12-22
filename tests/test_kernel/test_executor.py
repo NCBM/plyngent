@@ -240,6 +240,33 @@ def _asked(address: str, tool: str, path: str) -> tuple[Segments, Call]:
     return (address,), Call(id=address, tool=tool, arguments=json.dumps({"path": path}))
 
 
+async def test_a_tool_that_raises_is_that_calls_failure_and_not_a_dead_turn(tmp_path) -> None:
+    """A handler is this program's code and somebody else's program behind it, and either can raise.
+
+    An exception out of here used to take the turn down with it: the model never heard of the call, and a
+    person got one word about a turn that failed. What it reads now is the call's own failure, with the
+    exception's words in it.
+    """
+
+    async def burst(env: Env, args: object) -> ToolResult:
+        _ = (env, args)
+        raise RuntimeError("the provider went away")
+
+    async def calm(env: Env, args: object) -> ToolResult:
+        _ = (env, args)
+        return ToolResult.ok("read it")
+
+    executor = ToolExecutor(ToolTable(ToolCatalog([_holding("burst", burst), _holding("calm", calm)])))
+
+    results = await executor.batch(
+        _ctx(tmp_path), [_asked("tool-1", "burst", "a.txt"), _asked("tool-2", "calm", "b.txt")]
+    )
+
+    assert [one.status for one in results] == [Status.FAILED, Status.OK], "the call beside it still ran"
+    assert results[0].failure is Failure.TOOL, "a tool that raised is a tool that failed"
+    assert "RuntimeError: the provider went away" in results[0].summary, "and it says what it raised"
+
+
 async def test_two_calls_that_read_different_files_are_in_their_handlers_together(tmp_path) -> None:
     """Each handler waits for the other, so this passes only if the batch ran both at the same time."""
     mine, theirs = asyncio.Event(), asyncio.Event()
