@@ -318,6 +318,9 @@ class Retrying(Event, tag="retrying", frozen=True, kw_only=True):
     turn: int = 0
     attempt: int = 0
     delay: float = 0.0
+    says: str = ""
+    """What the endpoint said, in its own words. The turn does not end here any more, so this line is the
+    only place a person reads why the request is being made again."""
     depth: int = 0
 
 

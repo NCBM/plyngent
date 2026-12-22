@@ -622,17 +622,15 @@ async def test_a_failure_the_world_may_lift_is_asked_again_after_a_wait(story_wi
     story = await story_with(Failing(Failure.BUSY, "local answered 429: slow down"), text("it worked"))
 
     await story.type("a thought")
-    await story.until("Turn 2 auto-retry 1/4 in 0.1s")
-    await story.finished(2, patience=15)
+    await story.until("Turn 1 auto-retry 1/4 in 0.1s")
+    await story.finished(1, patience=15)
 
     assert story.screen() == (
         "Turn 1 started (chat)",
-        "Turn 1 failed (busy): local answered 429: slow down",
-        "Turn 2 started (retry)",
-        "Turn 2 auto-retry 1/4 in 0.1s",
+        "Turn 1 auto-retry 1/4 in 0.1s (local answered 429: slow down)",
         "it worked",
-        "Turn 2 finished",
-    ), "the failure, the retry and the wait it sits through, in the order a person reads them"
+        "Turn 1 finished",
+    ), "the turn stays open: the wait it sits through, the answer, and its own end"
     first, second = story.requests()
     assert first.messages == second.messages, "the retry adds no line of its own"
 
@@ -649,10 +647,10 @@ async def test_a_connection_the_wire_dropped_is_asked_again(story_with: Scripted
     )
 
     await story.type("a thought")
-    await story.until("Turn 2 auto-retry 1/4 in 0.1s")
-    await story.finished(2, patience=15)
+    await story.until("Turn 1 auto-retry 1/4 in 0.1s")
+    await story.finished(1, patience=15)
 
-    assert "Turn 1 failed (network): local could not be reached: connection reset" in story.screen()
+    assert "Turn 1 auto-retry 1/4 in 0.1s (local could not be reached: connection reset)" in story.screen()
     assert "it worked" in story.screen(), "the second attempt is the one that answered"
 
 
@@ -673,8 +671,8 @@ async def test_a_retry_does_not_make_a_call_that_already_ran(story_with: Scripte
 
     await story.type("leave a note")
     await story.answer("y")
-    await story.until("Turn 2 auto-retry 1/4 in 0.1s")
-    await story.finished(2, patience=15)
+    await story.until("Turn 1 auto-retry 1/4 in 0.1s")
+    await story.finished(1, patience=15)
 
     assert (story.workspace / "count.txt").read_text() == "one\n", "the command ran once"
     assert len(story.questions()) == 1, "and the same call was not put to the person again"
@@ -693,28 +691,30 @@ async def test_a_rate_limit_is_waited_out_as_long_as_the_endpoint_asked(story_wi
     story = await story_with(Failing(Failure.RATE, "local answered 429: slow down", after=90.0), text("it worked"))
 
     await story.type("a thought")
-    await story.until("Turn 2 auto-retry 1/4 in 90s")
+    await story.until("Turn 1 auto-retry 1/4 in 90s")
     await story.press("ctrl-c")
-    await story.until("Turn 2 finished: you stopped it")
+    await story.until("Turn 1 finished: you stopped it")
 
-    assert "Turn 2 auto-retry 1/4 in 90s" in story.screen(), "the endpoint's number, and not the ladder's five"
+    assert "Turn 1 auto-retry 1/4 in 90s (local answered 429: slow down)" in story.screen(), (
+        "the endpoint's number, and not the ladder's five"
+    )
 
 
 async def test_a_stop_during_the_wait_ends_the_turn_before_it_asks(story_with: Scripted) -> None:
     """The wait sits inside the retried turn, so a stop reaches it and nothing is asked again.
 
-    A wait spent between two turns would be a wait nobody can stop: cancelling an address only reaches
-    the turn that owns it, and the turn has to exist first.
+    A wait spent anywhere but under the turn's own address would be a wait nobody can stop: cancelling
+    reaches the turn that owns it, and this is that turn's.
     """
     story = await story_with(Failing(Failure.TIMEOUT, "local had not answered"), text("it worked"))
 
     await story.type("a thought")
-    await story.until("Turn 2 auto-retry 1/4 in 5s")
+    await story.until("Turn 1 auto-retry 1/4 in 5s")
     await story.press("ctrl-c")
-    await story.until("Turn 2 finished: you stopped it")
+    await story.until("Turn 1 finished: you stopped it")
 
-    assert story.screen()[-1] == "Turn 2 finished: you stopped it", "the wait was where the stop landed"
-    assert "Turn 2 started (retry)" in story.screen(), "the retried turn was up, and is what was stopped"
+    assert story.screen()[-1] == "Turn 1 finished: you stopped it", "the wait was where the stop landed"
+    assert "Turn 1 started (chat)" in story.screen(), "the turn that was stopped is the one that asked"
     assert len(story.requests()) == 1, "no request was made under it"
 
 

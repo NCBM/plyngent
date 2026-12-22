@@ -23,6 +23,7 @@ from plyngent.kernel.lm import Caps
 from plyngent.kernel.lm.route import ModelEntry, Route
 from plyngent.kernel.model import Assistant, Call, Note, Picture, Reply, Result, Stop, Usage, User
 from plyngent.kernel.trail import NOTICE_MARKER, Attempt, StateChange
+from plyngent.kernel.turn import Turn
 from plyngent.wire.command import SetModel
 from plyngent_creative.model import Failing, ScriptedModel, calling, text
 from tests.loopback import listed
@@ -368,7 +369,9 @@ async def test_a_stream_that_stopped_early_says_the_same_call_may_work(story_wit
     That is a different fact from "the request was written wrong", and it is the one a retry decides
     on: the world may fix this, so the next move is the same call.
     """
-    story = await story_with(Failing(Failure.STREAM, "the stream ended before its last frame"))
+    story = await story_with(
+        Failing(Failure.STREAM, "the stream ended before its last frame"), turn=Turn(retry_depth=0)
+    )
 
     await story.type("a thought")
     await story.until("Turn 1 failed")
@@ -407,6 +410,7 @@ async def test_a_failed_attempt_is_a_row_a_restart_can_read(tmp_path: Path) -> N
         routes=[_route("one"), _route("two")],
         route="one",
         journal=journal,
+        turn=Turn(retry_depth=0),
     )
     try:
         await first.type("a thought")

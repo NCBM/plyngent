@@ -1657,8 +1657,11 @@ def _asking(event: _Asked) -> tuple[_Row, ...]:
         case AnswerCut(session=session, turn=turn, reason=reason):
             said = _CUT_SHORT.get(reason, f"stopped early ({reason})")
             return ((session, Shown(f"Turn {turn} answer {said}", "usage")),)
-        case Retrying(session=session, turn=turn, attempt=attempt, delay=seconds, depth=depth):
-            return ((session, Shown(f"Turn {turn} auto-retry {_retries(attempt, depth)} in {seconds:g}s", "usage")),)
+        case Retrying(session=session, turn=turn, attempt=attempt, delay=seconds, depth=depth, says=says):
+            why = f" ({says})" if says else ""
+            return (
+                (session, Shown(f"Turn {turn} auto-retry {_retries(attempt, depth)} in {seconds:g}s{why}", "usage")),
+            )
         case _ as never:
             assert_never(never)
 

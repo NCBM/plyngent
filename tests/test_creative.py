@@ -82,16 +82,22 @@ async def test_a_turn_the_kernel_refused_is_not_a_turn_that_finished(tmp_path: P
     assert [one.reason for one in said if isinstance(one, TurnRefused)] == [Refusal.NO_MODEL]
 
 
-async def test_a_reply_that_breaks_part_way_is_the_pieces_and_then_the_failure(tmp_path: Path) -> None:
+async def test_a_reply_that_breaks_part_way_is_the_pieces_and_then_the_failure(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """An endpoint that times out mid-answer says part of a sentence and then stops, and both are seen.
 
     What a listener read is the fragments that arrived; what the turn stands behind is the failure, so the
     turn ends with it and nothing claims the answer was whole.
     """
+    # The ladder is the turn's now, so five identical failures are what it takes to spend it, and the
+    # spacing is flattened: what this asserts is that the last failure is the turn's, not how long it waits.
+    monkeypatch.setattr("plyngent.kernel.retry.FIRST", 0.01)
+    monkeypatch.setattr("plyngent.kernel.retry.GAPS", (0.0,) * 7)
     run = await Run.open(
         tmp_path / "workspace",
         model=ScriptedModel(
-            [Cut(pieces=("half ", "an answer"), failure=Failure.TIMEOUT, says="the endpoint stopped")],
+            [Cut(pieces=("half ", "an answer"), failure=Failure.TIMEOUT, says="the endpoint stopped")] * 5
         ),
         journal=tmp_path / "journal.db",
     )
@@ -103,7 +109,8 @@ async def test_a_reply_that_breaks_part_way_is_the_pieces_and_then_the_failure(t
     finally:
         await run.close()
 
-    assert [one.text for one in said if isinstance(one, AssistantDelta)] == ["half ", "an answer"]
+    said_pieces = {one.text for one in said if isinstance(one, AssistantDelta)}
+    assert said_pieces == {"half ", "an answer"}, "each attempt says the same half sentence, and no more"
     assert [one.failure for one in said if isinstance(one, TurnFinished)] == [str(Failure.TIMEOUT)]
 
 

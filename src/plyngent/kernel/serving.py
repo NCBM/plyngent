@@ -70,7 +70,6 @@ from plyngent.kernel.notices import (
 )
 from plyngent.kernel.paths import display, normalize
 from plyngent.kernel.providing import Brought, Tools
-from plyngent.kernel.retry import again, waiting
 from plyngent.kernel.running import TooManyTurns
 from plyngent.kernel.session import Session
 from plyngent.kernel.space import point, unpoint
@@ -80,7 +79,6 @@ from plyngent.kernel.trail import (
     BY_PERSON,
     DELETED_TAG,
     TURN_ENDED_TAG,
-    Attempt,
     Summary,
     TurnEnded,
     Withheld,
@@ -89,7 +87,7 @@ from plyngent.kernel.trail import (
     transcript,
 )
 from plyngent.kernel.trail import Deleted as DeletedRecord
-from plyngent.kernel.turn import FAILED, UNENDED, Paused, TurnEnd, TurnRunner, mend
+from plyngent.kernel.turn import FAILED, UNENDED, TurnEnd, TurnRunner, mend
 from plyngent.kernel.workspace import MAX_TREES, Workspace
 from plyngent.wire.command import (
     Cancel,
@@ -1704,83 +1702,20 @@ class Serving:
         write to.
 
         The chain is here, because this is where a turn is *started*: a goal turn
-        is one more turn, with its own address, its own cost and its own end row. A retry is the other
-        kind of link, and it comes first: a turn that could not reach the model is asked again before
-        anything reads what it left, and a plan that was waiting on it is not switched off by a failure
-        the world may lift.
+        is one more turn, with its own address, its own cost and its own end row. A retry is not a link:
+        a turn asks its own request again until the ladder is spent (:meth:`TurnRunner.run`), so the chain
+        a person watches is turns, and the failures inside one of them stay inside it.
         """
-        paused: Paused | None = None
         while True:
             runner = TurnRunner(turned, giving=self)
             try:
-                end = await runner.run(text, paused=paused)
+                end = await runner.run(text)
             except Exception:  # noqa: BLE001 — a turn's failure is reported as an event
                 return
-            retried = await self._retried(turned, end)
-            if retried is not None:
-                turned, text, paused = retried
-                continue
             following = await self._following(turned, end)
             if following is None:
                 return
             turned, text = following, ""
-
-    async def _retried(self, turned: TurnCtx, end: TurnEnd) -> tuple[TurnCtx, str, Paused] | None:
-        """The turn a failure asks for, when the world is what failed, and how long it waits first.
-
-        Five kinds are tried again, and each is the world's answer: an endpoint
-        that timed out, one that was busy, one that is metering this caller, a stream that stopped early, and
-        a connection that never carried the request. What is left is left where it is — a turn somebody
-        stopped is an end of its own, a request written wrong meets the same refusal however often it is
-        sent, and an answer nobody here could read is this build and the endpoint's version disagreeing
-        and not a moment passing.
-
-        An aside and a compaction are left alone whatever the trouble was: the turn a retry starts asks the
-        chain an ordinary question, which is neither the summary a compaction owes the log nor a reading
-        that writes nothing.
-
-        The wait is the ladder's, and the endpoint's own number wins when it asked for more: a meter that
-        says sixty seconds knows something the ladder does not. It is capped like every other wait here,
-        because a number the other side chose is still a number this side waits out.
-
-        How deep the run already is comes off the log, and not out of a session: the attempts at the
-        tail of the chain are the turns that were asked and got nothing, so a kernel restarted halfway
-        up the ladder carries on from where the last process left it, and ``/trajectory`` answers "how
-        many times was this tried" without a second bookkeeping place.
-
-        A turn that cannot be started at all — an entry that is gone, this process at its ceiling — is
-        the same answer as no retry: nothing is said and nothing is queued.
-        """
-        if end.failure not in RETRIED or turned.kind in NOT_RETRIED:
-            return None
-        session = turned.session
-        made = await self._attempts(session)
-        if not again(turned.host.retry_depth, made - 1):
-            return None
-        try:
-            started = await session.begin_turn(asker=turned.asker, begin_after=end.ends_at, kind=TurnKind.RETRY)
-        except ValueError, TooManyTurns:
-            return None
-        waited = waiting(made, asked=end.after)
-        return started, "", Paused(attempt=made, seconds=waited, depth=turned.host.retry_depth)
-
-    async def _attempts(self, session: Session) -> int:
-        """How many turns in a row have been asked and got no answer, read off the log's tail.
-
-        An attempt is a root, written beside the conversation, so the tail is where
-        the count lives: after the last turn that ran to its own end, every attempt belongs to the run
-        of failures this one is part of. Reading it costs one pass over the log and remembers nothing,
-        which is what makes the number survive a restart.
-        """
-        count = 0
-        for row in reversed(await session.host.trail.entries(session.session_id)):
-            if isinstance(row.payload, Attempt):
-                count += 1
-            elif isinstance(row.payload, TurnEnded) and row.payload.reason:
-                continue
-            else:
-                break
-        return count
 
     async def _following(self, turned: TurnCtx, end: TurnEnd) -> TurnCtx | None:
         """The turn a goal asks for, or ``None`` when nothing should be started.

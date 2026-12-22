@@ -66,7 +66,7 @@ from plyngent.kernel.notices import (
     lost_terminals_summary,
 )
 from plyngent.kernel.render import render
-from plyngent.kernel.retry import DEFAULT_RETRY_DEPTH
+from plyngent.kernel.retry import DEFAULT_RETRY_DEPTH, RETRIED, again, waiting
 from plyngent.kernel.running import DEFAULT_RUNNING
 from plyngent.kernel.toolresult import OUTCOMES, Status, ToolResult
 from plyngent.kernel.trail import (
@@ -428,6 +428,14 @@ def faulted(running: tuple[str, ...], exc: BaseException) -> str:
     return f"the turn stopped on a fault{during}: {exc}"
 
 
+NOT_RETRIED: frozenset[TurnKind] = frozenset({TurnKind.ASIDE, TurnKind.COMPACT})
+"""The turns a failure leaves alone, whatever kind of trouble it was.
+
+A summary row and a reading that writes nothing are answers of their own kind, and asking them again
+would neither summarize nor stay out of the history: the same request asked twice is the same answer.
+"""
+
+
 class Giving(Protocol):
     """What one tree gives a round: the table to use, and the one thing a turn waits for first.
 
@@ -498,8 +506,13 @@ class TurnRunner:
         self._allowed = ctx.host.rounds or None
         self._thought_said = False
         self._running: tuple[str, ...] = ()
+        self._tries: int = 0
+        self._recorded: ModelFailed | None = None
+        """The last failure whose attempt row is already written, so the end does not write a second one."""
+        """How many requests this turn made that were never answered. The turn's own count, so the ladder
+        it climbs is the turn's: `[turn] retry_depth` says how many more this one may make."""
 
-    async def run(self, text: str, *, paused: Paused | None = None) -> TurnEnd:
+    async def run(self, text: str) -> TurnEnd:
         """Run the turn to its end, which is an answer, a refusal, or somebody stopping it.
 
         The three ends are all one path: the rounds leave when an answer asked for nothing and was not
@@ -528,7 +541,7 @@ class TurnRunner:
             if ctx.kind is TurnKind.COMPACT:
                 state = await self._summarized(state)
             else:
-                state = await self._opening(state, text, paused)
+                state = await self._opening(state, text)
                 await self._based(state)
                 while True:
                     await self._walled(state)
@@ -537,7 +550,7 @@ class TurnRunner:
                     await self._arrived(state)
                     state = await self._told(state)
                     state, request = await self.assemble(state)
-                    reply = await self.call(state, request)
+                    reply = await self._tried(state, request)
                     reply, again = self._unfinished(reply)
                     state = await self.dispatch(state, reply)
                     state, steered = await self._steered(state)
@@ -561,7 +574,8 @@ class TurnRunner:
             failure = unmet.failure
             reason = unmet.says
             after = unmet.after
-            await self._attempted(state, unmet)
+            if unmet is not self._recorded:
+                await self._attempted(state, unmet)
         except Exception as exc:
             # A turn that raised is a bug, and the turn still has to stop being the session's live one:
             # every later `Submit` is refused while a turn is live, so a turn that vanished would take
@@ -574,15 +588,13 @@ class TurnRunner:
             ended = await self._closing(state, reason=reason, failure=failure)
         return TurnEnd(ends_at=ended, acted=self._calls > 0, reason=reason, failure=failure, after=after)
 
-    async def _opening(self, state: TurnState, text: str, paused: Paused | None) -> TurnState:
+    async def _opening(self, state: TurnState, text: str) -> TurnState:
         """What a turn that talks does before its first round: wait when it is a retry, and write the line.
 
         A goal turn and a retry have no line of their own — nobody said anything new — so what they are
         asked to do lives in the prompt and in the chain they continue. Everything else is a person
         speaking, which is one row.
         """
-        if paused is not None:
-            await self._pausing(state.ctx, paused)
         if state.ctx.kind in (TurnKind.GOAL, TurnKind.RETRY):
             return state
         return await self._append(state, User(text=text))
@@ -611,7 +623,7 @@ class TurnRunner:
         )
         return ended
 
-    async def _pausing(self, ctx: TurnCtx, paused: Paused) -> None:
+    async def _pausing(self, ctx: TurnCtx, paused: Paused, says: str = "") -> None:
         """Say how long the next attempt waits, and sit through it where a stop can reach it.
 
         The wait is the turn's own, addressed like everything else under it, so ``Ctrl+G`` and
@@ -625,6 +637,7 @@ class TurnRunner:
                 attempt=paused.attempt,
                 delay=paused.seconds,
                 depth=paused.depth,
+                says=says,
             ),
         )
         await ctx.cancel.scope(ctx.turn_address()).guard(asyncio.sleep(paused.seconds))
@@ -1436,6 +1449,33 @@ class TurnRunner:
                 cached=usage.cached,
             ),
         )
+
+    async def _tried(self, state: TurnState, request: Request) -> Reply:
+        """Ask, and ask again while the trouble is the world's and the ladder has a rung left.
+
+        A turn asked again from inside costs the conversation no boundary at all: the failed request wrote
+        an attempt and nothing else, the wait is sat through under this turn's own cancellation, and the
+        request is the one that was already built. Only the last failure ends the turn, and that end is
+        where a person reads what became of it.
+
+        A kind the world may lift is the ladder's; a summary or an aside keeps the answer it got, because
+        either is an answer of its own kind rather than a turn nobody could ask.
+        """
+        ctx = state.ctx
+        while True:
+            try:
+                return await self.call(state, request)
+            except ModelFailed as unmet:
+                self._tries += 1
+                await self._attempted(state, unmet)
+                self._recorded = unmet
+                if unmet.failure not in RETRIED or ctx.kind in NOT_RETRIED:
+                    raise
+                if not again(ctx.host.retry_depth, self._tries):
+                    raise
+                waited = waiting(self._tries, asked=unmet.after)
+                paused = Paused(attempt=self._tries, seconds=waited, depth=ctx.host.retry_depth)
+                await self._pausing(ctx, paused, unmet.says)
 
     async def _answered(self, state: TurnState, request: Request) -> Reply:
         """Every fragment of the answer said outward as it arrives, and then the answer itself.

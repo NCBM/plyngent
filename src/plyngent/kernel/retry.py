@@ -16,6 +16,8 @@ nothing here holds any.
 
 from __future__ import annotations
 
+from plyngent.kernel.failure import Failure
+
 DEFAULT_RETRY_DEPTH = 4
 """How many times a turn is retried, unless `[turn] retry_depth` says otherwise.
 
@@ -78,3 +80,18 @@ def waiting(attempt: int, *, asked: float | None = None) -> float:
 def _gap(rung: int) -> float:
     """The spacing that stands between the attempts of rung *rung*, zero being the first pattern."""
     return GAPS[rung] if rung < len(GAPS) else CAP
+
+
+RETRIED: frozenset[Failure] = frozenset({Failure.TIMEOUT, Failure.BUSY, Failure.STREAM, Failure.NETWORK, Failure.RATE})
+"""The kinds of trouble a turn is asked again for, wherever it is asked.
+
+Each is the world's answer: the endpoint was slow, it was busy, it is metering this caller, it stopped
+talking part-way, or the connection never carried the request there. A failure the same request would meet
+again — arguments, a key that was refused, a directory that is not there — is left where it is, because
+waiting changes none of them.
+
+``PROTOCOL`` is left with those on purpose: an answer this build could not read is its own trouble or a
+version the endpoint speaks and this build does not, and a second attempt says the same sentence a minute
+later. The transient half of a broken answer already has its own kind — a stream that stopped is
+``STREAM``, and a connection that went away is ``NETWORK``.
+"""
