@@ -32,7 +32,6 @@ from plyngent.kernel.model import Assistant, Call, Note, Result, Thought, User
 from plyngent.kernel.toolspec import Posture, Remember
 from plyngent.kernel.trail import (
     BY_BUDGET,
-    BY_PERSON,
     NOTICE_MARKER,
     Condensed,
     Effect,
@@ -654,19 +653,19 @@ async def test_a_conversation_gathers_a_fold_every_few_rows(tmp_path) -> None:
         await trail.close()
 
 
-async def test_a_prune_writes_a_fold_at_once(tmp_path) -> None:
-    """A prune is the other boundary: what a model is shown just changed, and the next open should not
-    walk back over what it no longer shows.
+async def test_a_condensation_writes_a_fold_at_once(tmp_path) -> None:
+    """A condensation is the other boundary: what a model is sent just changed, and the next open should not
+    walk back over rows it already knows the shape of.
     """
     path = tmp_path / "journal.db"
     trail = SqliteTrail(path, checkpoint_rows=1000)
     await trail.open()
     try:
-        said = await trail.append("main", User(text="one"))
-        _ = await trail.append("main", Withheld(targets=(said.id,), reason="a person said so", by=BY_PERSON))
+        _ = await trail.append("main", User(text="one"))
+        _ = await trail.append("main", Condensed(targets=("e1",), reason="outgrew", by=BY_BUDGET))
 
         written = await trail.latest("main")
-        assert written is not None and written.seq == 2, "the prune's own row is the row the fold reached"
+        assert written is not None and written.seq == 2, "the condensation's own row is the row the fold reached"
     finally:
         await trail.close()
 
@@ -758,11 +757,11 @@ async def test_a_conversation_says_when_it_was_last_written_to(tmp_path) -> None
         await trail.close()
 
 
-async def test_a_prune_adds_the_text_it_took_out_to_the_weight(tmp_path) -> None:
-    """``aside`` is what pruning moved out of the window, counted from the rows the prune names.
+async def test_nothing_written_now_moves_the_text_an_old_build_set_aside(tmp_path) -> None:
+    """``aside`` is read and never written: no act of this build takes a message out of a window.
 
-    The pair ``live + aside`` is what a conversation has carried, and pruning only moves text from one to
-    the other: a conversation that was pruned does not look small.
+    What an older build put in the column stays there, because a file is a record of what happened and not
+    a thing to be rewritten; what a row appended today does is move ``at`` and nothing else.
     """
     path = tmp_path / "journal.db"
     trail = SqliteTrail(path)
@@ -776,12 +775,10 @@ async def test_a_prune_adds_the_text_it_took_out_to_the_weight(tmp_path) -> None
         _ = await trail.append(
             "main", Withheld(targets=(said.id, answer.id), reason="budget", by=BY_BUDGET), begin_after=answer.id
         )
-        pruned = await trail.used("main")
-        assert pruned is not None and pruned.aside > 0, "eight hundred characters is a couple of hundred tokens"
+        wrote = await trail.used("main")
 
-        _ = await trail.append("main", User(text="three"))
-        after = await trail.used("main")
-        assert after is not None and after.aside == pruned.aside, "and a later write does not take it back"
+        assert wrote is not None and wrote.aside == 0, "an old prune hides nothing, so it sets nothing aside"
+        assert wrote.at >= before.at, "and the row still dates the conversation"
     finally:
         await trail.close()
 

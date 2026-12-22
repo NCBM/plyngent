@@ -1,11 +1,9 @@
-"""One prune, from the row it writes to what the next request is given.
+"""An old prune, from the row it wrote to what the next request is given.
 
-The claim is that a prune is *placement*: the entry goes where the conversation ends,
-a projection walking from there stops handing over what it names, and a branch taken from before it still
-reads the whole stretch. Two of those three are things no story can see — the log is the only place "the
-text is still there" is observable — so they are asserted here, on a journal. The last one
-is a claim of a third kind: what a payload written by a build that had no `by` still means, which is also
-only readable off a stored shape.
+The act is retired: a conversation never forgets its own words, and room comes from sending a result
+without its text. A file an earlier build wrote still has these rows in it, so what is asserted here is the
+one thing that matters about them now — they are read, they are where a chain continues from, and they hide
+nothing at all.
 """
 
 from __future__ import annotations
@@ -26,63 +24,45 @@ async def _spoken() -> tuple[SqliteTrail, str, str]:
     return trail, asked.id, said.id
 
 
-async def test_what_a_prune_names_is_not_handed_over() -> None:
-    trail, _asked, said = await _spoken()
-    try:
-        pruned = await trail.append("main", Withheld(targets=(said,), reason="said too much"), begin_after=said)
+async def test_what_an_old_prune_names_is_handed_over_anyway() -> None:
+    """The row is kept and read, and what it named is a message like any other in the request.
 
-        assert await trail.derive("main", pruned.id) == (User(text="the first thing"),), (
-            "the answer it named is gone from what a model reads, and everything else is still there"
-        )
-    finally:
-        await trail.close()
-
-
-async def test_a_branch_taken_before_the_prune_still_reads_what_it_hides() -> None:
-    """Nothing was rewritten, so pointing a turn at the older entry is how the text comes back."""
+    Both readings of ``by`` behave the same way, because the rule this build holds is not a policy about
+    who asked: it is that nothing anybody said leaves the conversation. A file with a budget's prune and a
+    person's prune in it reads the same as one with neither.
+    """
     trail, asked, said = await _spoken()
     try:
-        _ = await trail.append("main", Withheld(targets=(said,), reason=""), begin_after=said)
+        pruned = await trail.append("main", Withheld(targets=(said, "e1"), reason="said too much"), begin_after=said)
 
-        assert await trail.derive("main", said) == (User(text="the first thing"), Assistant(text="the first answer"))
-        assert await trail.entry("main", said) is not None, "the row is where it was: a prune hides, it does not delete"
-        assert await trail.entry("main", asked) is not None, "and the root is still the root"
+        read = await trail.derive("main", pruned.id)
+
+        assert read == (User(text="the first thing"), Assistant(text="the first answer")), (
+            "every message the record named is still read"
+        )
+        assert await trail.entry("main", pruned.id) == pruned, "and the row itself is where it was written"
+        assert await trail.entry("main", asked) is not None and await trail.entry("main", said) is not None
     finally:
         await trail.close()
 
 
-async def test_a_prune_is_where_the_conversation_continues_from() -> None:
-    """A prune that did not become the head would hide nothing from the turn after it."""
+async def test_an_old_prune_is_still_where_the_conversation_continues_from() -> None:
+    """A chain that grew through one keeps growing through it: the row is bookkeeping, and it is in the chain."""
     trail, _asked, said = await _spoken()
     try:
         pruned = await trail.append("main", Withheld(targets=(said,), reason=""), begin_after=said)
 
         head = await trail.head("main")
 
-        assert head is not None and head.id == pruned.id, "the next turn grows from the prune, not from beside it"
+        assert head is not None and head.id == pruned.id, "the next turn grows from the row, not from beside it"
     finally:
         await trail.close()
 
 
-async def test_a_prune_of_a_prune_hides_nothing_more() -> None:
-    """A prune is not a message: it says nothing a model could read."""
-    trail, _asked, said = await _spoken()
-    try:
-        first = await trail.append("main", Withheld(targets=(said,), reason=""), begin_after=said)
-        second = await trail.append("main", Withheld(targets=(first.id,), reason=""), begin_after=first.id)
-
-        assert await trail.derive("main", second.id) == (User(text="the first thing"),), (
-            "hiding the record that hides something hides nothing: the withheld list is not a message"
-        )
-    finally:
-        await trail.close()
-
-
-def test_a_prune_written_before_there_was_reason_to_say_who_asked_is_a_persons_prune() -> None:
-    """The field is text with a default, so a payload from a build that had no ``by`` still decodes —
-    and it decodes as the only thing a prune could mean then: somebody chose to stop showing this."""
+def test_a_prune_written_before_there_was_reason_to_say_who_asked_still_decodes() -> None:
+    """``by`` is text with a default, so a payload from a build that had no field still opens as a record."""
     stored = msgspec.json.encode({"targets": ["e1"], "reason": "said too much"})
 
     found = msgspec.json.decode(stored, type=Withheld)
 
-    assert found.by == BY_PERSON, "a row written before the distinction existed is the person's, not the budget's"
+    assert found.by == BY_PERSON, "a row written before the distinction existed reads as the person's"

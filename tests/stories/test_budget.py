@@ -31,11 +31,8 @@ if TYPE_CHECKING:
 
     type Scripted = Callable[..., Awaitable[Story]]
 
-WRITTEN = re.compile(r"Prune e\d+ written \((\d+) (?:withheld|condensed)\)")
-"""The checkpoint on the screen: the row, and how many entries it acted on."""
-
-CONDENSED = re.compile(r"Prune e\d+ written \((\d+) condensed\)")
-"""The budget's act on the screen: a row, and how many results stopped travelling in full."""
+CONDENSED = re.compile(r"Window e\d+ condensed \((\d+) results?\)")
+"""The budget's act on the screen: the row, and how many results stopped travelling in full."""
 
 NOTICED = re.compile(r"Notice e\d+ written: \d+ results? sent without (?:its|their) text")
 """And the line the model is owed about it, said at the boundary where it can be read."""
@@ -137,7 +134,7 @@ async def test_a_conversation_that_outgrows_its_window_keeps_what_was_said(story
     await story.finished(1)
     await story.type("a second question")
     await story.finished(2)
-    await story.until("Prune e")
+    await story.until("Window e")
 
     assert story.requests()[0].messages == (User(text="a first question"),), (
         "the first request carried the whole conversation, because it fitted"
@@ -191,7 +188,7 @@ async def test_a_route_that_counts_a_quarter_more_is_measured_at_what_it_charged
     await story.finished(1)
     await story.type("a second question")
     await story.finished(2)
-    await story.until("Prune e")
+    await story.until("Window e")
 
     assert any(CONDENSED.fullmatch(line) for line in story.screen()), (
         f"what this build counted fitted the room, and what the route charged did not: {story.screen()!r}"

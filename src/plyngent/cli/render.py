@@ -67,7 +67,6 @@ from plyngent.wire.event import (
     PlanMode,
     PlanSet,
     Pruned,
-    PruneRefused,
     Refusal,
     Renamed,
     ResumeRefused,
@@ -248,7 +247,6 @@ type _Reported = (
     | Persisted
     | PersistRefused
     | CompactRefused
-    | PruneRefused
     | ExportRefused
     | ResumeRefused
     | RouteRefused
@@ -302,7 +300,6 @@ belongs here kept may have been kept outside one.
 
 type _Declined = (
     CompactRefused
-    | PruneRefused
     | ExportRefused
     | ResumeRefused
     | RouteRefused
@@ -1341,7 +1338,6 @@ def _reported(event: _Reported) -> tuple[_Row, ...]:
             return _setting(event)
         case (
             CompactRefused()
-            | PruneRefused()
             | ExportRefused()
             | ResumeRefused()
             | RouteRefused()
@@ -1403,9 +1399,8 @@ def _setting(event: _Settled) -> tuple[_Row, ...]:  # noqa: PLR0911, C901 — on
             return ((session, Shown(f"Seeded {count} messages from {source}", "notice")),)
         case Compacted(session=session, entry=entry, chars=chars):
             return ((session, Shown(f"Summary {entry} written ({chars} chars)", "notice")),)
-        case Pruned(session=session, entry=entry, targets=targets, condensed=condensed):
-            act = "condensed" if condensed else "withheld"
-            return ((session, Shown(f"Prune {entry} written ({len(targets)} {act})", "notice")),)
+        case Pruned(session=session, entry=entry, targets=targets):
+            return ((session, Shown(f"Window {entry} condensed ({_counted(len(targets), 'result')})", "notice")),)
         case DocumentStored(session=session, document=document, chars=chars):
             return ((session, Shown(f"Document {document} kept ({chars} chars)", "notice")),)
         case Routed(session=session, route=route, epoch=epoch):
@@ -1490,7 +1485,7 @@ def _difference(line: str) -> Role:
     return "assistant"
 
 
-def _declined(event: _Declined) -> tuple[_Row, ...]:  # noqa: PLR0911, C901 — one word per refusal, on purpose
+def _declined(event: _Declined) -> tuple[_Row, ...]:  # noqa: PLR0911 — one word per refusal, on purpose
     """What the kernel would not do, and why: the same sentence with a different word at the front.
 
     The kernel sent a value :class:`~plyngent.wire.event.Refusal`), so the words are
@@ -1501,9 +1496,6 @@ def _declined(event: _Declined) -> tuple[_Row, ...]:  # noqa: PLR0911, C901 — 
         case CompactRefused(session=session, reason=reason, entry=entry):
             said = _why(reason).format(entry=entry, session=session)
             return ((session, Shown(f"Compact refused: {said}", "refusal")),)
-        case PruneRefused(session=session, reason=reason, entry=entry):
-            said = _why(reason).format(entry=entry, session=session)
-            return ((session, Shown(f"Prune refused: {said}", "refusal")),)
         case ExportRefused(session=session, reason=reason, entry=entry, chars=chars, limit=limit):
             said = _why(reason).format(entry=entry, session=session, chars=chars, limit=limit)
             return ((session, Shown(f"Export refused: {said}", "refusal")),)
@@ -1554,7 +1546,6 @@ _REFUSALS: Mapping[Refusal, str] = {
     Refusal.NO_HOST: "this kernel's host is not up, so there is nowhere to write a conversation",
     Refusal.NO_SUCH_ENTRY: "no entry {entry!r} in session {session}: an entry can only continue one that exists",
     Refusal.NOT_A_SPAN: "no entry {entry!r} in session {session}",
-    Refusal.NO_SUCH_TARGET: "no entry {entry!r} in session {session}: a prune can only hide an entry that exists",
     Refusal.NO_SUCH_SOURCE: "no entry {entry!r} in session {source}: only a row that exists can be copied from",
     Refusal.CHAIN_BROKEN: "no entry {entry!r} in session {session}: the chain from that entry is broken",
     Refusal.NO_ROUTE: "no route named {route!r} here",
@@ -1564,7 +1555,6 @@ _REFUSALS: Mapping[Refusal, str] = {
     Refusal.UNKNOWN_STORE: "no store named {store!r}: this workspace keeps one journal, and nothing else to point at",
     Refusal.ALREADY_OPEN: "{session} is already open here, so nothing was copied into it",
     Refusal.NOTHING_TO_KEEP: "a summary with no text compresses nothing",
-    Refusal.NOTHING_TO_PRUNE: "a prune with no entries hides nothing",
     Refusal.NOTHING_TO_EXPORT: "there is nothing to export: this conversation has no messages yet",
     Refusal.NOTHING_TO_CARRY: "there is nothing to copy: that conversation has no messages to carry",
     Refusal.TOO_BIG: "{chars} characters is more than this build will keep ({limit}): ask for a window of it instead",

@@ -41,7 +41,6 @@ from msgspec.structs import replace
 
 from plyngent import places
 from plyngent.kernel.approvals import Approved
-from plyngent.kernel.budget import CHARS_PER_TOKEN
 from plyngent.kernel.model import MODEL_TAGS, AnyMessage, Result
 from plyngent.kernel.trail import (
     ATTEMPT_TAG,
@@ -354,23 +353,17 @@ _TOUCHED = """
 INSERT INTO weight (session, at) VALUES (:session, :at)
 ON CONFLICT(session) DO UPDATE SET at = excluded.at
 """
-"""One conversation's row in ``weight``, kept in step by three statements and read by one query.
-Three statements: each is the exact thing that happened — a row was
-written, a prune set text aside, a request was weighed — and one statement with ``CASE`` in it would put
-the reading of "which" into SQL. ``aside`` accumulates because pruning only ever moves more text out of
-the window; ``live`` and ``room`` are replaced because the newest request is the one that says what this
-conversation is carrying now.
-"""
-_SET_ASIDE = """
-INSERT INTO weight (session, at, aside) VALUES (:session, :at, :aside)
-ON CONFLICT(session) DO UPDATE SET at = excluded.at, aside = weight.aside + excluded.aside
+"""One conversation's row in ``weight``, kept in step by two statements and read by one query.
+Two statements: each is the exact thing that happened — a row was written, a request was weighed — and
+one statement with ``CASE`` in it would put the reading of "which" into SQL. ``live`` and ``room`` are
+replaced because the newest request is the one that says what this conversation is carrying now, and
+``aside`` is only ever read: what an older build set aside stays in the column, and nothing writes it.
 """
 _SET_LIVE = """
 INSERT INTO weight (session, at, live, room) VALUES (:session, :at, :live, :room)
 ON CONFLICT(session) DO UPDATE SET at = excluded.at, live = excluded.live, room = excluded.room
 """
 _WEIGH = "SELECT at, live, aside, room FROM weight WHERE session = ?"
-_ASIDE_OF = "SELECT COALESCE(SUM(LENGTH(payload)), 0) FROM entry WHERE session = ? AND id IN ({marks})"
 
 _ADD_MEMBER = "INSERT INTO space (verb, path, label) VALUES (:verb, :path, :label)"
 """One row of a space: a tree added, or one taken out, with the word a frontend shows for it.
@@ -557,8 +550,8 @@ class SqliteTrail(Trail):
             assert begin_after is not None
             raise ValueError(_no_such_entry(begin_after, session))
         self._since[session] = self._since.get(session, 0) + 1
-        await self._kept(session, payload)
-        if self._since[session] >= self._checkpoint_rows or isinstance(payload, Withheld):
+        await self._kept(session)
+        if self._since[session] >= self._checkpoint_rows or isinstance(payload, Condensed):
             _ = await self.snapshot(session)
             self._since[session] = 0
         return Entry(
@@ -664,28 +657,15 @@ class SqliteTrail(Trail):
             {"scope": row.scope, "subject": _held(row.subject)},
         )
 
-    async def _kept(self, session: str, payload: AnyRecord) -> None:
+    async def _kept(self, session: str) -> None:
         """Keep this conversation's weight in step with the row just written.
 
-        Two of the four numbers are this method's. ``at`` moves on every write, because "somebody used
-        this" is what the offline reader asks. ``aside`` grows by the payload of the entries a
-        :class:`Withheld` names: a prune is the act that takes text out of the window, so the number is
-        counted from the log here, with no second tally kept beside it.
+        One of the four numbers is this method's: ``at`` moves on every write, because "somebody used this"
+        is what the offline reader asks. ``aside`` no longer moves, because nothing takes a message out of a
+        window any more — a budget sheds a result's text and the entry it sheds it from is still a message a
+        model reads. What an older build set aside is left in the column as it was written.
         """
-        if not isinstance(payload, Withheld) or not payload.targets:
-            _ = await self._execute(_TOUCHED, {"session": session, "at": _now()})
-            return
-        chars = await self._hidden_chars(session, payload.targets)
-        _ = await self._execute(_SET_ASIDE, {"session": session, "at": _now(), "aside": chars // CHARS_PER_TOKEN})
-
-    async def _hidden_chars(self, session: str, targets: Sequence[str]) -> int:
-        """How many characters of payload the entries one prune names hold."""
-        rows = [row for target in targets if (row := _row_of(target)) is not None]
-        if not rows:
-            return 0
-        marks = ", ".join("?" for _ in rows)
-        found = await self._read(_ASIDE_OF.format(marks=marks), (session, *rows))
-        return 0 if found is None else int(found[0])
+        _ = await self._execute(_TOUCHED, {"session": session, "at": _now()})
 
     @override
     async def head(self, session: str) -> Entry | None:
@@ -734,20 +714,15 @@ class SqliteTrail(Trail):
             for entry, tag, payload, turn in chain
             if tag in _CONVERSATION_TAGS or tag in _KEEPING_TAGS
         ]
-        # What a prune takes away is decided in one pass before anything is read out of the chain: a
-        # prune is a row like any other and its targets are older than it, but the entry it hides may sit
-        # anywhere below, so the answer has to be known before the first message is handed over.
-        withheld = {
-            target for _entry, _turn, record in records if isinstance(record, Withheld) for target in record.targets
-        }
-        # A condensation takes no message away: it says which results travel with their text replaced, so the
+        # Nothing here takes a message away: an old prune named a stretch and hides nothing now, and a
+        # condensation says which results travel with their text replaced, so the
         # call the model made is still answered and what it read then is what it keeps.
         condensed = {
             target for _entry, _turn, record in records if isinstance(record, Condensed) for target in record.targets
         }
         # An aside is in the log, and both halves of that are rows: the one
         # its turn ended with says which kind of turn it was, and a person keeping it later writes one
-        # naming it. Read in the same pass as the prune, for the same reason.
+        # naming it. One pass, because a turn is kept after it ended.
         aside = {
             turn for _entry, turn, record in records if isinstance(record, TurnEnded) and record.kind == TurnKind.ASIDE
         }
@@ -756,7 +731,7 @@ class SqliteTrail(Trail):
         old = trimmed(records, thoughts)
         messages: list[AnyMessage] = []
         for entry, turn, record in records:
-            if entry in withheld or turn in apart or (message := as_message(record)) is None:
+            if turn in apart or (message := as_message(record)) is None:
                 continue
             projected = message
             if entry in condensed and isinstance(message, Result):

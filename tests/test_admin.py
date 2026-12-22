@@ -187,10 +187,12 @@ async def test_every_ledger_is_listed_with_the_tree_it_is_about(tmp_path: Path) 
 
 
 async def test_a_conversation_says_what_it_has_carried(tmp_path: Path) -> None:
-    """``sessions`` reads the pair pruning keeps in balance, and one conversation nobody has said a word in.
+    """``sessions`` reads what a conversation carried and the window it was told about.
 
-    ``live + aside`` is the number, and ``room`` is the line a kernel prunes at: the two together are what
-    "this conversation is big" means to a reader with no kernel and no clock.
+    ``live + aside`` is the number, and ``room`` is the line a budget acts at: the two together are what
+    "this conversation is big" means to a reader with no kernel and no clock. The ledger here holds a prune
+    an older build wrote, which is the case that shows what changed — it sets nothing aside now, so the
+    whole number is the charge.
     """
     data = tmp_path / "data"
     tree = tmp_path / "tree"
@@ -204,7 +206,7 @@ async def test_a_conversation_says_what_it_has_carried(tmp_path: Path) -> None:
     one = next(row for row in rows if row.startswith("s1  "))
     found = re.match(r"s1  2 rows  (\d+) tokens of 8000  last written \S+$", one)
     assert found is not None, one
-    assert int(found.group(1)) > 1200, "the text pruning set aside is part of what this conversation carried"
+    assert int(found.group(1)) == 1200, "the charge is the number, and an old prune adds nothing to it"
     assert any(re.match(r"s2  0 rows  0 tokens  last written \S+$", row) for row in rows), (
         "an open conversation nothing was said in is still one this ledger holds, and it carries nothing"
     )

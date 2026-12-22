@@ -63,7 +63,6 @@ from plyngent.wire.command import (
     Open,
     PersistModels,
     Plan,
-    Prune,
     Rename,
     Resume,
     Retry,
@@ -822,15 +821,6 @@ def _compact(*, begin_after: str, replaces: tuple[str, ...], text: str, session:
     return Compact(session=session, begin_after=begin_after or None, replaces=_spoke(replaces), text=text)
 
 
-@click.command(name="prune", add_help_option=False)
-@click.option("--targets", type=_named("entry"), multiple=True, help="this option may be given more than once")
-@click.option("--reason", type=str, default="")
-@click.option("--session", type=_named("session"), default="", help="the conversation to act on")
-def _prune(*, targets: tuple[str, ...], reason: str, session: str) -> Command:
-    """Stop showing these entries to the model. The content stays where it is."""
-    return Prune(session=session, targets=targets, reason=reason)
-
-
 @click.command(name="resume", add_help_option=False)
 @click.option("--store", type=str, default="")
 @click.option("--session", type=_named("session"), default="", help="the conversation to act on")
@@ -1081,7 +1071,6 @@ WORDS: dict[str, Word] = {
     "goal": Word(_goal, "goal"),
     "plan": Word(_plan, "plan"),
     "compact": Word(_compact, "compact"),
-    "prune": Word(_prune, "prune"),
     "resume": Word(_resume, "resume"),
     "sessions": Word(_sessions, "list-sessions"),
     "export": Word(_export, "export"),

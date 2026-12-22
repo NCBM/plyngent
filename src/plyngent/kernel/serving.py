@@ -29,7 +29,7 @@ What the commands do not yet have: ``Resume`` answers with what it is missing, b
 session to another journal needs a *second* store and this build keeps one journal per tree — so a
 conversation is resumed by opening it, and ``Open(seed_from=)`` is the other thing that reads one
 conversation into another. Nothing is accepted in silence any more: each command is answered, even where
-the answer is a refusal. ``Compact``, ``Prune`` and ``Export`` are not turns — the first two write one
+the answer is a refusal. ``Compact`` and ``Export`` are not turns — the first writes one
 bookkeeping row where the conversation ends, the third writes a document and moves nothing — so none of
 them takes the session's single turn slot.
 """
@@ -60,12 +60,9 @@ from plyngent.kernel.lm.route import LISTED_TIMEOUT, Route
 from plyngent.kernel.model import ModelFailed
 from plyngent.kernel.notices import (
     ABSENT,
-    ELIDED,
     EMPTY,
     PROVIDERS,
     UNAVAILABLE,
-    elided,
-    elision_summary,
     providers,
 )
 from plyngent.kernel.paths import display, normalize
@@ -76,12 +73,10 @@ from plyngent.kernel.space import point, unpoint
 from plyngent.kernel.subagents import ENDED, SHUT, Child, OpenRequest, Room, State
 from plyngent.kernel.toolspec import Mutation, Res
 from plyngent.kernel.trail import (
-    BY_PERSON,
     DELETED_TAG,
     TURN_ENDED_TAG,
     Summary,
     TurnEnded,
-    Withheld,
     kind_of,
     preview,
     transcript,
@@ -102,7 +97,6 @@ from plyngent.wire.command import (
     Open,
     PersistModels,
     Plan,
-    Prune,
     Rename,
     Resume,
     Retry,
@@ -133,8 +127,6 @@ from plyngent.wire.event import (
     PersistRefused,
     PlanMode,
     PlanSet,
-    Pruned,
-    PruneRefused,
     Refusal,
     Renamed,
     ResumeRefused,
@@ -367,7 +359,7 @@ class Serving:
                 await self._turning(command)
             case Offer(tools=tools):
                 await self._offer(tools)
-            case Compact() | Prune():
+            case Compact():
                 await self._bookkeeping(command)
             case Export(session=session, begin_after=begin_after):
                 await self._export(session, begin_after)
@@ -921,19 +913,17 @@ class Serving:
             return
         self._say(RolledBack(session=session, revision=undone.revision, target=undone.target, restored=undone.restored))
 
-    async def _bookkeeping(self, command: Compact | Prune) -> None:
-        """The two commands that write one row where the conversation ends.
+    async def _bookkeeping(self, command: Compact) -> None:
+        """The command that writes one row where the conversation ends.
 
-        Neither is a turn, and neither is exclusive: a row does not take the session's single turn slot, so
-        a compaction or a prune can be written while a chat is running — which is the same rule the
-        summary's arrival already rests on. They are read apart from the rest because they are the same
-        shape: a command whose whole outcome is one entry plus one event.
+        Not a turn, and not exclusive: a row does not take the session's single turn slot, so a compaction
+        can be written while a chat is running — which is the same rule the summary's arrival already
+        rests on. It is read apart from the rest because it is a command whose whole outcome is one entry
+        plus one event.
         """
         match command:
             case Compact(session=session, begin_after=begin_after, replaces=replaces, text=text):
                 await self._compact(session, begin_after, replaces, text)
-            case Prune(session=session, targets=targets, reason=reason):
-                await self._prune(session, targets, reason)
 
     async def _open(self, session: str, seed_from: tuple[str, str] | None, inherit: Inherit) -> None:
         """Start serving a session, unless it is already served — and, if asked, from another's text.
@@ -1492,54 +1482,6 @@ class Serving:
             session, transcript_text, summary=f"conversation exported ({len(messages)} messages)"
         )
         self._say(DocumentStored(session=session, document=kept.id, chars=kept.chars))
-
-    async def _prune(self, session: str, targets: tuple[str, ...], reason: str) -> None:
-        """Write one entry saying these entries are no longer shown, or say why nothing was written.
-
-        The prune goes where the conversation ends — its parent is the current head — because that is the
-        only placement a projection can honour: a turn continues from the entry it is given and walks up
-        from there, so a prune written anywhere else would hide nothing from the turn that follows it.
-        That also makes the prune the new head, which is what a client's cursor moves to.
-
-        Every target is checked before anything is written: a list naming one entry this session does not
-        have writes nothing at all, because a prune that half happened is a history nobody can account
-        for.
-
-        What the model is told about it is a line the session *owes*: the command may arrive while a turn
-        is in flight, and a message appended inside a round would sit between an answer and its results.
-        So the elision is one sentence on the next boundary, and a
-        history that stops showing something stops quietly no more.
-        """
-        found = self._session(session)
-        if found is None:
-            self._say(PruneRefused(session=session, reason=Refusal.NO_SESSION))
-            return
-        if not targets:
-            self._say(PruneRefused(session=session, reason=Refusal.NOTHING_TO_PRUNE))
-            return
-        trail = found.host.trail
-        for target in targets:
-            if await trail.entry(session, target) is None:
-                self._say(PruneRefused(session=session, reason=Refusal.NO_SUCH_TARGET, entry=target))
-                return
-        head = await trail.head(session)
-        entry = await trail.append(
-            session,
-            Withheld(targets=targets, reason=reason, by=BY_PERSON),
-            begin_after=None if head is None else head.id,
-        )
-        # What the model is told is owed and written at the next boundary: a prune may land while a turn
-        # is in flight, and a message appended inside a round would sit between an answer and its results.
-        found.notices.say(
-            ELIDED,
-            elided(len(targets), by=BY_PERSON, reason=reason),
-            summary=elision_summary(len(targets), by=BY_PERSON),
-        )
-        # The conversation under the prompt moved, so the number a provider cache keys on moves with it:
-        # a prune is one of the things that makes a prefix miss, and a miss nobody counted is a miss
-        # nobody can account for.
-        _ = await found.note_history()
-        self._say(Pruned(session=session, entry=entry.id, targets=targets, reason=reason))
 
     # -- turns ---------------------------------------------------------------------
 

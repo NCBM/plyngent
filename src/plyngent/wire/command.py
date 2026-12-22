@@ -225,17 +225,6 @@ class Compact(Command, tag="compact", frozen=True, kw_only=True):
     text: str = ""
 
 
-class Prune(Command, tag="prune", frozen=True, kw_only=True):
-    """Stop showing these entries to the model. The content stays where it is.
-
-    Reversible by design: a pruned entry is still in the forest, so a later ``begin_after`` or a
-    ``travel`` can lead back to it. Deleting is a separate, explicit act.
-    """
-
-    targets: tuple[str, ...] = ()
-    reason: str = ""
-
-
 class Resume(Command, tag="resume", frozen=True, kw_only=True):
     """Reattach this conversation to one kept in a store.
 
@@ -398,7 +387,6 @@ type TreeCommand = (
     | Goal
     | Plan
     | Compact
-    | Prune
     | Resume
     | ListSessions
     | Export

@@ -8,7 +8,7 @@ own.
 
 **Version.** The client and kernel require matching versions in `KernelManifest` and `Bind`.
 Upgrade both ends together and restart persistent kernels. `1.0.0a3` used version 1 and `1.0.0b1`
-used version 2.
+used version 2. Version 3 retires `Prune`.
 
 ## Frames
 
@@ -129,7 +129,6 @@ closing the one under its feet would leave it nothing to draw.
 | `goal` | read or move the switch that lets the kernel continue a plan on its own |
 | `plan` | read or move the switch that makes every write wait for a person's yes |
 | `compact` | write one summary entry standing in for a stretch of the conversation |
-| `prune` | stop showing a set of entries to the model, reversibly |
 | `resume` | continue in the store a conversation was left in |
 | `list-sessions` | list the conversations this kernel holds |
 | `export` | write this conversation out as a document, and answer with its handle |
@@ -208,7 +207,7 @@ do not fan out — a question a turn asks goes back to the connection that start
 - **An answer arriving**: `assistant-text`, `assistant-delta`, `assistant-thought`, `tool-called`,
   `tool-returned`.
 - **The bookkeeping a person asked for**: `sessions-listed`, `compacted`, `compact-refused`, `pruned`,
-  `prune-refused`, `export-refused`, `document-stored`, `seeded`, `seed-refused`, `rolled-back`,
+  `export-refused`, `document-stored`, `seeded`, `seed-refused`, `rolled-back`,
   `rollback-refused`, `grant-revoked`, `goal-set`, `goal-refused`, `plan-set`, `routed`, `route-refused`,
   `model-set`, `persisted`, `persist-refused`, `changed`, `noticed`, `offer-refused`.
 - **The connection itself**: `kernel-leaving` (the stream ends after it), `workspace-refused` (a command
@@ -236,9 +235,10 @@ them:
 
 - **`compacted`** names the summary entry. What was written after the compaction continues past it, so the
   client's next `begin_after` is `compacted.entry`.
-- **`pruned`** names the prune entry. What is written after a prune must not continue from before it, so
-  the client's next `begin_after` is `pruned.entry` — otherwise a checkpoint is silently undone by the
-  next message.
+- **`pruned`** names the row where the window moved: a budget stopped sending some results with their
+  text. What is written after it must not continue from before it, so the client's next `begin_after` is
+  `pruned.entry` — otherwise a client's own history would be assembled from a stretch that reached the
+  model differently.
 
 ## Entries and the cursor
 

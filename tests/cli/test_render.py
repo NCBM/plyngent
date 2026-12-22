@@ -33,7 +33,6 @@ from plyngent.wire.event import (
     Noticed,
     PersistProblem,
     Pruned,
-    PruneRefused,
     Refusal,
     ToolReturned,
     TurnFinished,
@@ -87,14 +86,12 @@ def test_a_notice_is_announced_in_the_words_its_writer_chose() -> None:
     )
 
 
-def test_a_prune_is_bookkeeping_and_a_refused_one_is_a_refusal() -> None:
+def test_a_condensation_is_bookkeeping_and_says_what_it_took() -> None:
     pruned = render(Pruned(entry="e9", targets=("e1", "e2")))
-    refused = render(PruneRefused(reason=Refusal.NOTHING_TO_PRUNE))
 
-    assert pruned == (Shown("Prune e9 written (2 withheld)", "notice"),), (
-        "how much it hid is the one number a prune has"
+    assert pruned == (Shown("Window e9 condensed (2 results)", "notice"),), (
+        "how many results stopped travelling in full is the one number it has"
     )
-    assert refused == (Shown("Prune refused: a prune with no entries hides nothing", "refusal"),)
 
 
 def test_a_turn_the_journal_has_no_end_for_is_said_out_unless_it_is_still_running() -> None:

@@ -79,7 +79,6 @@ from plyngent.kernel.trail import (
     Summary,
     TrimOldThinking,
     TurnEnded,
-    Withheld,
     as_message,
     condensed_text,
 )
@@ -105,7 +104,7 @@ from plyngent.wire.event import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Collection, Sequence
+    from collections.abc import Sequence
 
     from plyngent.kernel.catalog import ToolTable
     from plyngent.kernel.executor import ToolExecutor
@@ -257,19 +256,18 @@ def _said(payload: AnyRecord) -> bool:
 def _rounds(
     chain: Sequence[Entry],
     *,
-    hidden: Collection[str],
     skipping: int,
 ) -> list[list[tuple[Entry, AnyMessage]]]:
-    """The chain's still-shown messages, oldest first, grouped into the rounds that wrote them.
+    """The chain's messages, oldest first, grouped into the rounds that wrote them.
 
-    A round is the unit a checkpoint works in, because it is the unit both readers already have: half of
-    one is a question with no answer or an answer to nothing. ``hidden`` is what an earlier checkpoint
-    took away, and ``skipping`` is the turn being run — a round that has not finished being written is
-    not a round yet, and the person's line it began with is the question being answered.
+    A round is the unit the budget works in, because it is the unit both readers already have: half of one
+    is a question with no answer or an answer to nothing. ``skipping`` is the turn being run — a round that
+    has not finished being written is not a round yet, and the person's line it began with is the question
+    being answered.
     """
     rounds: list[list[tuple[Entry, AnyMessage]]] = []
     for row in reversed(chain):
-        if row.id in hidden or row.turn == skipping or not _said(row.payload):
+        if row.turn == skipping or not _said(row.payload):
             continue
         message = as_message(row.payload)
         if message is None:  # pragma: no cover — every record `_said` keeps projects to a message
@@ -1116,9 +1114,7 @@ class TurnRunner:
         # Said outward as well as written: a client's own cursor is where its next message continues from,
         # so a prune nobody announced is a stretch every other frontend would read back by growing from
         # below it.
-        self._emit(
-            Pruned(session=ctx.session.session_id, entry=entry.id, targets=targets, reason=OUTGREW, condensed=True)
-        )
+        self._emit(Pruned(session=ctx.session.session_id, entry=entry.id, targets=targets, reason=OUTGREW))
         ctx.session.notices.say(
             ELIDED,
             condensed(len(targets), by=BY_BUDGET),
@@ -1200,11 +1196,10 @@ class TurnRunner:
         while here is not None and here in rows:
             chain.append(rows[here])
             here = rows[here].begin_after
-        hidden = {target for row in chain if isinstance(row.payload, Withheld) for target in row.payload.targets}
         taken_ids = {target for row in chain if isinstance(row.payload, Condensed) for target in row.payload.targets}
         wanted, freed = size - room // 2, 0
         taken: list[tuple[Entry, AnyMessage]] = []
-        for round_ in _rounds(chain, hidden=hidden, skipping=ctx.turn_id):
+        for round_ in _rounds(chain, skipping=ctx.turn_id):
             if freed >= wanted:
                 break
             for row, message in round_:

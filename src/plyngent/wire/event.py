@@ -124,7 +124,6 @@ class Refusal(StrEnum):
     target, or the row a copy was asked to read from. Four answers because they are four claims.
     """
     NOT_A_SPAN = "not-a-span"
-    NO_SUCH_TARGET = "no-such-target"
     NO_SUCH_SOURCE = "no-such-source"
     CHAIN_BROKEN = "chain-broken"
     """A row this conversation has, whose parent pointer leads nowhere: the chain up from it is broken."""
@@ -133,7 +132,6 @@ class Refusal(StrEnum):
     UNKNOWN_STORE = "unknown-store"
     ALREADY_OPEN = "already-open"
     NOTHING_TO_KEEP = "nothing-to-keep"
-    NOTHING_TO_PRUNE = "nothing-to-prune"
     NOTHING_TO_EXPORT = "nothing-to-export"
     NOTHING_TO_CARRY = "nothing-to-carry"
     TOO_BIG = "too-big"
@@ -499,36 +497,23 @@ class CompactRefused(Answer, tag="compact-refused", frozen=True, kw_only=True):
 
 
 class Pruned(Answer, tag="pruned", frozen=True, kw_only=True):
-    """A prune was written: these entries are no longer shown to the model, and where it sits.
+    """The window moved at this row: these results no longer travel with their text.
 
-    ``entry`` is the prune itself, and a frontend needs it for the reason a compaction's entry is needed:
-    the prune is where the conversation now continues from, so a client that kept writing to the entry it
-    was on before would grow a branch that never saw the prune — and would be shown the very stretch the
-    person just asked to stop seeing.
+    Only a budget writes one, and nothing leaves the conversation: what was said is in every request its
+    round is part of, and what changed is that a result is read as a line saying how long it was.
 
-    ``targets`` is what was named, in the order it was named, and ``reason`` is whatever the person gave.
-    Nothing was deleted: a turn pointed back at an older entry still reads those messages, which is the
-    whole of "reversible" here.
+    ``entry`` is the row itself, and a frontend needs it for the reason a compaction's entry is needed: it
+    is where the conversation now continues from, so a client that kept writing to the entry it was on
+    before would grow a branch that never saw the text from a different angle.
 
-    ``condensed`` says which of the two acts this is: a row whose messages stopped being shown (a person
-    pruning), or a row whose results stopped travelling with their text (a budget making room). The second
-    takes nothing out of the conversation, so a screen that called it the first would be telling a person
-    their words were gone when they are not.
+    ``targets`` is what was condensed, in the order it was taken, and ``reason`` is the sentence the
+    budget wrote for the log.
     """
 
     session: str = ""
     entry: str = ""
     targets: tuple[str, ...] = ()
     reason: str = ""
-    condensed: bool = False
-
-
-class PruneRefused(Answer, tag="prune-refused", frozen=True, kw_only=True):
-    """A prune wrote nothing, and why — a target this session does not have, or nothing named at all."""
-
-    session: str = ""
-    reason: Refusal = Refusal.NOTHING_TO_PRUNE
-    entry: str = ""
 
 
 class ExportRefused(Answer, tag="export-refused", frozen=True, kw_only=True):
@@ -997,7 +982,6 @@ type AnyEvent = (
     | Compacted
     | CompactRefused
     | Pruned
-    | PruneRefused
     | ExportRefused
     | ResumeRefused
     | Seeded

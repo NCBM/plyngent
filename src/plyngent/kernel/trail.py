@@ -207,17 +207,14 @@ class Attempt(Struct, tag=ATTEMPT_TAG, frozen=True, kw_only=True):
 
 
 WITHHELD_TAG = "prune"
-"""The tag a prune carries. Spelled here because it is half of the record's identity."""
+"""The tag an old prune carries, kept only so a row an earlier build wrote can still be read."""
 
 BY_PERSON = "person"
-"""A person asked for this stretch to stop being shown. The default, and what every row written before
-the distinction existed means.
-"""
+"""Who asked for an act, when it was a person: the value every row an earlier build wrote as a prune means."""
 
 BY_BUDGET = "budget"
-"""The budget asked: the conversation stopped fitting, so the oldest whole rounds were put aside. Nobody
-wanted these words gone, and what they said is still in the log — which is where a person reads it, and
-nowhere the model can reach.
+"""Who asked for an act, when it was a budget: the tag a condensation carries, and the tag the old prunes
+a budget wrote mean — those hid whole rounds, and none of them hide anything now.
 """
 
 
@@ -251,26 +248,19 @@ def condensed_text(chars: int) -> str:
 
 
 class Withheld(Struct, tag=WITHHELD_TAG, frozen=True, kw_only=True):
-    """Entries a conversation has stopped showing a model, without taking them out of the log.
+    """A stretch an earlier build stopped showing a model. It hides nothing now.
 
-    A prune is written **where the conversation ends**, and that placement is its whole
-    meaning: a projection walks from the entry it was given up to a root, so it sees this record exactly
-    when it would have read what this record hides. A branch taken from below the prune still reads the
-    whole stretch — which is what "reversible" means here: nothing was rewritten, so pointing a turn at
-    an older entry gets the text back.
+    The record is read for one reason: old logs have it, so the file has to open, a chain has to grow from
+    it, and a person reading the log has to see what was once decided. What it named is a message like any
+    other in a request today, because the rule this build holds is that a conversation never forgets its
+    own words — and the way to have room is to stop sending a result's text (:class:`Condensed`), never to
+    take a round away.
 
-    It is not a message of its own: the line a model reads about the elision is a
-    :class:`Notice` written after it (:data:`BY_PERSON` / :data:`BY_BUDGET` say who asked, and the notice
-    says what it cost) — because the two acts are different. A person pruning means "stop showing this";
-    a conversation that outgrew its window means "put this aside" — and a model that cannot tell them
-    apart would read a deliberate silence as the same thing as a full buffer.
+    Both readings of ``by`` are historical: a person asked, or a budget did. Neither is offered any more,
+    so no code writes one, and the fields stay as they were written for the file's sake.
 
-    What it names is out of the model's window and still in the log. A person reads the stretch back with
-    ``/trajectory`` or ``/export``; the model is told the shape of what it no longer has, and this build
-    offers it no way in.
-
-    ``by`` is text, because it is a stored field: a row written by today's build
-    has to stay readable when the set of reasons grows, the way :attr:`Attempt.failure` does.
+    ``by`` is text, because it is a stored field: a row written by an older build has to stay readable when
+    the set of reasons grows, the way :attr:`Attempt.failure` does.
     """
 
     targets: tuple[str, ...] = ()
@@ -621,7 +611,7 @@ def trimmed(rows: Sequence[tuple[str, int, AnyRecord]], how: TrimOldThinking) ->
         # it costs nothing to carry. Cut by turn alone and the tool round this very turn is in would be
         # trimmed, which is the one round an endpoint insists keeps its thinking.
         for index, (_entry, _turn, record) in enumerate(rows):
-            if isinstance(record, Summary | Withheld):
+            if isinstance(record, Summary | Withheld | Condensed):
                 fresh = index + 1
     return frozenset(entry for index, (entry, turn, _record) in enumerate(rows) if index < fresh and turn != newest)
 
