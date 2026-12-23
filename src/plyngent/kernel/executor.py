@@ -53,6 +53,7 @@ import time
 import traceback
 from contextlib import suppress
 from dataclasses import dataclass, field, replace
+from hashlib import sha256
 from typing import TYPE_CHECKING, Any, cast, get_args, get_origin
 
 import msgspec
@@ -60,7 +61,7 @@ import msgspec
 from plyngent.kernel.access import AccessMode
 from plyngent.kernel.cancel import Cancelled
 from plyngent.kernel.client import declared
-from plyngent.kernel.diagnostics import ToolTrace, record_fault, record_tool
+from plyngent.kernel.diagnostics import ToolTrace, record_edit, record_fault, record_tool
 from plyngent.kernel.env import Env
 from plyngent.kernel.failure import Failure
 from plyngent.kernel.file_decisions import FileDecisions, FileRule, Lifetime, shared_scopes
@@ -377,6 +378,9 @@ class ToolExecutor:
                 unswept=result.effects.unswept,
             )
         )
+
+        if result.effects.before_digest and len(result.effects.changed) == 1:
+            await _observe_edit(ctx, node, result.effects, timing.wall, path)
 
     async def _ran(self, ctx: TurnCtx, node: _Call, view: ToolView, timing: _Timing) -> ToolResult:
         """Ask about this call if its declarations say to, then run it — or answer the refusal."""
@@ -885,6 +889,35 @@ _PLAN_STEP = (
     "round, where the person is asked"
 )
 """What a program's step is told when plan mode stops it: the mode, and the one place the call can go."""
+
+
+async def _observe_edit(ctx: TurnCtx, node: _Call, effects: Effects, started: int, path: Path) -> None:
+    target = effects.changed[0]
+    seen = ctx.reads.seen(target)
+    numbered = len(ctx.reads.lines(target)) if seen and seen[1] == effects.before_digest else 0
+    parent = ""
+    matched = None
+    store = ctx.host.history
+    if store and effects.revision and target.is_relative_to(store.root):
+        try:
+            parent = await store.parent(effects.revision)
+            if parent:
+                blob = await store.blob(parent, target.relative_to(store.root).as_posix())
+                if blob is not None:
+                    matched = sha256(blob).digest() == effects.before_digest
+        except Unreadable:
+            pass
+    await record_edit(
+        path,
+        session=ctx.session.session_id,
+        turn=ctx.turn_id,
+        call=node.call,
+        started=started,
+        size=effects.before_size,
+        numbered=numbered,
+        parent=parent,
+        matched=matched,
+    )
 
 
 _SAYS: dict[str, str] = {

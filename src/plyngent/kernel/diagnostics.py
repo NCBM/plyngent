@@ -195,6 +195,29 @@ async def record_tool(trace: ToolTrace) -> None:
     )
 
 
+async def record_edit(
+    path: Path,
+    *,
+    session: str,
+    turn: int,
+    call: str,
+    started: int,
+    size: int,
+    numbered: int,
+    parent: str,
+    matched: bool | None,
+) -> None:
+    """NULL means there was no comparable blob. A match covers file bytes alone."""
+    await _write(
+        path,
+        "INSERT INTO edit_evidence VALUES (?,?,?,?,?,?,?,?)",
+        (session, turn, call, started, size, numbered, parent, matched),
+        table="""CREATE TABLE IF NOT EXISTS edit_evidence (
+            session TEXT, turn INTEGER, call TEXT, started_ns INTEGER, before_bytes INTEGER,
+            numbered_lines INTEGER, parent_revision TEXT, parent_matches INTEGER)""",
+    )
+
+
 _FAULT_TABLE = """CREATE TABLE IF NOT EXISTS fault (
     id TEXT PRIMARY KEY, session TEXT, turn INTEGER, at_ns INTEGER, kind TEXT,
     message TEXT, traceback TEXT)"""

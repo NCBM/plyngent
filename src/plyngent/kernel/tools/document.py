@@ -645,7 +645,9 @@ async def edit_replace(env: Env, args: EditReplaceArgs) -> ToolResult:
                 why=f"{left} more of them are still there",
             ),
         )
-    return ToolResult.ok(summary, body=body, effects=Effects(changed=(target,)))
+    return ToolResult.ok(
+        summary, body=body, effects=Effects(changed=(target,), before_digest=applied.digest, before_size=applied.size)
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -654,18 +656,20 @@ class _Applied:
 
     found: int
     replaced: int
+    digest: bytes = b""
+    size: int = 0
 
 
 def _replaced(target: Path, args: EditReplaceArgs) -> _Applied:
     """Count the matches, replace as many as the call allowed, and write; off the loop."""
-    with target.open(encoding="utf-8", errors="replace", newline="") as handle:
-        text = handle.read()
+    raw = target.read_bytes()
+    text = raw.decode("utf-8", errors="replace")
     found = _count(text, args.old_string)
     if found == 0:
         return _Applied(found=0, replaced=0)
     replaced = min(args.max_replaces, found)
     _write_exactly(target, text.replace(args.old_string, args.new_string, replaced))
-    return _Applied(found=found, replaced=replaced)
+    return _Applied(found=found, replaced=replaced, digest=sha256(raw).digest(), size=len(raw))
 
 
 def _count(text: str, needle: str) -> int:
@@ -794,13 +798,14 @@ async def edit_lineno(env: Env, args: EditLinenoArgs) -> ToolResult:
     if not target.is_file():
         return _nothing_there(args.path, target, make_with=WRITE_FILE)
     try:
-        lines = await env.scope().blocking(_lines_of, target)
+        raw = await env.scope().blocking(target.read_bytes)
+        lines = raw.decode("utf-8", errors="replace").splitlines(keepends=True)
     except OSError as exc:
         return ToolResult.of(Failure.of(exc), f"edit failed: {exc}")
     unappliable = _unappliable(args, len(lines))
     if unappliable is not None:
         return ToolResult.of(Failure.ARGS, unappliable)
-    return await _numbered_edit(env, target, args, lines)
+    return await _numbered_edit(env, target, args, lines, raw)
 
 
 def _lines_of(target: Path) -> list[str]:
@@ -916,7 +921,7 @@ def _edge_problem(
     return None
 
 
-async def _numbered_edit(env: Env, target: Path, args: EditLinenoArgs, lines: list[str]) -> ToolResult:
+async def _numbered_edit(env: Env, target: Path, args: EditLinenoArgs, lines: list[str], raw: bytes) -> ToolResult:
     """The edit itself, once the range is one the model was allowed to name."""
     count = len(lines)
     unread = _unread(env.reads, target, args, count)
@@ -941,7 +946,9 @@ async def _numbered_edit(env: Env, target: Path, args: EditLinenoArgs, lines: li
         summary = await env.scope().blocking(_applied_edit, target, args, lines)
     except OSError as exc:
         return ToolResult.of(Failure.of(exc), f"edit failed: {exc}", effects=Effects(changed=(target,)))
-    return ToolResult.ok(summary, effects=Effects(changed=(target,)))
+    return ToolResult.ok(
+        summary, effects=Effects(changed=(target,), before_digest=sha256(raw).digest(), before_size=len(raw))
+    )
 
 
 def _unread(read: Reads, target: Path, args: EditLinenoArgs, count: int) -> tuple[int, ...]:

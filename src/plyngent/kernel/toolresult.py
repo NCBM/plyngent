@@ -279,6 +279,8 @@ class Effects:
     children; a result assembled only at the end would lose them.
     """
 
+    before_digest: bytes = b""
+    before_size: int = 0
     changed: tuple[Path, ...] = ()
     external: tuple[str, ...] = ()
     approvals: tuple[str, ...] = ()
