@@ -5,7 +5,7 @@ from typing import TYPE_CHECKING
 
 from plyngent.kernel.access import AccessMode
 from plyngent.kernel.history import Unreadable, Unwilling
-from plyngent.kernel.recovery import status
+from plyngent.kernel.recovery import lineage, status
 from plyngent.kernel.workspace import PathRefused
 
 if TYPE_CHECKING:
@@ -28,7 +28,8 @@ async def browse(host: Host, query: Versions, *, reads: Reads | None = None) -> 
     try:
         if query.action == "status" and query.path:
             _check(host, query.path)
-            text = await asyncio.to_thread(status, host.workspace.root, query.path, host.history, reads)
+            trail = await lineage(host.trail, query.session, query.cursor, host.workspace.root / query.path)
+            text = await asyncio.to_thread(status, host.workspace.root, query.path, host.history, reads, trail)
         else:
             text = await _browse(host, query)
     except Unwilling as exc:

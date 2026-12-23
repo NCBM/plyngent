@@ -6,12 +6,14 @@ from hashlib import sha256
 from typing import TYPE_CHECKING
 
 from plyngent.kernel.history import Unreadable, project_environment
+from plyngent.kernel.trail import Effect
 
 if TYPE_CHECKING:
     from pathlib import Path
 
     from plyngent.kernel.history import History
     from plyngent.kernel.reads import Reads
+    from plyngent.kernel.trail import Trail
 
 
 def _git(root: Path, *args: str) -> bytes:
@@ -67,7 +69,39 @@ def _saved(store: History | None, name: str, raw: bytes) -> str:
         return "unavailable"
 
 
-def status(root: Path, name: str, store: History | None, reads: Reads | None) -> str:
+async def lineage(trail: Trail, session: str, cursor: str | None, target: Path) -> list[tuple[str, Effect]]:
+    """Only ancestors of the caller's cursor belong to this view of the story."""
+    rows: list[tuple[str, Effect]] = []
+    for _ in range(512):
+        if not cursor:
+            break
+        entry = await trail.entry(session, cursor)
+        if entry is None:
+            break
+        effect = entry.payload
+        if isinstance(effect, Effect) and str(target) in effect.changed:
+            rows.append((entry.id, effect))
+            if effect.created or not effect.before_digest:
+                break
+        cursor = entry.begin_after
+    return rows
+
+
+def _continuity(rows: list[tuple[str, Effect]], raw: bytes) -> str:
+    expected = sha256(raw).hexdigest()
+    newer = "disk"
+    for count, (entry, effect) in enumerate(rows):
+        if not effect.after_digest:
+            return f"{count} linked changes; unknown at {entry}"
+        if effect.after_digest != expected:
+            return f"{count} linked changes; gap between {entry} and {newer}"
+        if effect.created:
+            return f"{count + 1} linked changes; created on this branch at {entry}"
+        expected, newer = effect.before_digest, entry
+    return f"{len(rows)} linked changes; origin unknown"
+
+
+def status(root: Path, name: str, store: History | None, reads: Reads | None, rows: list[tuple[str, Effect]]) -> str:
     target = root / name
     if target.is_symlink() or not target.is_file():
         return "Status requires a regular workspace file"
@@ -82,6 +116,7 @@ def status(root: Path, name: str, store: History | None, reads: Reads | None) ->
         f"Git HEAD: {head}",
         f"Git index: {index}",
         f"Matching references: {count}",
+        f"Branch (last 512 entries): {_continuity(rows, raw)}",
     ]
     if reads is not None:
         seen = reads.seen(target)

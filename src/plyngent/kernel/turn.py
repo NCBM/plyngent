@@ -1545,7 +1545,7 @@ class TurnRunner:
         # reads: which call was in flight is the one thing that says where to look.
         self._running = tuple(call.tool for call in reply.calls)
         try:
-            results = await self._executor.batch(ctx, asked)
+            results = await self._executor.batch(replace(ctx, observation_cursor=said.cursor), asked)
         finally:
             self._running = ()
         for call, result in zip(reply.calls, results, strict=True):

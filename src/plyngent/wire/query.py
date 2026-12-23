@@ -128,6 +128,7 @@ class Versions(Query, tag="versions", frozen=True, kw_only=True):
     """Inspect workspace versions or preview a rollback."""
 
     session: str
+    cursor: str | None = None
     action: str = "log"
     version: str = ""
     older: str = ""

@@ -69,6 +69,26 @@ async def test_a_read_is_not_a_version(story_with: Scripted) -> None:
     assert "changed" not in "\n".join(story.screen()), "a call that changed nothing is not spoken of"
 
 
+async def test_a_branch_accounts_for_its_edits_until_the_bytes_diverge(story_with: Scripted) -> None:
+    story = await story_with(
+        calling("write_file", {"path": "note", "content": "first"}),
+        calling("edit_replace", {"path": "note", "old_string": "first", "new_string": "second"}),
+        calling("tool_require", {"group": "vcs"}),
+        calling("history", {"action": "status", "path": "note"}),
+        text("checked"),
+    )
+    await story.type("create, change and check")
+    await story.answer("y")
+    await story.answer("y")
+    await story.finished()
+    result = story.requests()[-1].messages[-1]
+    assert isinstance(result, Result)
+    assert "2 linked changes; created on this branch" in result.text
+    _ = (story.workspace / "note").write_bytes(b"edited outside")
+    await story.type("/versions status --path note")
+    await story.wrote("0 linked changes; gap between", "and disk")
+
+
 async def test_recovery_status_distinguishes_staged_bytes_and_preserves_the_index(story_with: Scripted) -> None:
     story = await story_with(
         calling("tool_require", {"group": "vcs"}),

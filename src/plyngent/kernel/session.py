@@ -176,6 +176,7 @@ class TurnCtx:
     """
     since: float = 0.0
     reads: Reads = field(default_factory=Reads)
+    observation_cursor: str | None = None
     """What this turn has shown with line numbers, so ``edit_lineno`` can tell a range it may change
     from a range nobody read. It is mutable and shared by every round of the turn — the rounds are
     one turn, and "read in round one" is not unread in round two.

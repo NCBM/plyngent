@@ -101,6 +101,7 @@ from plyngent.wire.query import (
     RouteTable,
     Trajectory,
     Unanswered,
+    Versions,
 )
 from plyngent.wire.scope import CancelReason
 
@@ -1379,6 +1380,8 @@ class App:
         second read: whether such a turn is *still running* is this kernel's answer at this moment, and a
         report that called a working turn abandoned would be wrong about the one thing it exists to say.
         """
+        if isinstance(query, Versions):
+            query = replace(query, cursor=self._cursor)
         try:
             answer = await self.client.query(query)
         except Unanswered:

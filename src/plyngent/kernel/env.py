@@ -264,7 +264,15 @@ class Env:
 
     async def versions(self, *, action: str, version: str, older: str, path: str, limit: int) -> str:
         self._granted(Res.PATHS, "versions")
-        query = Versions(session=self.session_key, action=action, version=version, older=older, path=path, limit=limit)
+        query = Versions(
+            session=self.session,
+            cursor=self._ctx.observation_cursor,
+            action=action,
+            version=version,
+            older=older,
+            path=path,
+            limit=limit,
+        )
         return await browse(self._ctx.host, query, reads=self._ctx.reads)
 
     def resolve(self, path: str | Path, need: AccessMode = AccessMode.WRITE) -> Path:
