@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from hashlib import sha256
+from hashlib import file_digest, sha256
 from typing import TYPE_CHECKING, Annotated, Any
 
 import msgspec
@@ -571,20 +571,34 @@ async def write_file(env: Env, args: WriteFileArgs) -> ToolResult:
         )
 
     try:
-        written = await env.scope().blocking(_write, target, args.content)
+        effects = await env.scope().blocking(_write, target, args)
     except OSError as exc:
         return ToolResult.of(Failure.of(exc), f"write failed: {exc}", effects=Effects(changed=(target,)))
     return ToolResult.ok(
-        f"wrote {written} chars to {display(target, root=workspace.root)}",
-        effects=Effects(changed=(target,)),
+        f"wrote {len(args.content)} chars to {display(target, root=workspace.root)}",
+        effects=effects,
     )
 
 
-def _write(target: Path, content: str) -> int:
-    """Write *content* to *target*, off the loop, and say how much was written."""
+def _write(target: Path, args: WriteFileArgs) -> Effects:
     target.parent.mkdir(parents=True, exist_ok=True)
-    _write_exactly(target, content)
-    return len(content)
+    data = args.content.encode("utf-8")
+    after = sha256(data).digest()
+    try:
+        handle = target.open("xb")
+    except FileExistsError:
+        if not args.overwrite or not target.is_file():
+            raise
+        with target.open("r+b") as stream:
+            size = target.stat().st_size
+            before = file_digest(stream, "sha256").digest()
+            _ = stream.seek(0)
+            _ = stream.write(data)
+            _ = stream.truncate()
+        return Effects(changed=(target,), before_digest=before, before_size=size, after_digest=after)
+    with handle:
+        _ = handle.write(data)
+    return Effects(changed=(target,), created=True, after_digest=after)
 
 
 WRITE_FILE = ToolSpec(
@@ -646,7 +660,11 @@ async def edit_replace(env: Env, args: EditReplaceArgs) -> ToolResult:
             ),
         )
     return ToolResult.ok(
-        summary, body=body, effects=Effects(changed=(target,), before_digest=applied.digest, before_size=applied.size)
+        summary,
+        body=body,
+        effects=Effects(
+            changed=(target,), before_digest=applied.digest, after_digest=applied.after, before_size=applied.size
+        ),
     )
 
 
@@ -656,6 +674,7 @@ class _Applied:
 
     found: int
     replaced: int
+    after: bytes = b""
     digest: bytes = b""
     size: int = 0
 
@@ -668,8 +687,8 @@ def _replaced(target: Path, args: EditReplaceArgs) -> _Applied:
     if found == 0:
         return _Applied(found=0, replaced=0)
     replaced = min(args.max_replaces, found)
-    _write_exactly(target, text.replace(args.old_string, args.new_string, replaced))
-    return _Applied(found=found, replaced=replaced, digest=sha256(raw).digest(), size=len(raw))
+    after = _write_exactly(target, text.replace(args.old_string, args.new_string, replaced))
+    return _Applied(found=found, replaced=replaced, after=after, digest=sha256(raw).digest(), size=len(raw))
 
 
 def _count(text: str, needle: str) -> int:
@@ -819,10 +838,11 @@ def _lines_of(target: Path) -> list[str]:
         return handle.read().splitlines(keepends=True)
 
 
-def _write_exactly(target: Path, text: str) -> None:
+def _write_exactly(target: Path, text: str) -> bytes:
     """Write text without touching its line endings; off the loop with the rest of the syscalls."""
-    with target.open("w", encoding="utf-8", newline="") as handle:
-        _ = handle.write(text)
+    data = text.encode("utf-8")
+    _ = target.write_bytes(data)
+    return sha256(data).digest()
 
 
 def _unappliable(args: EditLinenoArgs, count: int) -> str | None:
@@ -943,11 +963,14 @@ async def _numbered_edit(env: Env, target: Path, args: EditLinenoArgs, lines: li
     if unanchored is not None:
         return unanchored
     try:
-        summary = await env.scope().blocking(_applied_edit, target, args, lines)
+        summary, after = await env.scope().blocking(_applied_edit, target, args, lines)
     except OSError as exc:
         return ToolResult.of(Failure.of(exc), f"edit failed: {exc}", effects=Effects(changed=(target,)))
     return ToolResult.ok(
-        summary, effects=Effects(changed=(target,), before_digest=sha256(raw).digest(), before_size=len(raw))
+        summary,
+        effects=Effects(
+            changed=(target,), before_digest=sha256(raw).digest(), after_digest=after, before_size=len(raw)
+        ),
     )
 
 
@@ -1003,37 +1026,38 @@ def _changed_before(target: Path, read: Reads) -> bool:
     return current != seen
 
 
-def _applied_edit(target: Path, args: EditLinenoArgs, lines: list[str]) -> str:
+def _applied_edit(target: Path, args: EditLinenoArgs, lines: list[str]) -> tuple[str, bytes]:
     """Write the edit and say what it came to; off the loop with the rest of the syscalls."""
     if args.start_line == len(lines) + 1:
         return _appended(target, args, lines)
     return _replaced_lines(target, args, lines)
 
 
-def _appended(target: Path, args: EditLinenoArgs, lines: list[str]) -> str:
+def _appended(target: Path, args: EditLinenoArgs, lines: list[str]) -> tuple[str, bytes]:
     """``new_content`` after the last line, with the file's own line ending."""
     newline = _newline_of(lines[-1:])
     block = _keepends(args.new_content, newline, trailing=False)
     if block and not block[-1].endswith("\n"):
         block[-1] += newline
-    _ = _write_exactly(target, "".join(lines) + "".join(block))
+    after = _write_exactly(target, "".join(lines) + "".join(block))
     if not lines:
-        return f"appended {_lines_said(len(block))} to {args.path}"
-    return f"appended {_lines_said(len(block))} after line {len(lines)} in {args.path}"
+        return f"appended {_lines_said(len(block))} to {args.path}", after
+    return f"appended {_lines_said(len(block))} after line {len(lines)} in {args.path}", after
 
 
-def _replaced_lines(target: Path, args: EditLinenoArgs, lines: list[str]) -> str:
+def _replaced_lines(target: Path, args: EditLinenoArgs, lines: list[str]) -> tuple[str, bytes]:
     """The range replaced by ``new_content``, keeping the endings the file already uses."""
     count = len(lines)
     end = min(args.end_line, count)
     newline = _newline_of(lines[args.start_line - 1 : end] or lines)
     block = _keepends(args.new_content, newline, trailing=end < count)
-    _ = _write_exactly(target, "".join([*lines[: args.start_line - 1], *block, *lines[end:]]))
+    after = _write_exactly(target, "".join([*lines[: args.start_line - 1], *block, *lines[end:]]))
     first = _excerpt(lines[args.start_line - 1].rstrip("\r\n"))
     where = f"line {args.start_line}" if args.start_line == end else f"lines {args.start_line}-{end}"
     return (
         f"replaced {where} ({_lines_said(end - args.start_line + 1)}; first: '{first}') "
-        f"with {_lines_said(len(block))} in {args.path}"
+        f"with {_lines_said(len(block))} in {args.path}",
+        after,
     )
 
 

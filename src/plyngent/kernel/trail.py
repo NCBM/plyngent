@@ -366,6 +366,9 @@ class Effect(Struct, tag=EFFECT_TAG, frozen=True, kw_only=True):
     """The version this call's bytes are kept under, or empty when this host has no store — a row that
     still says *what* changed when there is nowhere to read the change back from.
     """
+    created: bool = False
+    before_digest: str = ""
+    after_digest: str = ""
     changed: tuple[str, ...] = ()
     external: tuple[str, ...] = ()
     approvals: tuple[str, ...] = ()

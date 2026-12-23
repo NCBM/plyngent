@@ -574,7 +574,9 @@ async def test_a_cancelled_write_finishes_before_the_conversation_closes_its_scr
     release = threading.Event()
     original = document._write
 
-    def slow(target: Path, content: str) -> int:
+    from plyngent.kernel.toolresult import Effects
+
+    def slow(target: Path, content: document.WriteFileArgs) -> Effects:
         started.set()
         assert release.wait(5), "the test never released the blocked write"
         return original(target, content)
