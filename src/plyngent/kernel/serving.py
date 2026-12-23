@@ -83,6 +83,7 @@ from plyngent.kernel.trail import (
 )
 from plyngent.kernel.trail import Deleted as DeletedRecord
 from plyngent.kernel.turn import FAILED, UNENDED, TurnEnd, TurnRunner, mend
+from plyngent.kernel.versions import browse
 from plyngent.kernel.workspace import MAX_TREES, Workspace
 from plyngent.wire.command import (
     Cancel,
@@ -169,6 +170,8 @@ from plyngent.wire.query import (
     SkillTable,
     Trajectory,
     Turns,
+    VersionPage,
+    Versions,
 )
 from plyngent.wire.scope import CancelReason, CancelScope
 
@@ -426,6 +429,11 @@ class Serving:
                 return self._routes(query.id, session)
             case Listed(session=session):
                 return await self._listed(query.id, session)
+            case Versions(session=session):
+                found = self._session(session)
+                if found is None:
+                    return self.nothing(query)
+                return VersionPage(id=query.id, text=await browse(found.host, query))
             case Trajectory(session=session):
                 entries = await self._trajectory(session)
                 return Forest(id=query.id, entries=entries, unfinished=_unfinished(entries))
@@ -450,6 +458,8 @@ class Serving:
                 return RouteTable(id=query.id)
             case Listed():
                 return Listing(id=query.id)
+            case Versions():
+                return VersionPage(id=query.id)
             case Trajectory():
                 return Forest(id=query.id)
             case Skills():

@@ -75,7 +75,19 @@ from plyngent.wire.command import (
     Ungrant,
 )
 from plyngent.wire.event import GoalMode, PlanMode, SpaceVerb, TurnKind
-from plyngent.wire.query import AnyQuery, Grants, Listed, Models, Plugins, Routes, Servers, Skills, Trajectory, Turns
+from plyngent.wire.query import (
+    AnyQuery,
+    Grants,
+    Listed,
+    Models,
+    Plugins,
+    Routes,
+    Servers,
+    Skills,
+    Trajectory,
+    Turns,
+    Versions,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator, Sequence
@@ -955,6 +967,18 @@ def _grants(at: _Typed, *, session: str) -> Intent:
     return Reads(query=Grants(session=session or at.session))
 
 
+@click.command(name="versions", add_help_option=False)
+@click.argument("action", type=click.Choice(["log", "show", "read", "diff", "preview"]), default="log")
+@click.argument("version", required=False, default="")
+@click.option("--older", default="")
+@click.option("--path", default="")
+@click.option("--limit", type=click.IntRange(1, 100), default=20)
+@click.pass_obj
+def _versions(at: _Typed, **fields: Any) -> Intent:
+    """Browse workspace history. Preview checks a rollback without writing."""
+    return Reads(query=Versions(session=at.session, **fields))
+
+
 @click.command(name="history", add_help_option=False)
 @click.argument("session", type=_named("session"), required=False, default="")
 @click.pass_obj
@@ -1133,6 +1157,7 @@ WORDS: dict[str, Word] = {
     YOLO: Word(_yolo),
     ASIDE: Word(_betwixt),
     "grants": Word(_grants),
+    "versions": Word(_versions),
     "history": Word(_history),
     "plugins": Word(_plugins),
     "mcp": Word(_mcp),

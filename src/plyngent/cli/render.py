@@ -112,6 +112,7 @@ from plyngent.wire.query import (
     ShadowedSkill,
     SkillRow,
     SkillTable,
+    VersionPage,
 )
 from plyngent.wire.scope import CancelReason
 
@@ -1116,6 +1117,8 @@ def held(answer: AnyReply, *, brief: bool = False) -> tuple[str, ...]:  # noqa: 
             return _route_table(current, routes)
         case Listing(route=route, ids=ids, problem=problem):
             return _listing(route, ids, problem)
+        case VersionPage(text=text):
+            return (text,)
         case Forest(entries=entries):
             if not entries:
                 return ("This conversation has nothing in it yet",)

@@ -446,6 +446,11 @@ class History:
         said = self._bytes("diff-tree", "--no-commit-id", "--name-only", "-r", "--root", "-z", revision)
         return tuple(os.fsdecode(row) for row in said.split(b"\0") if row)
 
+    def recent(self, limit: int, path: str) -> str:
+        head = self.resolve_version("")
+        paths = ("--", f":(literal){path}") if path else ()
+        return self._say("log", "--format=%H %cs %s", f"-{limit}", head, *paths)
+
     def resolve_version(self, version: str) -> str:
         head = self._head()
         if not head:

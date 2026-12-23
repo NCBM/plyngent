@@ -165,6 +165,7 @@ else is inherited, and `approvals` has to be said explicitly.
 | `models` | `model-table` | which models the route answering a conversation offers, and which one it asks for |
 | `routes` | `route-table` | which endpoints this program has, and which one a conversation asks |
 | `listed` | `listing` | which model ids the conversation's endpoint says it has, in the order it said them |
+| `versions` | `version-page` | workspace snapshots and read-only rollback previews |
 | `trajectory` | `forest` | every row of a conversation, in the order it was written |
 | `skills` | `skill-table` | which skills this kernel can see, and what was wrong with the rest |
 | `turns` | `live-turns` | which turns of a conversation are running, right now |

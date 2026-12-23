@@ -124,6 +124,17 @@ class Listed(Query, tag="listed", frozen=True, kw_only=True):
     session: str = ""
 
 
+class Versions(Query, tag="versions", frozen=True, kw_only=True):
+    """Inspect workspace versions or preview a rollback."""
+
+    session: str
+    action: str = "log"
+    version: str = ""
+    older: str = ""
+    path: str = ""
+    limit: int = 20
+
+
 class Trajectory(Query, tag="trajectory", frozen=True, kw_only=True):
     """Every row of one conversation, in the order it was written.
 
@@ -268,6 +279,10 @@ class ServerTable(Reply, tag="server-table", frozen=True, kw_only=True):
     """
 
     servers: tuple[ServerRow, ...] = ()
+
+
+class VersionPage(Reply, tag="version-page", frozen=True, kw_only=True):
+    text: str = "Workspace history unavailable"
 
 
 class Forest(Reply, tag="forest", frozen=True, kw_only=True):
@@ -432,7 +447,7 @@ class ModelTable(Reply, tag="model-table", frozen=True, kw_only=True):
     budget: ModelBudget | None = None
 
 
-type TreeQuery = Grants | Models | Routes | Listed | Trajectory | Skills | Turns
+type TreeQuery = Versions | Grants | Models | Routes | Listed | Trajectory | Skills | Turns
 """The reads that are about one tree, and therefore answered by that tree's serving.
 The alias exists so that "this read is not about a tree" is a fact the type checker holds: a match over
 :data:`TreeQuery` is exhaustive over these five, and :class:`~plyngent.kernel.serving.Serving` takes
@@ -440,5 +455,14 @@ this and not :data:`AnyQuery`.
 """
 type AnyQuery = TreeQuery | Plugins | Servers
 type AnyReply = (
-    GrantTable | ModelTable | RouteTable | Listing | Forest | SkillTable | LiveTurns | PluginTable | ServerTable
+    VersionPage
+    | GrantTable
+    | ModelTable
+    | RouteTable
+    | Listing
+    | Forest
+    | SkillTable
+    | LiveTurns
+    | PluginTable
+    | ServerTable
 )
