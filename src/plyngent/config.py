@@ -630,7 +630,7 @@ class RouteFile(Struct, forbid_unknown_fields=True, kw_only=True):
     """
 
     name: str
-    dialect: str
+    dialect: str = ""
     base: str = ""
     """Where the endpoint is, in full — a file writes a complete address, and this program never appends to
     one. Empty is a provider's own default (``provider`` below), and a route with neither is refused: an
@@ -732,6 +732,10 @@ class RouteFile(Struct, forbid_unknown_fields=True, kw_only=True):
         return route if self.auth is None else msgspec.structs.replace(route, auth=self.auth)
 
 
+class CatalogFile(Struct, forbid_unknown_fields=True, kw_only=True):
+    enabled: bool = True
+
+
 class ConfigFile(Struct, forbid_unknown_fields=True, kw_only=True):
     """The file as a whole: the routes, and the tables that follow.
 
@@ -740,6 +744,7 @@ class ConfigFile(Struct, forbid_unknown_fields=True, kw_only=True):
     something for a person who is not in the file.
     """
 
+    catalog: CatalogFile | None = None
     route: list[RouteFile] = msgspec.field(default_factory=list)
     agent: AgentFile | None = None
     skills: SkillsFile | None = None
@@ -1144,9 +1149,12 @@ def _settings(
     said by a type — a closed set, a field that must be stated — so the sentence about it comes out of the
     decode that was going to happen anyway.
     """
-    _refused(parsed, environment)
+    snapshot = directory.load(places.cache() / "models.dev") if (parsed.catalog or CatalogFile()).enabled else {}
+    parsed = msgspec.structs.replace(parsed, route=[_protocol(one, snapshot) for one in parsed.route])
+    _refused(parsed, environment, snapshot)
     agent = parsed.agent or AgentFile()
-    snapshot = directory.load(places.cache() / "models.dev") if agent.context_window is msgspec.UNSET else {}
+    if agent.context_window is not msgspec.UNSET:
+        snapshot = {}
     routes = tuple(
         msgspec.structs.replace(one.into_kernel(environment, agent), directory=snapshot or None) for one in parsed.route
     )
@@ -1177,7 +1185,21 @@ def _settings(
     )
 
 
-def _refused(parsed: ConfigFile, environment: Mapping[str, str]) -> None:
+def _protocol(one: RouteFile, snapshot: directory.Directory) -> RouteFile:
+    if one.dialect:
+        return one
+    name = one.provider.strip()
+    known = WEB_PROVIDERS.named(name)
+    source = snapshot.get(name) if one.catalog is not False else None
+    if known and known.dialects:
+        return msgspec.structs.replace(one, dialect=known.dialects[0])
+    if source and source.dialect:
+        return msgspec.structs.replace(one, dialect=source.dialect)
+    msg = f"Route {one.name!r} needs an explicit dialect"
+    raise ConfigError(msg)
+
+
+def _refused(parsed: ConfigFile, environment: Mapping[str, str], snapshot: directory.Directory) -> None:
     """Every way one decoded file is not one this program will start with, said before anything is built.
 
     One pass on purpose. What is here is the residue no field can carry — a name written twice, a dialect
@@ -1201,7 +1223,7 @@ def _refused(parsed: ConfigFile, environment: Mapping[str, str]) -> None:
                 )
                 raise ConfigError(msg)
         _rules_refused(one)
-        _provider_refused(one)
+        _provider_refused(one, snapshot)
         _base_refused(one)
         _credential_refused(one, environment)
         _session_headers_refused(one)
@@ -1327,7 +1349,7 @@ def _once(name: str, seen: set[str], said: str) -> None:
     seen.add(name)
 
 
-def _provider_refused(one: RouteFile) -> None:
+def _provider_refused(one: RouteFile, snapshot: directory.Directory) -> None:
     """Refuse a route whose provider cannot serve it, before anything is asked of it.
 
     Three things a file can get wrong here, and none of them would be visible until a request failed: a
@@ -1342,6 +1364,8 @@ def _provider_refused(one: RouteFile) -> None:
     if not name:
         return
     known = WEB_PROVIDERS.named(name)
+    if known is None and name in snapshot and one.catalog is not False and one.web is None:
+        return
     if known is None:
         msg = (
             f"route {one.name!r} names the provider {name!r}, which this build does not have; "

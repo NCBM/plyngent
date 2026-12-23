@@ -371,6 +371,43 @@ def test_a_model_overrides_the_global_output_ceiling(tmp_path: Path) -> None:
     assert settings.max_tool_result_chars == 32_000
 
 
+def test_a_cached_directory_supplies_a_protocol_and_an_explicit_alias(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("plyngent.places.cache", lambda: tmp_path)
+    cache = tmp_path / "models.dev"
+    cache.mkdir()
+    _ = (cache / "api.json").write_text(
+        '{"vendor":{"id":"vendor","npm":"@ai-sdk/openai-compatible","api":"https://other.invalid",'
+        '"models":{"m":{"id":"m","limit":{"context":90000}}}}}',
+        encoding="utf-8",
+    )
+    path = _written(
+        tmp_path,
+        "\n".join(
+            (
+                "[[route]]",
+                'name = "one"',
+                'provider = "vendor"',
+                'base = "https://local.invalid"',
+                "[[route.model_rule]]",
+                'match = ["alias-*"]',
+                'catalog_model = "m"',
+                "[route.models.alias-off]",
+                "catalog = false",
+                "[route.models.alias-small]",
+                "context_window = 50000",
+            )
+        ),
+    )
+    routes = config.load(path).routes
+    for name, window in (("m", 90000), ("M", 0), ("alias-a", 90000), ("alias-off", 0), ("alias-small", 50000)):
+        asked = routes.asking("one", name)
+        assert asked is not None and asked.dialect == "chat-completions"
+        assert asked.model == name and asked.base == "https://local.invalid"
+        assert asked.caps.context_window == window
+
+
 def test_a_route_has_one_credential(tmp_path: Path) -> None:
     """``secret`` and ``secret_from_env`` are the two forms, and a route names one of them."""
     both = _written(
