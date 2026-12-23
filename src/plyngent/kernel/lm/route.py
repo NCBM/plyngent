@@ -199,6 +199,19 @@ class ModelEntry(Struct, frozen=True, kw_only=True):
     leave it alone."""
 
 
+class BudgetTrace(Struct):
+    provider: str = ""
+    model: str = ""
+    status: str = "unavailable"
+    requested: int = 0
+    sources: dict[str, str] = msgspec.field(default_factory=dict)
+
+    def record(self, source: str, fields: CapsOverride | None) -> None:
+        for key in ("context_window", "context_limit", "max_input", "output_capacity", "max_output"):
+            if fields is None or getattr(fields, key) is not None:
+                self.sources[key] = source
+
+
 class Route(Struct, frozen=True, kw_only=True):
     """One endpoint, the models it answers for, and what each of them can do.
 
@@ -282,9 +295,7 @@ class Route(Struct, frozen=True, kw_only=True):
                 return address
         return self.base
 
-    def _defaults(self, model: str) -> Caps:
-        if not self.directory:
-            return self.unlisted
+    def _key(self, model: str) -> Lookup:
         key = Lookup(provider=self.provider, model=model).overlay(self.lookup)
         for rule in self.model_rules:
             if rule.applies(model):
@@ -293,8 +304,27 @@ class Route(Struct, frozen=True, kw_only=True):
             if entry.name == model:
                 key = key.overlay(entry.lookup)
                 break
-        source = self.directory.get(key.provider)
+        return key
+
+    def _defaults(self, model: str, trace: BudgetTrace | None) -> Caps:
+        if not self.directory and trace is None:
+            return self.unlisted
+        key = self._key(model)
+        source = self.directory.get(key.provider) if self.directory else None
         row = source.models.get(key.model) if source and key.enabled is not False else None
+        if trace is not None:
+            trace.provider, trace.model = key.provider, key.model
+            trace.status = "disabled" if key.enabled is False else "unavailable" if not self.directory else "unmatched"
+            if row:
+                trace.status = "matched"
+                for field, value in (
+                    ("context_window", row.limit.context),
+                    ("max_input", row.limit.input),
+                    ("output_capacity", row.limit.output),
+                ):
+                    if value > 0:
+                        trace.sources[field] = "models.dev"
+            trace.record("agent", self.local_limits)
         if row is None:
             return self.unlisted
         supplied = replace(
@@ -305,7 +335,22 @@ class Route(Struct, frozen=True, kw_only=True):
         )
         return self.local_limits.applied(supplied)
 
-    def asking(self, model: str) -> Asking | None:
+    def _rules(self, model: str, trace: BudgetTrace | None) -> tuple[Caps, str, PrefixCache]:
+        caps = self._defaults(model, trace)
+        dialect = self.dialect
+        cache = self.prefix_cache
+        for number, rule in enumerate(self.model_rules, 1):
+            if rule.applies(model):
+                caps = rule.caps.applied(caps)
+                if trace is not None:
+                    trace.record(f"rule {number}", rule.caps)
+                if rule.dialect:
+                    dialect = rule.dialect
+                if rule.prefix_cache is not None:
+                    cache = rule.prefix_cache
+        return caps, dialect, cache
+
+    def asking(self, model: str, *, trace: BudgetTrace | None = None) -> Asking | None:
         """This endpoint asked for *model*, as the three values one request is built from.
 
         ``None`` only when the conversation never chose an id: choosing one is the client's business,
@@ -319,23 +364,18 @@ class Route(Struct, frozen=True, kw_only=True):
         """
         if not model:
             return None
-        caps = self._defaults(model)
-        dialect = self.dialect
-        cache = self.prefix_cache
-        for rule in self.model_rules:
-            if rule.applies(model):
-                caps = rule.caps.applied(caps)
-                if rule.dialect:
-                    dialect = rule.dialect
-                if rule.prefix_cache is not None:
-                    cache = rule.prefix_cache
+        caps, dialect, cache = self._rules(model, trace)
         found = next((one for one in self.models if one.name == model), None)
         if found is not None:
+            if trace is not None:
+                trace.record("model", found.overrides)
             caps = found.caps if found.overrides is None else found.overrides.applied(caps)
             if found.dialect:
                 dialect = found.dialect
             if found.prefix_cache is not None:
                 cache = found.prefix_cache
+        if trace is not None:
+            trace.requested = caps.max_output
         if 0 < caps.output_capacity < caps.max_output:
             caps = replace(caps, max_output=caps.output_capacity)
         return Asking(route=self, model=model, caps=caps, dialect=dialect, prefix_cache=cache, base=self.at(dialect))

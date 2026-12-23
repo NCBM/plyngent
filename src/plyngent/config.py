@@ -468,7 +468,7 @@ class AgentFile(Struct, forbid_unknown_fields=True, kw_only=True):
     whose dialect has no word for the shape here asks nothing: this row is
     a program's default, and a default one wire cannot honour is not a mistake to stop for.
     """
-    max_output: Annotated[int, msgspec.Meta(ge=0)] = DEFAULT_MAX_OUTPUT
+    max_output: Annotated[int, msgspec.Meta(ge=0)] | msgspec.UnsetType = msgspec.UNSET
     """How much room an answer gets. :data:`~plyngent.kernel.lm.caps.NO_LIMIT` is a route that asks for
     none, and only a dialect whose field is optional may say that: ``messages`` requires one, and a file
     that would ask for none on such a route is refused where it is read.
@@ -476,18 +476,18 @@ class AgentFile(Struct, forbid_unknown_fields=True, kw_only=True):
     context_window: Annotated[int, msgspec.Meta(ge=0)] | msgspec.UnsetType = msgspec.UNSET
     max_input: Annotated[int, msgspec.Meta(ge=0)] | msgspec.UnsetType = msgspec.UNSET
     output_capacity: Annotated[int, msgspec.Meta(ge=0)] | msgspec.UnsetType = msgspec.UNSET
-    context_limit: Annotated[int, msgspec.Meta(ge=0)] = 0
+    context_limit: Annotated[int, msgspec.Meta(ge=0)] | msgspec.UnsetType = msgspec.UNSET
     max_tool_result_chars: Annotated[int, msgspec.Meta(ge=1)] = KEEP_CHARS
 
     def caps(self) -> Caps:
         """What this table says a model gets, as the row a route starts from and a program's own."""
         return Caps(
             thinking=Off() if self.thinking is None else self.thinking,
-            max_output=self.max_output,
+            max_output=DEFAULT_MAX_OUTPUT if self.max_output is msgspec.UNSET else self.max_output,
             context_window=0 if self.context_window is msgspec.UNSET else self.context_window,
             max_input=0 if self.max_input is msgspec.UNSET else self.max_input,
             output_capacity=0 if self.output_capacity is msgspec.UNSET else self.output_capacity,
-            context_limit=self.context_limit,
+            context_limit=0 if self.context_limit is msgspec.UNSET else self.context_limit,
         )
 
 
@@ -1169,6 +1169,8 @@ def _settings(
     _refused(parsed, environment, snapshot)
     agent = parsed.agent or AgentFile()
     local = CapsOverride(
+        max_output=None if agent.max_output is msgspec.UNSET else agent.max_output,
+        context_limit=None if agent.context_limit is msgspec.UNSET else agent.context_limit,
         context_window=None if agent.context_window is msgspec.UNSET else agent.context_window,
         max_input=None if agent.max_input is msgspec.UNSET else agent.max_input,
         output_capacity=None if agent.output_capacity is msgspec.UNSET else agent.output_capacity,
