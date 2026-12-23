@@ -22,6 +22,7 @@ grant's — which is why there is no ``allow_write`` to find.
 from __future__ import annotations
 
 import re
+from hashlib import sha256
 from typing import TYPE_CHECKING, Annotated, Any
 
 import msgspec
@@ -266,7 +267,7 @@ def _searchable(path: Path) -> str | None:
 def _read_text(target: Path) -> Source:
     """One file as the window tools read: its text, its modification time, and what reading cost."""
     data = target.read_bytes()
-    seen = target.stat().st_mtime_ns
+    seen = target.stat().st_mtime_ns, sha256(data).digest()
     try:
         return Source(text=data.decode("utf-8"), seen=seen, replaced=False)
     except UnicodeDecodeError:

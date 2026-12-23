@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from hashlib import sha256
 from typing import TYPE_CHECKING, Annotated, Any
 
 import msgspec
@@ -115,7 +116,7 @@ async def _kept_window(env: Env, args: ReadArgs) -> ToolResult:
         return _no_document(args.document_id)
     if found.kept.media != TEXT_MEDIA:
         return ToolResult.ok(_unlookable(found.kept))
-    source = Source(text=found.data.decode("utf-8", errors="replace"), seen=0, replaced=False)
+    source = Source(text=found.data.decode("utf-8", errors="replace"), seen=(0, b""), replaced=False)
     return await window(
         env,
         found.kept.id,
@@ -170,7 +171,7 @@ class Source:
     """
 
     text: str
-    seen: int
+    seen: tuple[int, bytes]
     replaced: bool
 
 
@@ -186,7 +187,7 @@ def _read_file(target: Path) -> Source | _Picture:
     media = picture_media(data)
     if media is not None:
         return _Picture(media=media, data=data)
-    seen = target.stat().st_mtime_ns
+    seen = target.stat().st_mtime_ns, sha256(data).digest()
     try:
         return Source(text=data.decode("utf-8"), seen=seen, replaced=False)
     except UnicodeDecodeError:
@@ -989,7 +990,7 @@ def _changed_before(target: Path, read: Reads) -> bool:
     if seen is None:
         return False
     try:
-        current = target.stat().st_mtime_ns
+        current = target.stat().st_mtime_ns, sha256(target.read_bytes()).digest()
     except OSError:
         return True
     return current != seen

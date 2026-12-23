@@ -174,6 +174,33 @@ async def test_a_numbered_edit_will_not_touch_lines_that_were_not_read(story_wit
     ], "the numbered read covering the range, with a margin around it"
 
 
+async def test_a_partial_reread_cannot_certify_lines_from_an_older_version(story_with: Scripted) -> None:
+    story = await story_with(
+        calling("read", {"path": "notes.txt", "with_lineno": True}),
+        calling("write_file", {"path": "notes.txt", "content": "one\nnew\nthree\n", "overwrite": True}),
+        calling("read", {"path": "notes.txt", "with_lineno": True, "limit": 1}),
+        calling(
+            "edit_lineno",
+            {
+                "path": "notes.txt",
+                "start_line": 2,
+                "end_line": 2,
+                "new_content": "TWO\n",
+                "before": "one",
+                "after": "three",
+            },
+        ),
+        text("done"),
+    )
+    note = make_file(story, "notes.txt", "one\ntwo\nthree\n")
+    await story.type("read the first line again")
+    await story.answer("Allow once")
+    await story.answer("y")
+    await story.finished()
+    assert "not read with numbers" in await last_result(story)
+    assert note.read_text() == "one\nnew\nthree\n"
+
+
 async def test_a_numbered_edit_of_a_file_that_changed_since_it_was_read_is_refused(story_with: Scripted) -> None:
     story = await story_with(
         calling("read", {"path": "notes.txt", "with_lineno": True}),
