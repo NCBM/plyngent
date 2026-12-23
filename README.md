@@ -55,6 +55,20 @@ still answers every id its endpoint knows. Write one when a particular model nee
 defaults do not give it; the conversation chooses which id answers, and `/model list` shows the ones the
 file described.
 
+Run `/catalog update` to download [models.dev](https://models.dev/api.json) into the user cache.
+`/catalog` shows the local snapshot. Restart the kernel to use it. Updates are manual.
+Set `enabled = false` in `[catalog]` to skip loading the snapshot.
+
+A route can name a catalog `provider` and supply its own `base`. An explicit `dialect` takes
+precedence over built-in defaults and recognized SDK package names. Keep the address and credential
+settings in your file. A route that relies on a catalog provider needs the snapshot at startup.
+
+The directory supplies a missing `context_window` by exact provider and model ID. Use
+`catalog_provider` on a route to look up models under another provider. A `[[route.model_rule]]`
+or model table can set `catalog_provider` and `catalog_model` together or separately. Patterns match
+the original request ID, which also goes to the endpoint. Set `catalog = false` on a model to skip
+its lookup. Local window settings take precedence, including an explicit zero.
+
 Set `context_window` to the endpoint's capacity and `context_limit` to an optional working budget
 in `[agent]` or a model table. For example, `context_window = 1000000` and `context_limit = 250000`
 let ordinary turns use 250,000 tokens and `/compact` use the full million. Both budgets include
