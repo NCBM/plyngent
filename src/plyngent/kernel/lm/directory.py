@@ -1,9 +1,11 @@
 """The public model directory. A refresh is the only operation that goes online."""
 
 from datetime import UTC, datetime
+from hashlib import sha256
 from http import HTTPStatus
 from pathlib import Path
 from tempfile import NamedTemporaryFile
+from time import time
 
 import msgspec
 import niquests
@@ -86,11 +88,42 @@ def _publish(path: Path, data: bytes) -> None:
         _ = Path(stream.name).replace(path)
 
 
+class Metadata(msgspec.Struct, frozen=True):
+    digest: str
+    checked: int
+    etag: str = ""
+    modified: str = ""
+
+    def headers(self) -> dict[str, str]:
+        pairs = (("If-None-Match", self.etag), ("If-Modified-Since", self.modified))
+        return {key: value for key, value in pairs if value and value.isprintable() and value.isascii()}
+
+
+def _metadata(root: Path) -> Metadata | None:
+    # Two processes can publish in either order. Validators belong to the exact bytes they describe.
+    try:
+        meta = msgspec.json.decode((root / "metadata.json").read_bytes(), type=Metadata)
+        with (root / "api.json").open("rb") as source:
+            data = source.read(MAX_BYTES + 1)
+        if sha256(data).hexdigest() == meta.digest:
+            _ = decode(data)
+            return meta
+    except OSError, ValueError:
+        return None
+    return None
+
+
 def refresh(root: Path) -> None:
+    previous = _metadata(root)
+    headers = previous.headers() if previous else {}
     with (
         niquests.Session() as session,
-        session.get(URL, stream=True, timeout=30, allow_redirects=False) as response,
+        session.get(URL, headers=headers, stream=True, timeout=30, allow_redirects=False) as response,
     ):
+        if response.status_code == HTTPStatus.NOT_MODIFIED and previous and headers:
+            checked = msgspec.structs.replace(previous, checked=int(time()))
+            _publish(root / "metadata.json", msgspec.json.encode(checked))
+            return
         if response.status_code != HTTPStatus.OK:
             msg = f"Model directory returned HTTP {response.status_code}"
             raise ValueError(msg)
@@ -102,7 +135,14 @@ def refresh(root: Path) -> None:
                 raise ValueError(msg)
         raw = bytes(data)
         _ = decode(raw)
+        meta = Metadata(
+            sha256(raw).hexdigest(),
+            int(time()),
+            response.headers.get("ETag", ""),
+            response.headers.get("Last-Modified", ""),
+        )
         _publish(root / "api.json", raw)
+        _publish(root / "metadata.json", msgspec.json.encode(meta))
 
 
 def report(root: Path, *, update: bool) -> str:
@@ -114,8 +154,10 @@ def report(root: Path, *, update: bool) -> str:
         if not directory:
             return f"No usable model directory at {path}. Run /catalog update"
         stamp = datetime.fromtimestamp(path.stat().st_mtime, UTC)
+        meta = _metadata(root)
+        checked = f", checked {datetime.fromtimestamp(meta.checked, UTC):%Y-%m-%d %H:%M UTC}" if meta else ""
         count = sum(len(p.models) for p in directory.values())
         suffix = ". Restart the kernel to use this snapshot" if update else ""
-        return f"{path} ({stamp:%Y-%m-%d %H:%M UTC}): {len(directory)} providers, {count} models{suffix}"
+        return f"{path} ({stamp:%Y-%m-%d %H:%M UTC}{checked}): {len(directory)} providers, {count} models{suffix}"
     except (OSError, ValueError, niquests.RequestException) as exc:
         return f"Model directory unavailable: {exc}"
