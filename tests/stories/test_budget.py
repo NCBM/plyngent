@@ -54,7 +54,7 @@ MAX_OUTPUT = 64
 """What every route here gives the answer: taken off the top of the window, so a room is a window minus it."""
 
 
-def _route(name: str, *, room: int, limit: int = 0) -> Route:
+def _route(name: str, *, room: int, limit: int = 0, max_input: int = 0) -> Route:
     """One endpoint with this much room for a request. Nothing answers at it: the scripted model does."""
     return Route(
         name=name,
@@ -62,7 +62,13 @@ def _route(name: str, *, room: int, limit: int = 0) -> Route:
         base=f"http://{name}.invalid/v1",
         models=(
             ModelEntry(
-                name="m", caps=Caps(max_output=MAX_OUTPUT, context_window=room + MAX_OUTPUT, context_limit=limit)
+                name="m",
+                caps=Caps(
+                    max_output=MAX_OUTPUT,
+                    context_window=room + MAX_OUTPUT if room else 0,
+                    context_limit=limit,
+                    max_input=max_input,
+                ),
             ),
         ),
     )
@@ -259,6 +265,18 @@ async def test_a_summary_cut_keeps_only_results_with_their_calls(story_with: Scr
     await story.type("/compact")
     await story.until("Summary e")
     assert story.requests()[-1].messages[:-1] == (recent, result)
+
+
+async def test_input_capacity_also_bounds_a_summary(story_with: Scripted) -> None:
+    route = _route("wide", room=200_000, max_input=20_000)
+    story = await story_with(text(HUGE * 3), routes=(route,), route="wide")
+    await story.type("first")
+    await story.finished()
+    await story.type("/compact")
+    await story.until("Turn 2 failed (limit)")
+    await story.type("second")
+    await story.until("Turn 3 failed (limit)")
+    assert len(story.requests()) == 1
 
 
 async def test_a_summary_can_read_past_the_working_limit(story_with: Scripted) -> None:

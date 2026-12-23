@@ -166,6 +166,14 @@ class Caps(Struct, frozen=True, kw_only=True):
     of the turn it was said in.
     """
 
+    def input_budget(self, *, compact: bool) -> int | None:
+        """An unknown budget is None. Zero means the reserved output fills the window."""
+        window = self.context_window if compact and self.context_window else self.working_window
+        if not window:
+            return self.max_input or None
+        room = max(0, window - self.max_output)
+        return min(room, self.max_input) if self.max_input else room
+
     @property
     def working_window(self) -> int:
         if self.context_limit and self.context_window:

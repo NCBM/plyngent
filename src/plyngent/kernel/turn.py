@@ -1165,13 +1165,13 @@ class TurnRunner:
         if asked is None:
             return 0
         caps = asked.caps
-        window = caps.working_window
-        if state.ctx.kind is TurnKind.COMPACT and caps.context_window:
-            window = caps.context_window
-        if window and window <= caps.max_output and caps.context_limit:
+        compact = state.ctx.kind is TurnKind.COMPACT
+        room = caps.input_budget(compact=compact)
+        if room == 0:
+            window = caps.context_window if compact and caps.context_window else caps.working_window
             msg = f"The window of {window} tokens leaves no input space after reserving {caps.max_output} for output"
             raise _WalledError(msg, failure=Failure.LIMIT)
-        return max(0, window - caps.max_output)
+        return room or 0
 
     async def _condensed(
         self,

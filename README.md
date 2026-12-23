@@ -63,7 +63,8 @@ A route can name a catalog `provider` and supply its own `base`. An explicit `di
 precedence over built-in defaults and recognized SDK package names. Keep the address and credential
 settings in your file. A route that relies on a catalog provider needs the snapshot at startup.
 
-The directory supplies a missing `context_window` by exact provider and model ID. Use
+The directory fills missing `context_window`, `max_input` and `output_capacity` values by exact
+provider and model ID. Use
 `catalog_provider` on a route to look up models under another provider. A `[[route.model_rule]]`
 or model table can set `catalog_provider` and `catalog_model` together or separately. Patterns match
 the original request ID, which also goes to the endpoint. Set `catalog = false` on a model to skip
@@ -71,9 +72,14 @@ its lookup. Local window settings take precedence, including an explicit zero.
 
 Set `context_window` to the endpoint's capacity and `context_limit` to an optional working budget
 in `[agent]` or a model table. For example, `context_window = 1000000` and `context_limit = 250000`
-let ordinary turns use 250,000 tokens and `/compact` use the full million. Both budgets include
-`max_output`. The smaller positive value governs ordinary turns. When capacity is unknown,
+let ordinary turns use 250,000 tokens and `/compact` use the full million. Both budgets reserve
+room for the requested output. The smaller positive value governs ordinary turns. When capacity is unknown,
 `/compact` uses the working budget too. Set `context_limit = 0` to clear an inherited limit.
+
+`output_capacity` caps a positive `max_output` before the request is measured and sent.
+On protocols with an optional output limit, `max_output = 0` leaves the choice to the endpoint.
+`max_input` bounds the input alone, including for `/compact`. For example, a 200,000-token window
+with 12,288 tokens reserved for output and `max_input = 168000` allows 168,000 input tokens.
 
 `thinking` is the one setting a route states for all of its models, because the shape is the wire's:
 `[agent.thinking]` is where a program starts, `[route.thinking]` overrides it for every id that route
