@@ -314,6 +314,7 @@ class Terminal:
     _framed_at: float
     _pause: float
     _costs: tuple[float, ...]
+    on_question_key: Callable[[], None] | None = None
     on_prompt: Callable[[], None] | None
     """What to tell whoever is keeping a picture of the rows when a prompt takes the screen: the rows it was
     holding have been read, and it may not draw them again afterwards."""
@@ -444,6 +445,12 @@ class Terminal:
             style=STYLING,
             color_depth=None if color else ColorDepth.DEPTH_1_BIT,
         )
+
+        self._app.key_processor.after_key_press += self._question_key
+
+    def _question_key(self, _sender: object) -> None:
+        if self._asking and self.on_question_key is not None:
+            self.on_question_key()
 
     # -- what the rest of the program asks -------------------------------------------
 

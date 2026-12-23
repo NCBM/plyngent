@@ -814,10 +814,16 @@ class App:
             reply = answered.reply(question)
         else:
             _ = self.client.ready(question.id)
+
+            def active() -> None:
+                _ = self.client.presence(question.id)
+
+            self._terminal.on_question_key = active
             attending = await self._attending(question)
             try:
                 reply = await self._for_an_answer(question)
             finally:
+                self._terminal.on_question_key = None
                 _ = attending.cancel()
                 _ = await asyncio.gather(attending, return_exceptions=True)
         if self.editor.stopped():

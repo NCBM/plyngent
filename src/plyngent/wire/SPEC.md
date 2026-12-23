@@ -275,6 +275,10 @@ Four questions, three answers, and a question's kind says which answer it admits
   case: a question is put to a person, and a person is worth waiting for. A clock is only allowed on a
   question that has an answer for silence to arrive as — :meth:`Ask.settles_when_silent` — and the one
   exception is ``wait``, whose own sentence says how long it lasts.
+- **Keyp-Alive** is the nickname for the human presence protocol: a keyboard supplies the heartbeat.
+  While a question is on screen, the client sends `presence` to pause its clock for reading.
+  A keystroke renews the pause. The kernel sends `held` when the pause starts or ends.
+  The keystroke itself stays on the client.
 - **`ready`** (`{id}`) is the client saying that question `id` has reached the person. The kernel counts
   that question's `timeout` from this frame, so a client sends one per question, in the order it puts
   them to somebody. Until it arrives the question is **backlogged**, and the connection's own clock
