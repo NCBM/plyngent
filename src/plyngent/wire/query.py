@@ -92,6 +92,7 @@ class Models(Query, tag="models", frozen=True, kw_only=True):
     """
 
     session: str = ""
+    context: bool = False
 
 
 class Routes(Query, tag="routes", frozen=True, kw_only=True):
@@ -406,6 +407,17 @@ class ModelRow(Struct, frozen=True, kw_only=True):
     context_window: int = 0
 
 
+class ModelBudget(Struct, frozen=True, kw_only=True):
+    dialect: str
+    provider: str
+    model: str
+    status: str
+    limits: tuple[tuple[str, int, str], ...]
+    output: int
+    conversation: int | None
+    summary: int | None
+
+
 class ModelTable(Reply, tag="model-table", frozen=True, kw_only=True):
     """The answer to :class:`Models`: the route, the id this conversation asks for, and every id it offers.
 
@@ -417,6 +429,7 @@ class ModelTable(Reply, tag="model-table", frozen=True, kw_only=True):
     route: str = ""
     current: str = ""
     models: tuple[ModelRow, ...] = ()
+    budget: ModelBudget | None = None
 
 
 type TreeQuery = Grants | Models | Routes | Listed | Trajectory | Skills | Turns

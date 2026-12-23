@@ -56,7 +56,7 @@ from plyngent.kernel.file_decisions import Lifetime
 from plyngent.kernel.history import Unreadable, Unwilling
 from plyngent.kernel.host import Host
 from plyngent.kernel.link import LinkHuman
-from plyngent.kernel.lm.route import LISTED_TIMEOUT, Route
+from plyngent.kernel.lm.route import LISTED_TIMEOUT, BudgetTrace, Route
 from plyngent.kernel.model import ModelFailed
 from plyngent.kernel.notices import (
     ABSENT,
@@ -155,6 +155,7 @@ from plyngent.wire.query import (
     LiveTurn,
     LiveTurns,
     MissingRoot,
+    ModelBudget,
     ModelRow,
     Models,
     ModelTable,
@@ -420,7 +421,7 @@ class Serving:
                 )
                 return GrantTable(id=query.id, reached=held, decisions=decisions)
             case Models(session=session):
-                return self._models(query.id, session)
+                return self._models(query.id, session, context=query.context)
             case Routes(session=session):
                 return self._routes(query.id, session)
             case Listed(session=session):
@@ -511,7 +512,32 @@ class Serving:
             ),
         )
 
-    def _models(self, number: int, session: str) -> ModelTable:
+    @staticmethod
+    def _budget(route: Route, model: str) -> ModelBudget | None:
+        trace = BudgetTrace()
+        asked = route.asking(model, trace=trace)
+        if asked is None:
+            return None
+        caps = asked.caps
+        values = {
+            "context_window": caps.context_window,
+            "context_limit": caps.context_limit,
+            "max_input": caps.max_input,
+            "output_capacity": caps.output_capacity,
+            "max_output": trace.requested,
+        }
+        return ModelBudget(
+            dialect=asked.dialect,
+            provider=trace.provider,
+            model=trace.model,
+            status=trace.status,
+            limits=tuple((key, value, trace.sources.get(key, "default")) for key, value in values.items()),
+            output=caps.max_output,
+            conversation=caps.input_budget(compact=False),
+            summary=caps.input_budget(compact=True),
+        )
+
+    def _models(self, number: int, session: str, *, context: bool) -> ModelTable:
         """Which models the route answering *session* offers, and which one it is asked for.
 
         Read off the route table and the session's setting every time, because both move: a route may be
@@ -523,6 +549,8 @@ class Serving:
         route = None if found is None else found.host.routes.resolve(found.route)
         if found is None or route is None:
             return ModelTable(id=number)
+        if context:
+            return ModelTable(id=number, route=route.name, current=found.model, budget=self._budget(route, found.model))
         return ModelTable(
             id=number,
             route=route.name,
