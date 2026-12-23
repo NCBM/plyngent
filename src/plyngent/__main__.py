@@ -316,7 +316,7 @@ async def run(
     _adopted()
     # Read before anything is started, and before a terminal is taken: a file this program will not run
     # with is a sentence and an exit code.
-    settings = config.load(config_path)
+    settings = await asyncio.to_thread(config.load, config_path, startup=connect_at is None)
     # The client's own file, read in the same breath and for the same reason: its two tables decide how
     # this screen behaves for the whole session, and a word it does not know is a sentence at the start.
     frontend = load_profile(places.config() / PROFILE_FILE)

@@ -145,6 +145,17 @@ def refresh(root: Path) -> None:
         _publish(root / "metadata.json", msgspec.json.encode(meta))
 
 
+def check(root: Path, *, interval: int) -> None:
+    meta = _metadata(root)
+    if meta and 0 <= time() - meta.checked < interval:
+        return
+    try:
+        refresh(root)
+    except OSError, ValueError, niquests.RequestException:
+        # An offline start can still use the last verified snapshot.
+        return
+
+
 def report(root: Path, *, update: bool) -> str:
     path = root / "api.json"
     try:

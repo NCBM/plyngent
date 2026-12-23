@@ -56,7 +56,10 @@ defaults do not give it; the conversation chooses which id answers, and `/model 
 file described.
 
 Run `/catalog update` to download [models.dev](https://models.dev/api.json) into the user cache.
-`/catalog` shows the local snapshot. Restart the kernel to use it. Updates are manual.
+`/catalog` shows the download and check times. Restart the kernel after a manual update.
+Updates are manual by default. Set `auto_update = true` in `[catalog]` to check at kernel startup.
+`update_interval` sets the minimum seconds between successful startup checks (default 86400).
+The check uses HTTP validators when available. A failed download leaves the previous snapshot available.
 Set `enabled = false` in `[catalog]` to skip loading the snapshot.
 
 A route can name a catalog `provider` and supply its own `base`. An explicit `dialect` takes

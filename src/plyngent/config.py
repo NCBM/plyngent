@@ -744,6 +744,8 @@ class RouteFile(Struct, forbid_unknown_fields=True, kw_only=True):
 
 class CatalogFile(Struct, forbid_unknown_fields=True, kw_only=True):
     enabled: bool = True
+    auto_update: bool = False
+    update_interval: Annotated[int, msgspec.Meta(ge=1)] = 86400
 
 
 class ConfigFile(Struct, forbid_unknown_fields=True, kw_only=True):
@@ -882,7 +884,7 @@ def default_path() -> Path:
     return places.config() / CONFIG_FILE
 
 
-def load(path: Path | str | None = None, *, env: Mapping[str, str] | None = None) -> Settings:
+def load(path: Path | str | None = None, *, startup: bool = False, env: Mapping[str, str] | None = None) -> Settings:
     """The settings this file says, or this tree's own when there is no file at the default place.
 
     ``path`` is the file a flag named, and naming one that is not there is an error: a person who typed the
@@ -907,6 +909,9 @@ def load(path: Path | str | None = None, *, env: Mapping[str, str] | None = None
         msg = f"{chosen} cannot be read: {exc}"
         raise ConfigError(msg) from exc
     parsed, document = _decoded(text, chosen)
+    catalog = parsed.catalog
+    if startup and catalog and catalog.enabled and catalog.auto_update:
+        directory.check(places.cache() / "models.dev", interval=catalog.update_interval)
     return _settings(parsed, document, chosen, environment, text=text)
 
 
