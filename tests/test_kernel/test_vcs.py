@@ -168,7 +168,7 @@ async def test_an_external_diff_driver_is_never_run(tmp_path) -> None:
     assert "-hello" in diff.body[0].value, "and the diff is the bytes, not whatever a filter said"
 
 
-def test_the_five_declarations_are_one_read_of_a_program() -> None:
+def test_only_the_project_tools_need_program_access() -> None:
     """One walk: a command's declaration, an answer that does not move with the backend."""
     assert [spec.name for spec in vcs.SPECS] == [
         "vcs_kind",
@@ -176,11 +176,15 @@ def test_the_five_declarations_are_one_read_of_a_program() -> None:
         "vcs_diff",
         "vcs_log",
         "vcs_branch",
-    ], "the names main had, unchanged: a tool name is not a backend's business"
+        "history",
+    ]
 
     for spec in vcs.SPECS:
         assert isinstance(spec.args, type), "a builtin tool's arguments are a package, not somebody else's schema"
         asking = spec.asking(spec.args())
+        if spec.name == "history":
+            assert spec.uses == Res.PATHS
+            continue
         assert spec.uses == Res.EXEC | Res.PATHS, f"{spec.name} starts a program"
         assert spec.mutates is Mutation.OUTSIDE, "what a backend writes on a read is not this build's to promise"
         assert asking.posture is Posture.AUTO, "the command policy is the one that judges a call"

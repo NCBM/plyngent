@@ -164,9 +164,8 @@ Skills are instruction directories somebody installed for this machine. Read the
 not enough. `skill_create` and `skill_edit` write outside the workspace, so every call asks a person. A
 skill written during this conversation joins the catalog at the next start.""",
     Group.VCS: """\
-Version control: ask the repository instead of a shell running the same program. This group answers what
-the checkout is, what its state and history are, and what changed, in a shape this conversation can read,
-and none of its calls writes.""",
+Version control: use `vcs_log` for project commits and `vcs_status` and `vcs_diff` for checkout changes.
+Use `history` for plyngent workspace snapshots and rollback previews.""",
 }
 """What each group's tools add, and the mistake each one invites. Filled for every :class:`Group`: a
 group is a disclosure unit, so its playbook is a unit too — the section arrives when the group is shown

@@ -69,6 +69,25 @@ async def test_a_read_is_not_a_version(story_with: Scripted) -> None:
     assert "changed" not in "\n".join(story.screen()), "a call that changed nothing is not spoken of"
 
 
+async def test_the_model_and_terminal_read_the_same_saved_note(story_with: Scripted) -> None:
+    story = await story_with(
+        calling("write_file", {"path": "notes.txt", "content": "saved bytes"}),
+        calling("tool_require", {"group": "vcs"}),
+        calling("history", {"action": "read", "path": "notes.txt"}),
+        text("finished"),
+    )
+    await story.type("save then inspect")
+    await story.answer("y")
+    await story.finished()
+    result = story.requests()[-1].messages[-1]
+    assert isinstance(result, Result) and "saved bytes" in result.text
+    await story.type("/versions preview")
+    await story.wrote("preview:")
+    await story.type("/versions read --path notes.txt")
+    await story.wrote("saved bytes")
+    assert (story.workspace / "notes.txt").read_bytes() == b"saved bytes"
+
+
 async def test_a_rollback_puts_back_what_the_last_call_left(story_with: Scripted) -> None:
     """One version back is the content the version before it held — and it is itself a version."""
     story = await story_with(

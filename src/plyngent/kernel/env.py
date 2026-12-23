@@ -22,6 +22,8 @@ from plyngent.kernel.client import NO_CLIENT
 from plyngent.kernel.file_decisions import FileDecisions
 from plyngent.kernel.redact import Redaction
 from plyngent.kernel.toolspec import Mutation, Res
+from plyngent.kernel.versions import browse
+from plyngent.wire.query import Versions
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable, Mapping
@@ -259,6 +261,11 @@ class Env:
         """The paths this call resolves and changes. Granted by :attr:`Res.PATHS`."""
         self._granted(Res.PATHS, "workspace")
         return self._ctx.host.workspace
+
+    async def versions(self, *, action: str, version: str, older: str, path: str, limit: int) -> str:
+        self._granted(Res.PATHS, "versions")
+        query = Versions(session=self.session_key, action=action, version=version, older=older, path=path, limit=limit)
+        return await browse(self._ctx.host, query)
 
     def resolve(self, path: str | Path, need: AccessMode = AccessMode.WRITE) -> Path:
         """Resolve *path* the way every path tool does: with this conversation's own grants.

@@ -1,7 +1,6 @@
-"""The repository this workspace is in, read through the same gate a command goes through.
+"""Project Git reads and plyngent workspace history.
 
-Five tools and one subject: which checkout this is, what its state and history are, and what changed. All
-five are reads, and the argv is what keeps that true: ``--no-optional-locks`` keeps ``status`` from
+The command gate applies to the Git tools. ``--no-optional-locks`` keeps ``status`` from
 refreshing ``.git/index``, ``core.fsmonitor=false`` keeps it from calling a hook that would, and
 ``diff``'s two flags keep ``diff.external`` and a ``.gitattributes`` textconv filter from
 turning a read into a program the repository's own configuration chose. ``LC_ALL=C`` rides along in the
@@ -32,7 +31,7 @@ import shlex
 import time
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Annotated
+from typing import TYPE_CHECKING, Annotated, Literal
 
 import msgspec
 
@@ -376,4 +375,27 @@ BRANCH = ToolSpec(
     mutates=Mutation.OUTSIDE,
 )
 
-SPECS: tuple[ToolSpec, ...] = (KIND, STATUS, DIFF, LOG, BRANCH)
+
+class VersionsArgs(ToolArgs, kw_only=True):
+    """Inspect plyngent workspace snapshots. Log lists version ids, show lists changed paths, and preview
+    checks rollback conflicts. Read and diff require one workspace-relative path. Version defaults to
+    the latest snapshot and older defaults to its parent. Project commits have their own vcs_log.
+    """
+
+    action: Literal["log", "show", "preview", "read", "diff"] = "log"
+    version: str = ""
+    older: str = ""
+    path: str = ""
+    limit: Annotated[int, msgspec.Meta(ge=1, le=100)] = 20
+
+
+async def history(env: Env, args: VersionsArgs) -> ToolResult:
+    text = await env.versions(
+        action=args.action, version=args.version, older=args.older, path=args.path, limit=args.limit
+    )
+    return ToolResult.ok("Workspace history", body=Text(value=text))
+
+
+VERSIONS = ToolSpec(name="history", group=Group.VCS, args=VersionsArgs, run=history, uses=Res.PATHS)
+
+SPECS: tuple[ToolSpec, ...] = (KIND, STATUS, DIFF, LOG, BRANCH, VERSIONS)
