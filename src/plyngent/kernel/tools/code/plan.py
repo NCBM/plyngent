@@ -20,6 +20,7 @@ question — the answer names the names that would have worked.
 from __future__ import annotations
 
 import ast
+import warnings
 from typing import TYPE_CHECKING, Any, cast
 
 from plyngent.kernel.failure import Failure
@@ -101,7 +102,8 @@ def reviewed(source: str, plan: dict[str, ToolSpec]) -> ToolResult | None:
             Failure.BUDGET, f"this program is {len(source)} characters long, and a program here gets {MAX_CHARS}"
         )
     try:
-        tree = ast.parse(source)
+        with warnings.catch_warnings(action="ignore", category=SyntaxWarning):
+            tree = ast.parse(source)
     except SyntaxError as exc:
         return ToolResult.of(Failure.ARGS, f"this program is not Python: {exc.msg} (line {exc.lineno})")
     for node in ast.walk(tree):
