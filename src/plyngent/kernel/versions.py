@@ -5,10 +5,12 @@ from typing import TYPE_CHECKING
 
 from plyngent.kernel.access import AccessMode
 from plyngent.kernel.history import Unreadable, Unwilling
+from plyngent.kernel.recovery import status
 from plyngent.kernel.workspace import PathRefused
 
 if TYPE_CHECKING:
     from plyngent.kernel.host import Host
+    from plyngent.kernel.reads import Reads
     from plyngent.wire.query import Versions
 
 PAGE = 64000
@@ -22,9 +24,13 @@ def _check(host: Host, name: str) -> None:
         raise ValueError(msg)
 
 
-async def browse(host: Host, query: Versions) -> str:
+async def browse(host: Host, query: Versions, *, reads: Reads | None = None) -> str:
     try:
-        text = await _browse(host, query)
+        if query.action == "status" and query.path:
+            _check(host, query.path)
+            text = await asyncio.to_thread(status, host.workspace.root, query.path, host.history, reads)
+        else:
+            text = await _browse(host, query)
     except Unwilling as exc:
         return f"Rollback refused: {exc.reason.value} {exc.path}"
     except Unreadable as exc:
@@ -58,4 +64,4 @@ async def _browse(host: Host, query: Versions) -> str:
         if query.action == "preview":
             _ = await asyncio.to_thread(store.preview, revision, paths)
         return f"{query.action}: {revision} (parent {parent or 'empty tree'})\n" + "\n".join(paths)
-    return "Use log, show, preview, read with a path, or diff with a path"
+    return "Use log, show, preview, or supply a path for status, read or diff"

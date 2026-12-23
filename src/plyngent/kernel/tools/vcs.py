@@ -378,11 +378,12 @@ BRANCH = ToolSpec(
 
 class VersionsArgs(ToolArgs, kw_only=True):
     """Inspect plyngent workspace snapshots. Log lists version ids, show lists changed paths, and preview
-    checks rollback conflicts. Read and diff require one workspace-relative path. Version defaults to
+    checks rollback conflicts. Read, diff and status require a path. Status compares current bytes
+    with workspace history, Git HEAD and the index. Version defaults to
     the latest snapshot and older defaults to its parent. Project commits have their own vcs_log.
     """
 
-    action: Literal["log", "show", "preview", "read", "diff"] = "log"
+    action: Literal["log", "show", "preview", "read", "diff", "status"] = "log"
     version: str = ""
     older: str = ""
     path: str = ""

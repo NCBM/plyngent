@@ -446,6 +446,18 @@ class History:
         said = self._bytes("diff-tree", "--no-commit-id", "--name-only", "-r", "--root", "-z", revision)
         return tuple(os.fsdecode(row) for row in said.split(b"\0") if row)
 
+    def compare(self, name: str, raw: bytes) -> str:
+        head = self.resolve_version("")
+        entry = self._held(head).get(name)
+        if entry is None:
+            return "absent"
+        mode, oid = entry
+        if mode == SYMLINK_MODE:
+            return "other file type"
+        if int(self._say("cat-file", "-s", oid)) != len(raw):
+            return "different"
+        return "exact" if self._bytes("cat-file", "blob", oid) == raw else "different"
+
     def recent(self, limit: int, path: str) -> str:
         head = self.resolve_version("")
         paths = ("--", f":(literal){path}") if path else ()
@@ -640,17 +652,25 @@ def _git(git_dir: Path, *args: str) -> list[str]:
     ]
 
 
-def _environment(git_dir: Path) -> dict[str, str]:
+def project_environment() -> dict[str, str]:
+    return _environment(None)
+
+
+def _environment(git_dir: Path | None) -> dict[str, str]:
     """What every call runs under: this process's environment, minus everybody else's configuration.
 
     ``GIT_INDEX_FILE`` is this store's own file: a workspace that happens to be a
     repository has an index of its own, and nothing here may write it. The identities are this
     program's, because a version made by a call is not a commit anybody authored by hand.
     """
+    base = {k: v for k, v in os.environ.items() if not k.upper().startswith("GIT_")}
+    base.update(
+        GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_SYSTEM=os.devnull, GIT_NO_LAZY_FETCH="1", GIT_TERMINAL_PROMPT="0"
+    )
+    if git_dir is None:
+        return base
     return {
-        **os.environ,
-        "GIT_CONFIG_GLOBAL": os.devnull,
-        "GIT_CONFIG_SYSTEM": os.devnull,
+        **base,
         "GIT_INDEX_FILE": str(git_dir / "index"),
         "GIT_AUTHOR_NAME": MADE_BY,
         "GIT_AUTHOR_EMAIL": f"{MADE_BY}@localhost",

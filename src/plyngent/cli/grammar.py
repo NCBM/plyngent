@@ -968,7 +968,7 @@ def _grants(at: _Typed, *, session: str) -> Intent:
 
 
 @click.command(name="versions", add_help_option=False)
-@click.argument("action", type=click.Choice(["log", "show", "read", "diff", "preview"]), default="log")
+@click.argument("action", type=click.Choice(["log", "show", "read", "diff", "preview", "status"]), default="log")
 @click.argument("version", required=False, default="")
 @click.option("--older", default="")
 @click.option("--path", default="")

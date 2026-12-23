@@ -69,6 +69,30 @@ async def test_a_read_is_not_a_version(story_with: Scripted) -> None:
     assert "changed" not in "\n".join(story.screen()), "a call that changed nothing is not spoken of"
 
 
+async def test_recovery_status_distinguishes_staged_bytes_and_preserves_the_index(story_with: Scripted) -> None:
+    story = await story_with(
+        calling("tool_require", {"group": "vcs"}),
+        calling("read", {"path": "note", "with_lineno": True, "limit": 1}),
+        calling("history", {"action": "status", "path": "note"}),
+        text("checked"),
+    )
+    root = repositories.make(story.workspace, name="note", text="before")
+    _ = (root / "note").write_bytes(b"after\nsecond")
+    repositories.run(root, "add", "note")
+    index = (root / ".git/index").read_bytes()
+    await story.type("inspect the staged note")
+    await story.finished()
+    result = story.requests()[-1].messages[-1]
+    assert isinstance(result, Result)
+    assert "Git HEAD: different" in result.text
+    assert "Git index: exact" in result.text
+    assert "Numbered lines this turn: 1 / 2" in result.text
+    _ = (root / "note").write_bytes(b"newer")
+    await story.type("/versions status --path note")
+    await story.wrote("Git index: different")
+    assert (root / ".git/index").read_bytes() == index
+
+
 async def test_the_model_and_terminal_read_the_same_saved_note(story_with: Scripted) -> None:
     story = await story_with(
         calling("write_file", {"path": "notes.txt", "content": "saved bytes"}),
