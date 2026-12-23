@@ -39,6 +39,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+import re
 import shutil
 import subprocess
 import threading
@@ -445,11 +446,24 @@ class History:
         said = self._bytes("diff-tree", "--no-commit-id", "--name-only", "-r", "--root", "-z", revision)
         return tuple(os.fsdecode(row) for row in said.split(b"\0") if row)
 
-    def _undone(self, version: str, paths: tuple[str, ...], *, force: bool) -> Undone:
-        """The rollback itself: refuse what would be lost, put the bytes back, record that it happened."""
-        undo = version or self._head()
-        if not undo:
+    def resolve_version(self, version: str) -> str:
+        head = self._head()
+        if not head:
             raise Unreadable(Refusal.NOTHING_KEPT)
+        if not version:
+            return head
+        if re.fullmatch(r"[0-9a-fA-F]{4,64}", version):
+            found = self._ask("rev-parse", "--verify", "--quiet", f"{version}^{{commit}}")
+            if found and self._ask("merge-base", found, head) == found:
+                return found
+        raise Unreadable(Refusal.STORE, detail="Use an unambiguous workspace version id")
+
+    def preview(self, version: str, paths: tuple[str, ...]) -> Undone:
+        return self._undone(version, paths, force=False, preview=True)
+
+    def _undone(self, version: str, paths: tuple[str, ...], *, force: bool, preview: bool = False) -> Undone:
+        """The rollback itself: refuse what would be lost, put the bytes back, record that it happened."""
+        undo = self.resolve_version(version)
         target = self._parent(undo)
         moved = paths or self._changed(undo)
         if not moved:
@@ -463,6 +477,8 @@ class History:
             writes = {name: modes[name] for name in moved if name in modes}
             removes = {name for name in moved if name not in modes}
             self._clearable(leaves, writes, removes, undo)
+            if preview:
+                return Undone(revision="", target=target, restored=moved)
             restored: list[str] = []
             for name in sorted(removes, key=lambda one: one.count("/"), reverse=True):
                 leaf = leaves[name]

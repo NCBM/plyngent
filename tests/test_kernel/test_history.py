@@ -51,6 +51,22 @@ def _store(root: Path) -> History:
     return History(root, history_path(root.parent / "data" / "journal.db"))
 
 
+async def test_preview_checks_the_same_conflict_and_leaves_disk_and_head_alone(tmp_path: Path) -> None:
+    store = _store(tmp_path)
+    note = tmp_path / "note"
+    _ = note.write_bytes(b"first")
+    first = await store.record([note], scope=_SCOPE)
+    _ = note.write_bytes(b"second")
+    second = await store.record([note], scope=_SCOPE)
+    assert store.preview(second[:12], ()).target == first
+    assert note.read_bytes() == b"second"
+    assert await store.head(scope=_SCOPE) == second
+    _ = note.write_bytes(b"external")
+    with pytest.raises(Unwilling):
+        _ = store.preview(second, ())
+    assert note.read_bytes() == b"external"
+
+
 async def test_a_version_holds_what_the_call_left_behind(tmp_path) -> None:
     root = tmp_path / "ws"
     root.mkdir()
