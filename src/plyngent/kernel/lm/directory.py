@@ -12,6 +12,19 @@ URL = "https://models.dev/api.json"
 MAX_BYTES = 32 << 20
 
 
+class Lookup(msgspec.Struct, frozen=True, kw_only=True):
+    provider: str = ""
+    model: str = ""
+    enabled: bool | None = None
+
+    def overlay(self, other: Lookup) -> Lookup:
+        return Lookup(
+            provider=other.provider or self.provider,
+            model=other.model or self.model,
+            enabled=self.enabled if other.enabled is None else other.enabled,
+        )
+
+
 class Limits(msgspec.Struct, frozen=True):
     context: int = 0
     input: int = 0

@@ -41,6 +41,7 @@ from plyngent.kernel.diagnostics import Attempt, Debug
 from plyngent.kernel.failure import Failure, Retry
 from plyngent.kernel.lm.caps import NO_LIMIT, Caps, PromptUpdate, ToolCalls, ToolUpdate
 from plyngent.kernel.lm.codec import FAILURE_STATUS, as_dict, as_list, as_text, decoded, of_status, refused
+from plyngent.kernel.lm.directory import Directory, Lookup
 from plyngent.kernel.lm.thinking import said
 from plyngent.kernel.model import Delta, Model, ModelFailed
 from plyngent.kernel.toolresult import OUTCOMES
@@ -162,6 +163,7 @@ class ModelRule(Struct, frozen=True, kw_only=True):
 
     match: tuple[str, ...]
     """Model-id globs; any pattern matching applies this rule once."""
+    lookup: Lookup = Lookup()
     caps: CapsOverride = CapsOverride()
     dialect: str = ""
     """The protocol override this rule applies, when it names one."""
@@ -187,6 +189,7 @@ class ModelEntry(Struct, frozen=True, kw_only=True):
     """The protocol this model speaks, when it differs from the route's default."""
     prefix_cache: PrefixCache | None = None
     """This model's cache policy, when it differs from the route's; ``None`` inherits."""
+    lookup: Lookup = Lookup()
     overrides: CapsOverride | None = None
     """Cap fields this model states explicitly; ``None`` means :attr:`caps` is the whole row and rules
     leave it alone."""
@@ -225,6 +228,8 @@ class Route(Struct, frozen=True, kw_only=True):
     """
     model_rules: tuple[ModelRule, ...] = ()
     """Ordered model rules; every matching rule applies in declaration order, then the exact model row."""
+    directory: Directory | None = None
+    lookup: Lookup = Lookup()
     unlisted: Caps = Caps()
     """What a model this route does not describe is asked with: the file's ``[[route]]`` row, and ``[agent]``
     behind it, which is also what every field a described model leaves out falls back to. One value for
@@ -272,6 +277,23 @@ class Route(Struct, frozen=True, kw_only=True):
                 return address
         return self.base
 
+    def _defaults(self, model: str) -> Caps:
+        if not self.directory:
+            return self.unlisted
+        key = Lookup(provider=self.provider, model=model).overlay(self.lookup)
+        for rule in self.model_rules:
+            if rule.applies(model):
+                key = key.overlay(rule.lookup)
+        for entry in self.models:
+            if entry.name == model:
+                key = key.overlay(entry.lookup)
+                break
+        source = self.directory.get(key.provider)
+        row = source.models.get(key.model) if source and key.enabled is not False else None
+        if row is None or row.limit.context <= 0:
+            return self.unlisted
+        return replace(self.unlisted, context_window=row.limit.context)
+
     def asking(self, model: str) -> Asking | None:
         """This endpoint asked for *model*, as the three values one request is built from.
 
@@ -286,7 +308,7 @@ class Route(Struct, frozen=True, kw_only=True):
         """
         if not model:
             return None
-        caps = self.unlisted
+        caps = self._defaults(model)
         dialect = self.dialect
         cache = self.prefix_cache
         for rule in self.model_rules:
@@ -356,6 +378,7 @@ class Route(Struct, frozen=True, kw_only=True):
             described.append(
                 ModelEntry(
                     name=one.name,
+                    lookup=Lookup() if old is None else old.lookup,
                     caps=caps,
                     dialect="" if old is None else old.dialect,
                     prefix_cache=None if old is None else old.prefix_cache,

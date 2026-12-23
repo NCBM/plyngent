@@ -47,7 +47,7 @@ from plyngent.kernel.deferral import DeferralSwitch
 from plyngent.kernel.documents import KEEP_CHARS
 from plyngent.kernel.history import DEFAULT_HISTORY_LIMITS, HistoryLimits
 from plyngent.kernel.journal import DEFAULT_CHECKPOINT_ROWS
-from plyngent.kernel.lm import codec_named
+from plyngent.kernel.lm import codec_named, directory
 from plyngent.kernel.lm.caps import DEFAULT_MAX_OUTPUT, Caps, PromptUpdate, ToolCalls, ToolUpdate
 from plyngent.kernel.lm.route import (
     DEFAULT_TIMEOUT,
@@ -473,7 +473,7 @@ class AgentFile(Struct, forbid_unknown_fields=True, kw_only=True):
     none, and only a dialect whose field is optional may say that: ``messages`` requires one, and a file
     that would ask for none on such a route is refused where it is read.
     """
-    context_window: Annotated[int, msgspec.Meta(ge=0)] = 0
+    context_window: Annotated[int, msgspec.Meta(ge=0)] | msgspec.UnsetType = msgspec.UNSET
     context_limit: Annotated[int, msgspec.Meta(ge=0)] = 0
     max_tool_result_chars: Annotated[int, msgspec.Meta(ge=1)] = KEEP_CHARS
 
@@ -482,7 +482,7 @@ class AgentFile(Struct, forbid_unknown_fields=True, kw_only=True):
         return Caps(
             thinking=Off() if self.thinking is None else self.thinking,
             max_output=self.max_output,
-            context_window=self.context_window,
+            context_window=0 if self.context_window is msgspec.UNSET else self.context_window,
             context_limit=self.context_limit,
         )
 
@@ -520,6 +520,9 @@ class ModelOverrideFile(Struct, forbid_unknown_fields=True, kw_only=True):
     stream: bool | msgspec.UnsetType = msgspec.UNSET
     tool_update: ToolUpdate | msgspec.UnsetType = msgspec.UNSET
     prompt_update: PromptUpdate | msgspec.UnsetType = msgspec.UNSET
+    catalog_provider: str = ""
+    catalog_model: str = ""
+    catalog: bool | None = None
     dialect: str = ""
     prefix_cache: PrefixCache | msgspec.UnsetType = msgspec.UNSET
 
@@ -547,6 +550,7 @@ class ModelRuleFile(ModelOverrideFile):
         """This file row as the kernel's ordered model rule."""
         return ModelRule(
             match=self.match,
+            lookup=directory.Lookup(provider=self.catalog_provider, model=self.catalog_model, enabled=self.catalog),
             caps=self.override(),
             dialect=self.dialect,
             prefix_cache=None if self.prefix_cache is msgspec.UNSET else self.prefix_cache,
@@ -566,6 +570,7 @@ class ModelFile(ModelOverrideFile):
         return ModelEntry(
             name=name,
             caps=self.into_kernel(fallback),
+            lookup=directory.Lookup(provider=self.catalog_provider, model=self.catalog_model, enabled=self.catalog),
             dialect=self.dialect,
             prefix_cache=None if self.prefix_cache is msgspec.UNSET else self.prefix_cache,
             overrides=self.override(),
@@ -656,6 +661,8 @@ class RouteFile(Struct, forbid_unknown_fields=True, kw_only=True):
     session_headers: tuple[str, ...] = ()
     """Header names that carry one conversation's stable identity on every model request."""
     provider: str = ""
+    catalog_provider: str = ""
+    catalog: bool | None = None
     web: RouteWebFile | None = None
 
     def row(self, agent: AgentFile) -> Caps:
@@ -717,6 +724,7 @@ class RouteFile(Struct, forbid_unknown_fields=True, kw_only=True):
             headers=tuple(self.headers.items()) if self.headers else (),
             session_headers=self.session_headers,
             provider=named_provider,
+            lookup=directory.Lookup(provider=self.catalog_provider, enabled=self.catalog),
             web=None
             if self.web is None
             else RouteWeb(share=self.web.share, count=self.web.count, timeout=self.web.timeout),
@@ -1138,7 +1146,10 @@ def _settings(
     """
     _refused(parsed, environment)
     agent = parsed.agent or AgentFile()
-    routes = tuple(one.into_kernel(environment, agent) for one in parsed.route)
+    snapshot = directory.load(places.cache() / "models.dev") if agent.context_window is msgspec.UNSET else {}
+    routes = tuple(
+        msgspec.structs.replace(one.into_kernel(environment, agent), directory=snapshot or None) for one in parsed.route
+    )
     skills = parsed.skills or SkillsFile()
     journal = parsed.journal or JournalFile()
     return Settings(
