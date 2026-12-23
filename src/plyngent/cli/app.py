@@ -726,29 +726,28 @@ class App:
                 await self._terminal.tell(notice(PAUSED))
 
     async def _attending(self, question: AnyAsk) -> asyncio.Task[None]:
-        """Say a person is here, again and again, for as long as this question is up.
-
-        One word buys five seconds of a clock that is not counted, and the kernel says how long it bought
-        (:meth:`_held`), so this side never keeps its own copy of that number. Six deliveries, which is
-        about half a minute of somebody reading without touching anything; after that the pause lapses on
-        its own and the kernel says so, because a person who is still looking at the screen is a person
-        whose hands are on the keyboard, and a keystroke is what says it.
-        """
-        deliveries = 6
+        """Give a reader six lease lengths. The kernel reports transitions, so renew midway."""
 
         async def saying_so() -> None:
-            for _ in range(deliveries):
-                self._held_up.clear()
-                self._held_id, self._held_seconds = 0, 0.0
-                _ = self.client.presence(question.id)
-                try:
-                    async with asyncio.timeout(HELD_GRACE):
+            self._held_up.clear()
+            _ = self.client.presence(question.id)
+            try:
+                async with asyncio.timeout(HELD_GRACE):
+                    while True:
                         _ = await self._held_up.wait()
-                except TimeoutError:
-                    return  # the kernel said nothing about holding it, so there is nothing to pace
-                if self._held_id != question.id or self._held_seconds <= 0:
+                        if self._held_id == question.id:
+                            break
+                        self._held_up.clear()
+            except TimeoutError:
+                return
+            lease = self._held_seconds
+            if lease <= 0:
+                return
+            for _ in range(10):
+                await asyncio.sleep(lease / 2)
+                if self._held_id == question.id and self._held_seconds <= 0:
                     return
-                await asyncio.sleep(self._held_seconds)
+                _ = self.client.presence(question.id)
 
         return asyncio.create_task(saying_so())
 
