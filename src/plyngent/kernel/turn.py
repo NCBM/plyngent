@@ -1235,6 +1235,12 @@ class TurnRunner:
         while left < len(messages) and total > room:
             total -= sizes[left]
             left += 1
+        # A notice can separate a call from its results. Keep the cut beyond the whole exchange.
+        omitted = {call.id for msg in messages[:left] if isinstance(msg, Assistant) for call in msg.calls}
+        for index in range(left, len(messages)):
+            message = messages[index]
+            if isinstance(message, Result) and message.call in omitted:
+                left = index + 1
         return messages[left:], left
 
     async def _shown(self, state: TurnState) -> tuple[TurnState, tuple[AnyMessage, ...]]:

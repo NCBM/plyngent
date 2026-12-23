@@ -19,8 +19,9 @@ from typing import TYPE_CHECKING
 from plyngent.kernel.budget import estimate
 from plyngent.kernel.lm.caps import Caps
 from plyngent.kernel.lm.route import ModelEntry, Route
-from plyngent.kernel.model import Assistant, Reply, Request, Result, User
+from plyngent.kernel.model import Assistant, Call, Reply, Request, Result, User
 from plyngent.kernel.model import Usage as Cost
+from plyngent.kernel.trail import Notice
 from plyngent_creative.model import calling, text
 
 if TYPE_CHECKING:
@@ -194,6 +195,27 @@ async def test_a_route_that_counts_a_quarter_more_is_measured_at_what_it_charged
         f"what this build counted fitted the room, and what the route charged did not: {story.screen()!r}"
     )
     assert User(text="a first question") in story.requests()[-1].messages, "and nothing was pruned to get there"
+
+
+async def test_a_summary_cut_keeps_only_results_with_their_calls(story_with: Scripted) -> None:
+    story = await story_with(text("summary"), routes=(_route("roomy", room=12000),), route="roomy")
+    calls = (Call(id="a", tool="read"), Call(id="b", tool="read"))
+    recent = Assistant(text="recent", calls=(Call(id="c", tool="read"),))
+    result = Result(call="c", tool="read", text="kept")
+    parent = None
+    for row in (
+        Assistant(text=HUGE * 3, calls=calls),
+        Result(call="a", tool="read", text=HUGE * 3),
+        Notice(text="between results", summary="notice"),
+        Result(call="b", tool="read", text="orphan"),
+        recent,
+        result,
+    ):
+        parent = (await story.host.trail.append(story.session, row, begin_after=parent)).id
+    await story.type(f"/travel {parent}")
+    await story.type("/compact")
+    await story.until("Summary e")
+    assert story.requests()[-1].messages[:-1] == (recent, result)
 
 
 async def test_a_summary_of_a_conversation_that_does_not_fit_leaves_the_beginning_out(story_with: Scripted) -> None:
