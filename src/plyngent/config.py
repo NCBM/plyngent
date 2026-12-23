@@ -474,6 +474,8 @@ class AgentFile(Struct, forbid_unknown_fields=True, kw_only=True):
     that would ask for none on such a route is refused where it is read.
     """
     context_window: Annotated[int, msgspec.Meta(ge=0)] | msgspec.UnsetType = msgspec.UNSET
+    max_input: Annotated[int, msgspec.Meta(ge=0)] | msgspec.UnsetType = msgspec.UNSET
+    output_capacity: Annotated[int, msgspec.Meta(ge=0)] | msgspec.UnsetType = msgspec.UNSET
     context_limit: Annotated[int, msgspec.Meta(ge=0)] = 0
     max_tool_result_chars: Annotated[int, msgspec.Meta(ge=1)] = KEEP_CHARS
 
@@ -483,6 +485,8 @@ class AgentFile(Struct, forbid_unknown_fields=True, kw_only=True):
             thinking=Off() if self.thinking is None else self.thinking,
             max_output=self.max_output,
             context_window=0 if self.context_window is msgspec.UNSET else self.context_window,
+            max_input=0 if self.max_input is msgspec.UNSET else self.max_input,
+            output_capacity=0 if self.output_capacity is msgspec.UNSET else self.output_capacity,
             context_limit=self.context_limit,
         )
 
@@ -516,6 +520,8 @@ class ModelOverrideFile(Struct, forbid_unknown_fields=True, kw_only=True):
     thinking: ThinkingSpec | msgspec.UnsetType = msgspec.UNSET
     max_output: Annotated[int, msgspec.Meta(ge=0)] | msgspec.UnsetType = msgspec.UNSET
     context_window: Annotated[int, msgspec.Meta(ge=0)] | msgspec.UnsetType = msgspec.UNSET
+    max_input: Annotated[int, msgspec.Meta(ge=0)] | msgspec.UnsetType = msgspec.UNSET
+    output_capacity: Annotated[int, msgspec.Meta(ge=0)] | msgspec.UnsetType = msgspec.UNSET
     context_limit: Annotated[int, msgspec.Meta(ge=0)] | msgspec.UnsetType = msgspec.UNSET
     stream: bool | msgspec.UnsetType = msgspec.UNSET
     tool_update: ToolUpdate | msgspec.UnsetType = msgspec.UNSET
@@ -534,6 +540,8 @@ class ModelOverrideFile(Struct, forbid_unknown_fields=True, kw_only=True):
             thinking=None if self.thinking is msgspec.UNSET else self.thinking,
             max_output=None if self.max_output is msgspec.UNSET else self.max_output,
             context_window=None if self.context_window is msgspec.UNSET else self.context_window,
+            max_input=None if self.max_input is msgspec.UNSET else self.max_input,
+            output_capacity=None if self.output_capacity is msgspec.UNSET else self.output_capacity,
             context_limit=None if self.context_limit is msgspec.UNSET else self.context_limit,
             stream=None if self.stream is msgspec.UNSET else self.stream,
             tool_update=None if self.tool_update is msgspec.UNSET else self.tool_update,
@@ -584,6 +592,8 @@ class ModelFile(ModelOverrideFile):
             thinking=fallback.thinking if self.thinking is msgspec.UNSET else self.thinking,
             max_output=fallback.max_output if self.max_output is msgspec.UNSET else self.max_output,
             context_window=fallback.context_window if self.context_window is msgspec.UNSET else self.context_window,
+            max_input=fallback.max_input if self.max_input is msgspec.UNSET else self.max_input,
+            output_capacity=fallback.output_capacity if self.output_capacity is msgspec.UNSET else self.output_capacity,
             context_limit=fallback.context_limit if self.context_limit is msgspec.UNSET else self.context_limit,
             stream=fallback.stream if self.stream is msgspec.UNSET else self.stream,
             tool_update=fallback.tool_update if self.tool_update is msgspec.UNSET else self.tool_update,
@@ -1153,10 +1163,14 @@ def _settings(
     parsed = msgspec.structs.replace(parsed, route=[_protocol(one, snapshot) for one in parsed.route])
     _refused(parsed, environment, snapshot)
     agent = parsed.agent or AgentFile()
-    if agent.context_window is not msgspec.UNSET:
-        snapshot = {}
+    local = CapsOverride(
+        context_window=None if agent.context_window is msgspec.UNSET else agent.context_window,
+        max_input=None if agent.max_input is msgspec.UNSET else agent.max_input,
+        output_capacity=None if agent.output_capacity is msgspec.UNSET else agent.output_capacity,
+    )
     routes = tuple(
-        msgspec.structs.replace(one.into_kernel(environment, agent), directory=snapshot or None) for one in parsed.route
+        msgspec.structs.replace(one.into_kernel(environment, agent), directory=snapshot or None, local_limits=local)
+        for one in parsed.route
     )
     skills = parsed.skills or SkillsFile()
     journal = parsed.journal or JournalFile()

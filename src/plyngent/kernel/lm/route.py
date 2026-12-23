@@ -137,6 +137,8 @@ class CapsOverride(Struct, frozen=True, kw_only=True):
     thinking: ThinkingSpec | None = None
     max_output: int | None = None
     context_window: int | None = None
+    max_input: int | None = None
+    output_capacity: int | None = None
     context_limit: int | None = None
     stream: bool | None = None
     tool_update: ToolUpdate | None = None
@@ -150,6 +152,8 @@ class CapsOverride(Struct, frozen=True, kw_only=True):
             "thinking": self.thinking,
             "max_output": self.max_output,
             "context_window": self.context_window,
+            "max_input": self.max_input,
+            "output_capacity": self.output_capacity,
             "context_limit": self.context_limit,
             "stream": self.stream,
             "tool_update": self.tool_update,
@@ -229,6 +233,7 @@ class Route(Struct, frozen=True, kw_only=True):
     model_rules: tuple[ModelRule, ...] = ()
     """Ordered model rules; every matching rule applies in declaration order, then the exact model row."""
     directory: Directory | None = None
+    local_limits: CapsOverride = CapsOverride()
     lookup: Lookup = Lookup()
     unlisted: Caps = Caps()
     """What a model this route does not describe is asked with: the file's ``[[route]]`` row, and ``[agent]``
@@ -290,9 +295,15 @@ class Route(Struct, frozen=True, kw_only=True):
                 break
         source = self.directory.get(key.provider)
         row = source.models.get(key.model) if source and key.enabled is not False else None
-        if row is None or row.limit.context <= 0:
+        if row is None:
             return self.unlisted
-        return replace(self.unlisted, context_window=row.limit.context)
+        supplied = replace(
+            self.unlisted,
+            context_window=max(0, row.limit.context),
+            max_input=max(0, row.limit.input),
+            output_capacity=max(0, row.limit.output),
+        )
+        return self.local_limits.applied(supplied)
 
     def asking(self, model: str) -> Asking | None:
         """This endpoint asked for *model*, as the three values one request is built from.
@@ -325,6 +336,8 @@ class Route(Struct, frozen=True, kw_only=True):
                 dialect = found.dialect
             if found.prefix_cache is not None:
                 cache = found.prefix_cache
+        if 0 < caps.output_capacity < caps.max_output:
+            caps = replace(caps, max_output=caps.output_capacity)
         return Asking(route=self, model=model, caps=caps, dialect=dialect, prefix_cache=cache, base=self.at(dialect))
 
     def wired(self, *, session_key: str = "") -> dict[str, str]:

@@ -135,7 +135,9 @@ class Caps(Struct, frozen=True, kw_only=True):
     the field leaves the request and the endpoint's own room is what an answer gets.
     """
     context_window: int = 0
-    """The model's total token capacity. Zero means the endpoint's capacity is unknown."""
+    max_input: int = 0
+    output_capacity: int = 0
+
     context_limit: int = 0
     """An optional ceiling for ordinary turns. Zero clears an inherited ceiling."""
     stream: bool = True

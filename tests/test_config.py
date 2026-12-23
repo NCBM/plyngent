@@ -379,7 +379,7 @@ def test_a_cached_directory_supplies_a_protocol_and_an_explicit_alias(
     cache.mkdir()
     _ = (cache / "api.json").write_text(
         '{"vendor":{"id":"vendor","npm":"@ai-sdk/openai-compatible","api":"https://other.invalid",'
-        '"models":{"m":{"id":"m","limit":{"context":90000}}}}}',
+        '"models":{"m":{"id":"m","limit":{"context":90000,"input":80000,"output":512}}}}}',
         encoding="utf-8",
     )
     path = _written(
@@ -406,6 +406,17 @@ def test_a_cached_directory_supplies_a_protocol_and_an_explicit_alias(
         assert asked is not None and asked.dialect == "chat-completions"
         assert asked.model == name and asked.base == "https://local.invalid"
         assert asked.caps.context_window == window
+        if window:
+            assert asked.caps.max_input == 80000
+            assert asked.caps.max_output == 512
+    _ = path.write_text(
+        "[agent]\ncontext_window = 70000\nmax_input = 0\n" + path.read_text(encoding="utf-8"), encoding="utf-8"
+    )
+    selected = config.load(path).routes.asking("one", "m")
+    assert selected is not None
+    assert selected.caps.context_window == 70000
+    assert selected.caps.max_input == 0
+    assert selected.caps.max_output == 512
 
 
 def test_a_route_has_one_credential(tmp_path: Path) -> None:
