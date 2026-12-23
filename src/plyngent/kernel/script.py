@@ -11,6 +11,7 @@ if TYPE_CHECKING:
 @dataclass
 class Script:
     clock: asyncio.Timeout
+    commands: dict[str, bool] = field(default_factory=dict)
     leases: dict[int, float] = field(default_factory=dict)
     active: bool = True
 

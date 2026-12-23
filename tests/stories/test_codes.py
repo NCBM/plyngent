@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import asyncio
 import re
+import sys
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -403,6 +404,21 @@ async def test_a_program_asks_when_a_step_escalates(story_with: Scripted, approv
     assert (story.workspace / "first.txt").read_text() == "new"
     assert (story.workspace / "notes.txt").read_text() == ("new" if approve else "old")
     assert ("wrote it" in told(story.requests()[-1])) is approve
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="chmod changes POSIX mode bits")
+async def test_a_program_grant_ends_with_the_script(story_with: Scripted) -> None:
+    code = 'for name in ["a", "b"]:\n    execute(steps=[{"argv": ["chmod", "+x", name]}])'
+    args = {"code": code, "tools": ["execute"], "intention": "make notes runnable"}
+    story = await story_with(_GROUP, calling("run_toolscript", args), calling("run_toolscript", args), text("done"))
+    for name in ("a", "b"):
+        _file(story, name)
+    await story.type("run twice")
+    await story.answer("Allow for this script")
+    await story.answer("Deny once")
+    await story.finished()
+    assert len(story.questions()) == 2
+    assert all((story.workspace / name).stat().st_mode & 0o100 for name in ("a", "b"))
 
 
 async def test_a_python_file_under_pdm_reaches_review_with_its_language(story_with: Scripted) -> None:

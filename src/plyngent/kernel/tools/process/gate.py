@@ -25,6 +25,7 @@ import shlex
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from plyngent.kernel import script
 from plyngent.kernel.access import AccessMode
 from plyngent.kernel.approvals import TEXT, Approved
 from plyngent.kernel.argpaths import furniture, named_paths
@@ -329,6 +330,9 @@ async def _denylisted_program(env: Env, hit: DenylistHit, *, where: str, plan: P
     """The key one denylisted program runs under, or why it does not run."""
     name = hit.key
     state = env.workspace.command_decisions.decide(env.session_key, name)
+    scope = script.current.get()
+    if state is None and scope is not None and hit.kept:
+        state = scope.commands.get(name)
     if state is True:
         return name
     if state is False:
@@ -417,6 +421,8 @@ async def _denylisted(env: Env, hit: DenylistHit, *, where: str, plan: Plan) -> 
     scopes = {"this session": Lifetime.SESSION, "this workspace": Lifetime.WORKSPACE}
     if hit.kept:
         scopes = {"this run": Lifetime.RUN, **scopes}
+        if script.current.get() is not None:
+            scopes = {"this script": Lifetime.SCRIPT, **scopes}
     choices: dict[str, tuple[Lifetime | None, bool]] = {"Deny once": (None, False), "Allow once": (None, True)}
     for label, lifetime in scopes.items():
         choices[f"Deny for {label}"] = (lifetime, False)
@@ -430,7 +436,10 @@ async def _denylisted(env: Env, hit: DenylistHit, *, where: str, plan: Plan) -> 
     picked = as_picked(await env.ask(question, at="gate"))
     choice = picked.value
     lifetime, accepted = choices.get(choice or "", (None, False))
-    if lifetime is not None:
+    program = script.current.get()
+    if lifetime is Lifetime.SCRIPT and program is not None:
+        program.commands[hit.key] = accepted
+    elif lifetime is not None:
         scope = Scope(lifetime, "current" if lifetime is Lifetime.RUN else env.session_key)
         rule = CommandRule(scope, hit.key, accepted)
         if lifetime is not Lifetime.RUN:
