@@ -152,10 +152,8 @@ async def test_a_child_runs_its_own_turn_with_a_table_that_only_reads(tmp_path: 
         await story.close()
 
 
-async def test_a_child_tool_script_reads_its_scratch_and_cannot_write_without_a_person(
-    tmp_path: Path, transport: str
-) -> None:
-    """A read-only program over the child's table runs, and a write plan still waits for a person."""
+async def test_a_child_tool_script_can_read_and_write_its_own_scratch(tmp_path: Path, transport: str) -> None:
+    """A child owns its scratch for direct calls and program steps."""
     from tests.stories.driver import Story
 
     made: list[Path] = []
@@ -199,10 +197,10 @@ async def test_a_child_tool_script_reads_its_scratch_and_cannot_write_without_a_
 
         assert len(made) == 1
         assert (made[0] / "notes.txt").read_bytes() == b"kept"
-        assert not (made[0] / "no.txt").exists(), "a write plan still needs a person, and the child has nobody"
+        assert (made[0] / "no.txt").read_text() == "no"
         answers = [request.messages[-1] for request in model.by_child if isinstance(request.messages[-1], Result)]
         assert answers[-2].status is Status.OK and "kept" in answers[-2].text, answers[-2].text
-        assert answers[-1].status is not Status.OK, "the write plan is refused before any step runs"
+        assert answers[-1].status is Status.OK
         assert story.questions() == (), "the child's missing person did not fall through to the parent's prompt"
     finally:
         await story.close()

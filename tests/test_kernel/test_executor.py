@@ -502,9 +502,7 @@ async def test_what_somebody_else_wrote_before_a_round_is_not_blamed_on_its_call
 async def test_a_step_of_a_plan_is_one_call_that_asks_nothing_and_leaves_its_own_row(tmp_path) -> None:
     """A program's step goes through the same envelope a round's call does, under the plan's own name.
 
-    Two things differ. The plan's question already allowed this call, so nothing is put to a person here —
-    a question would be answered by nobody in this test, and a refusal is what that means. And the row is
-    a root of its own, because a step leaves no result in the history for it to sit below.
+    The step owns its effect row because the history carries the program's combined result.
     """
     ran: list[str] = []
 
@@ -515,6 +513,7 @@ async def test_a_step_of_a_plan_is_one_call_that_asks_nothing_and_leaves_its_own
 
     spec = ToolSpec(
         name="write",
+        posture=Posture.AUTO,
         group=Group.FS,
         args=_PathArgs,
         run=write,
@@ -551,6 +550,7 @@ async def test_a_program_cannot_write_around_the_mode(tmp_path) -> None:
 
     spec = ToolSpec(
         name="write",
+        posture=Posture.AUTO,
         group=Group.FS,
         args=_PathArgs,
         run=write,
@@ -614,6 +614,7 @@ async def test_a_delegating_call_does_not_sweep_what_its_steps_already_kept(tmp_
 
     inner = ToolSpec(
         name="write",
+        posture=Posture.AUTO,
         group=Group.FS,
         args=_PathArgs,
         run=write,
@@ -629,6 +630,7 @@ async def test_a_delegating_call_does_not_sweep_what_its_steps_already_kept(tmp_
 
     outer = ToolSpec(
         name="program",
+        posture=Posture.AUTO,
         group=Group.FS,
         args=_Word,
         run=program,
@@ -661,6 +663,7 @@ async def test_a_delegating_call_still_sweeps_when_a_step_left_no_version(tmp_pa
 
     inner = ToolSpec(
         name="write",
+        posture=Posture.AUTO,
         group=Group.FS,
         args=_PathArgs,
         run=nothing,
@@ -676,6 +679,7 @@ async def test_a_delegating_call_still_sweeps_when_a_step_left_no_version(tmp_pa
 
     outer = ToolSpec(
         name="program",
+        posture=Posture.AUTO,
         group=Group.FS,
         args=_Word,
         run=program,

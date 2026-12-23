@@ -78,16 +78,8 @@ async def test_a_program_calls_the_tools_in_its_plan_and_prints_what_it_found(st
     _file(story, "notes.txt")
 
     await story.type("find the notes in one program")
-    await story.answer("y")
     await story.finished()
-
-    (question,) = story.questions()
-    assert question.executable_code == _FINDING, "the person was shown the program that ran"
-    assert question.severity is Severity.DANGER
-    assert question.prompt == (
-        "Run a program that calls 2 tools (glob_paths, write_file)? a static check found no dunder access "
-        "in it, and every call it makes comes back here"
-    ), "and was told what it may call before being shown the text"
+    assert not story.questions()
 
     answered = told(story.requests()[-1])
     assert "notes.txt" in answered, answered
@@ -272,29 +264,6 @@ async def test_a_program_that_reaches_for_a_dunder_is_refused_and_not_run(story_
     assert story.questions() == (), "the scan answers this one, and a person is not put to it"
 
 
-async def test_a_program_is_asked_about_every_time_because_what_was_agreed_was_this_text(
-    story_with: Scripted,
-) -> None:
-    story = await story_with(
-        _GROUP,
-        calling(
-            "run_toolscript", {"code": 'print("one")', "tools": ["glob_paths", "write_file"], "intention": "first"}
-        ),
-        calling(
-            "run_toolscript", {"code": 'print("two")', "tools": ["glob_paths", "write_file"], "intention": "second"}
-        ),
-        text("both"),
-    )
-
-    await story.type("run two programs")
-    await story.answer("y")
-    await story.answer("y")
-    await story.finished()
-
-    asked = [question.executable_code for question in story.questions()]
-    assert asked == ['print("one")', 'print("two")'], "a yes to one program is not a yes to the next one"
-
-
 async def test_a_step_that_failed_ends_the_program_and_what_it_printed_still_arrives(story_with: Scripted) -> None:
     """A program's steps stand whether or not the program finishes: the text is its own account."""
     code = 'print("before")\nread(path="missing.txt")\nprint("after")\n'
@@ -324,6 +293,7 @@ async def _two_writes(story_with: Scripted) -> tuple[Story, list[Effect]]:
     )
 
     await story.type("write two notes in one program")
+    await story.answer("y")
     await story.answer("y")
     await story.finished(patience=15)
 
@@ -441,10 +411,10 @@ async def test_overwrite_permission_ends_with_the_script(story_with: Scripted) -
     for name in ("one", "two"):
         _file(story, name, "old")
     await story.type("update twice")
-    for answer in ("y", "Allow under . for this script", "y", "Deny once"):
+    for answer in ("Allow under . for this script", "Deny once"):
         await story.answer(answer)
     await story.finished()
-    assert len(story.questions()) == 4
+    assert len(story.questions()) == 2
     for name in ("one", "two"):
         assert (story.workspace / name).read_text() == "new"
 

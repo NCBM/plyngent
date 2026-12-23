@@ -600,12 +600,7 @@ class ToolExecutor:
                 )
             )
         )
-        if (
-            scratch
-            or node.refused
-            or (node.script is not None and not asking.escalated)
-            or (asking.posture is Posture.AUTO and not writing)
-        ):
+        if scratch or node.refused or (asking.posture is Posture.AUTO and not writing):
             return None
         escalated = _addressed(ctx, spec.name, node.args, writes) if asking.escalated and not writing else None
         if escalated is not None and not confined:

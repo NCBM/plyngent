@@ -110,8 +110,8 @@ Programs: `run_toolscript` runs one Python program in a process of its own, wher
 `tools` is a function whose fields are the schema's — `help("read")` prints one, and `help()` prints them
 all. A call answers a `Result`: `r.ok`, `r.failure`, `r.summary`, `r.parts`, `r.documents` and `r.hints` are
 what a program reads, and `print(r)` is the body rendered as the text a person would read. A call that failed
-raises `ToolFailed`, which is the moment to decide whether the rest is worth running. A plan that only
-reads starts at once, and a plan that may write is put to a person before the program runs. `print` is the only
+raises `ToolFailed`, which is the moment to decide whether the rest is worth running. Each tool call follows
+the same approval rules as a direct call. `print` is the only
 way back: nothing that is not printed reaches this conversation, and that is where a program saves its
 rounds. Write one when a task is a loop over calls — find, filter, read, print — and not when it is two
 calls in a row. A program gets two minutes, two hundred calls, and a megabyte of text each way; past any
