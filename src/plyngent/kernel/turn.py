@@ -238,7 +238,10 @@ class _WalledError(Exception):
 
     failure: Failure
 
-    def __init__(self, says: str, *, failure: Failure = Failure.WALL) -> None:
+    cursor: str | None
+
+    def __init__(self, says: str, *, failure: Failure = Failure.WALL, cursor: str | None = None) -> None:
+        self.cursor = cursor
         super().__init__(says)
         self.failure = failure
 
@@ -545,8 +548,8 @@ class TurnRunner:
         except _WalledError as walled:
             # Nothing was asked, so this is not an attempt: the turn ends having said why it could not
             # go on — the room it does not fit, or the rounds it has run.
-            failure = walled.failure
-            reason = str(walled)
+            state = replace(state, cursor=walled.cursor or state.cursor)
+            failure, reason = walled.failure, str(walled)
         except ModelFailed as unmet:
             # A model that could not be asked is a *result*: the turn ends having done what
             # it could, and says which kind of trouble it met so a person can act on it (and a program
@@ -1099,8 +1102,8 @@ class TurnRunner:
         taken = await self._condensed(state, room=room, size=size)
         if not taken:
             msg = (
-                f"this conversation needs {size} tokens and this route holds {room}, and nothing in it is "
-                "old enough to put aside"
+                f"this conversation needs {size} tokens and this route holds {room}, and no more tool results "
+                "can be condensed. Try /compact or start a fresh session with /new"
             )
             raise _WalledError(msg, failure=Failure.LIMIT)
         targets = tuple(row.id for row, _message in taken)
@@ -1130,9 +1133,9 @@ class TurnRunner:
             msg = (
                 f"this conversation still needs {left} tokens and this route holds {room}, even after "
                 f"sending {counted(len(targets), 'result')} without their text. What was said in it is not dropped to "
-                f"make room, so the turn stops here"
+                "make room. Try /compact or start a fresh session with /new"
             )
-            raise _WalledError(msg, failure=Failure.LIMIT)
+            raise _WalledError(msg, failure=Failure.LIMIT, cursor=state.cursor)
         return state, messages
 
     def _measure(

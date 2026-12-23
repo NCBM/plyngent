@@ -21,7 +21,7 @@ from plyngent.kernel.lm.caps import Caps
 from plyngent.kernel.lm.route import ModelEntry, Route
 from plyngent.kernel.model import Assistant, Call, Reply, Request, Result, User
 from plyngent.kernel.model import Usage as Cost
-from plyngent.kernel.trail import Notice
+from plyngent.kernel.trail import Condensed, Notice, Withheld
 from plyngent_creative.model import calling, text
 
 if TYPE_CHECKING:
@@ -195,6 +195,31 @@ async def test_a_route_that_counts_a_quarter_more_is_measured_at_what_it_charged
         f"what this build counted fitted the room, and what the route charged did not: {story.screen()!r}"
     )
     assert User(text="a first question") in story.requests()[-1].messages, "and nothing was pruned to get there"
+
+
+async def test_retries_keep_the_fold_and_both_speakers_across_old_prunes(story_with: Scripted) -> None:
+    story = await story_with(routes=(_route("roomy", room=20000),), route="roomy")
+    trail, session = story.host.trail, story.session
+    question = User(text=HUGE * 2)
+    answer = Assistant(text="answer", calls=(Call(id="a", tool="read"),))
+    first = await trail.append(session, question)
+    second = await trail.append(session, answer, begin_after=first.id)
+    result = await trail.append(session, Result(call="a", tool="read", text=HUGE), begin_after=second.id)
+    parent = result.id
+    for target in (first.id, second.id):
+        old = Withheld(targets=(target,), reason="budget")
+        parent = (await trail.append(session, old, begin_after=parent)).id
+    await story.type(f"/travel {parent}")
+    await story.type("continue")
+    await story.until("Turn 1 failed")
+    for turn in (2, 3):
+        await story.type("/retry")
+        await story.until(f"Turn {turn} failed")
+    rows = await trail.entries(session)
+    assert [row.payload.targets for row in rows if isinstance(row.payload, Condensed)] == [(result.id,)]
+    messages = await trail.derive(session, rows[-1].id)
+    assert tuple(messages[:2]) == (question, answer)
+    assert not story.requests()
 
 
 async def test_a_summary_cut_keeps_only_results_with_their_calls(story_with: Scripted) -> None:
