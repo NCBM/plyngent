@@ -139,6 +139,7 @@ class Env:
         "_tool",
         "_tools",
         "_uses",
+        "step_ids",
     )
 
     def __init__(
@@ -172,6 +173,7 @@ class Env:
         self._materialise = materialise
         # What runs one call for a tool that runs other calls: the executor this environment was built
         # by, so a program's step goes through the same envelope as any other call.
+        self.step_ids: list[str] = []
         self._dispatch = dispatch
         # What a parent does with its children. Handed in for the reason every reach is: the kernel side of
         # making one is the host's, and a tool that opens a conversation says so in its declaration.
@@ -392,6 +394,7 @@ class Env:
         result = await self._dispatch.one(
             self._ctx, name, arguments, segments=(*self._segments, f"s{step}"), script=self._script_files
         )
+        self.step_ids.extend(result.effects.step_ids)
         spec = self._tools.get(name)
         if (
             spec is not None

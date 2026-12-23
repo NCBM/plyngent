@@ -367,6 +367,7 @@ class Effect(Struct, tag=EFFECT_TAG, frozen=True, kw_only=True):
     still says *what* changed when there is nowhere to read the change back from.
     """
     created: bool = False
+    step_ids: tuple[str, ...] = ()
     before_digest: str = ""
     after_digest: str = ""
     changed: tuple[str, ...] = ()

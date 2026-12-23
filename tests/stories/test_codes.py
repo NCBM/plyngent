@@ -299,8 +299,15 @@ async def _two_writes(story_with: Scripted) -> tuple[Story, list[Effect]]:
     await story.answer("y")
     await story.finished(patience=15)
 
-    rows = [row.payload for row in await story.host.trail.entries(story.session)]
-    return story, [row for row in rows if isinstance(row, Effect)]
+    rows = [
+        (row.id, row.payload)
+        for row in await story.host.trail.entries(story.session)
+        if isinstance(row.payload, Effect)
+    ]
+    *steps, (_, owner) = rows
+    assert owner.step_ids == tuple(key for key, _ in steps)
+    assert not owner.revision and not owner.changed
+    return story, [row for _, row in steps]
 
 
 async def test_each_step_of_a_program_leaves_its_own_row(story_with: Scripted) -> None:
@@ -310,7 +317,7 @@ async def test_each_step_of_a_program_leaves_its_own_row(story_with: Scripted) -
     assert [(row.call, row.tool, tuple(Path(one).name for one in row.changed)) for row in steps] == [
         ("tool-2/s1", "write_file", ("first.txt",)),
         ("tool-2/s2", "write_file", ("second.txt",)),
-    ], "one row per step, under the call that ran the program, and nothing for the call itself"
+    ], "one change per step in execution order"
 
 
 @pytest.mark.skipif(repositories.MISSING, reason="a version is kept by starting git")
@@ -433,6 +440,21 @@ async def test_a_python_file_under_pdm_reaches_review_with_its_language(story_wi
     (question,) = story.questions()
     assert question.executable_code == "print(123)"
     assert question.language == "python"
+
+
+async def test_versions_follow_steps_even_when_the_program_stops(story_with: Scripted) -> None:
+    args = {
+        "intention": "write a note",
+        "tools": ["write_file", "edit_replace"],
+        "code": 'write_file(path="note", content="1")\nedit_replace(path="note",old_string="1",new_string="2")\n1/0',
+    }
+    story = await story_with(_GROUP, calling("run_toolscript", args), text("stopped"))
+    await story.type("write then stop")
+    await story.answer("y")
+    await story.answer("y")
+    await story.finished()
+    await story.type("/versions status --path note")
+    await story.wrote("2 linked changes; created on this branch")
 
 
 async def test_presence_holds_the_program_behind_the_question(

@@ -252,13 +252,14 @@ class TurnCtx:
         round puts it below the result it belongs to, and a step of a program writes it on its own, as a
         root, since a step leaves no result in the history to hang below.
         """
-        if not (effects.changed or effects.external or effects.approvals or effects.unswept):
+        if not (effects.step_ids or effects.changed or effects.external or effects.approvals or effects.unswept):
             return None
         return Effect(
             turn=self.turn_id,
             call="/".join(call),
             tool=tool,
             revision=effects.revision,
+            step_ids=effects.step_ids,
             created=effects.created,
             before_digest=effects.before_digest.hex(),
             after_digest=effects.after_digest.hex(),

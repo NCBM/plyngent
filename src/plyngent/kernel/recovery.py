@@ -72,18 +72,23 @@ def _saved(store: History | None, name: str, raw: bytes) -> str:
 async def lineage(trail: Trail, session: str, cursor: str | None, target: Path) -> list[tuple[str, Effect]]:
     """Only ancestors of the caller's cursor belong to this view of the story."""
     rows: list[tuple[str, Effect]] = []
+    steps: list[str] = []
     for _ in range(512):
-        if not cursor:
+        if not (cursor or steps):
             break
-        entry = await trail.entry(session, cursor)
+        step = bool(steps)
+        entry = await trail.entry(session, steps.pop() if steps else cursor or "")
         if entry is None:
             break
         effect = entry.payload
-        if isinstance(effect, Effect) and str(target) in effect.changed:
+        if not step:
+            cursor = entry.begin_after
+        if isinstance(effect, Effect) and effect.step_ids:
+            steps.extend(effect.step_ids)
+        elif isinstance(effect, Effect) and str(target) in effect.changed:
             rows.append((entry.id, effect))
             if effect.created or not effect.before_digest:
                 break
-        cursor = entry.begin_after
     return rows
 
 

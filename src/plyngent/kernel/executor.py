@@ -262,7 +262,8 @@ class ToolExecutor:
         result = await self._answer(ctx, node, view)
         row = ctx.effect(tool=name, call=segments, effects=result.effects)
         if row is not None:
-            _ = await ctx.host.trail.append(ctx.session.session_id, row, turn=ctx.turn_id)
+            entry = await ctx.host.trail.append(ctx.session.session_id, row, turn=ctx.turn_id)
+            result = replace(result, effects=replace(result.effects, step_ids=(entry.id,)))
         return result
 
     async def _run(self, ctx: TurnCtx, nodes: list[_Call], view: ToolView) -> None:
@@ -428,6 +429,8 @@ class ToolExecutor:
                 final = await self._versioned(
                     ctx, node, result, scope=env.scope(), accounted=bool(spec.delegates and env.steps_accounted)
                 )
+                if env.step_ids:
+                    final = replace(final, effects=replace(final.effects, step_ids=tuple(env.step_ids)))
                 timing.history = time.monotonic_ns() - started
                 return final
         except Cancelled:

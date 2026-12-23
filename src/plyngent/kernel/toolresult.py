@@ -281,6 +281,7 @@ class Effects:
 
     created: bool = False
     after_digest: bytes = b""
+    step_ids: tuple[str, ...] = ()
     before_digest: bytes = b""
     before_size: int = 0
     changed: tuple[Path, ...] = ()
