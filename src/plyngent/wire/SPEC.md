@@ -8,7 +8,7 @@ own.
 
 **Version.** The client and kernel require matching versions in `KernelManifest` and `Bind`.
 Upgrade both ends together and restart persistent kernels. `1.0.0a3` used version 1 and `1.0.0b1`
-used version 2. Version 3 retires `Prune`.
+used version 2. Version 3 adds session admission constraints to `Open` and retires `Prune`.
 
 ## Frames
 

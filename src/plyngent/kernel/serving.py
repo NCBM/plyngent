@@ -615,7 +615,12 @@ class Serving:
         """The commands about this tree itself: admit a conversation, evict one, or change what it reaches."""
         match command:
             case Open(session=session, seed_from=seed, inherit=inherit):
-                await self._open(session, seed, inherit)
+                if command.existing is True and not any(item.session == session for item in await self._served()):
+                    self._say(SessionRefused(session=session, reason=Refusal.NO_SESSION))
+                elif command.existing is False and await self._occupied(session):
+                    self._say(SessionRefused(session=session, reason=Refusal.SESSION_EXISTS))
+                else:
+                    await self._open(session, seed, inherit)
             case Close(session=session):
                 await self._close(session)
             case Space():
@@ -924,6 +929,11 @@ class Serving:
         match command:
             case Compact(session=session, begin_after=begin_after, replaces=replaces, text=text):
                 await self._compact(session, begin_after, replaces, text)
+
+    async def _occupied(self, session: str) -> bool:
+        # A deleted conversation keeps its history and can still be reopened by name.
+        host = self._host()
+        return self._session(session) is not None or (host is not None and await host.trail.head(session) is not None)
 
     async def _open(self, session: str, seed_from: tuple[str, str] | None, inherit: Inherit) -> None:
         """Start serving a session, unless it is already served — and, if asked, from another's text.

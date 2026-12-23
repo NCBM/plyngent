@@ -1540,6 +1540,7 @@ no sentence is a write-back that failed in silence, and a sentence with no reaso
 
 
 _REFUSALS: Mapping[Refusal, str] = {
+    Refusal.SESSION_EXISTS: "That session already exists. Use /switch to continue it",
     Refusal.NO_SESSION: "no such session here: open one first",
     Refusal.NO_MODEL: "this conversation has no model to ask: none is installed, or none was chosen",
     Refusal.BUSY: "a turn is already running in this session",

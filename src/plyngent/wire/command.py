@@ -78,6 +78,8 @@ class Open(Command, tag="open", frozen=True, kw_only=True):
 
     seed_from: tuple[str, str] | None = None
     inherit: Inherit = Inherit.NONE
+    existing: bool | None = None
+    """True requires a listed session, False reserves a new name, and None accepts either."""
 
 
 class Close(Command, tag="close", frozen=True, kw_only=True):

@@ -112,6 +112,7 @@ class Refusal(StrEnum):
     everything would be inventing information.
     """
 
+    SESSION_EXISTS = "session-exists"
     NO_SESSION = "no-session"
     NO_MODEL = "no-model"
     """Nothing to ask: no model is installed at all, or this conversation has not chosen one of the models
