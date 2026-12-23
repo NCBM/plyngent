@@ -49,7 +49,7 @@ import msgspec
 from msgspec import Struct
 from msgspec.structs import replace
 
-from plyngent.cli.grammar import Answers, Catalog, Composes, Help, Reads, Runs, Travels, Wrong, Yolos, decode
+from plyngent.cli.grammar import Answers, Catalog, Composes, Directory, Help, Reads, Runs, Travels, Wrong, Yolos, decode
 from plyngent.cli.known import Known
 from plyngent.cli.line import Cancelled, EndOfInput, Preempted, Steered, Typed
 from plyngent.cli.offers import TERMINAL, ClientTools, dispatch
@@ -216,6 +216,7 @@ class App:
     _saying: set[asyncio.Task[None]]
     _goodbye: asyncio.Event
     _stirred: asyncio.Event
+    _directory: Callable[[bool], str] | None
     _stage: Stage
     _make_stage: Callable[[str], Stage]
     _focus: Callable[[str], tuple[LineEditor, Path]] | None
@@ -240,6 +241,7 @@ class App:
         markdown: bool = False,
         thoughts: Thoughts = DEFAULT_THOUGHTS,
         diff: bool = True,
+        directory: Callable[[bool], str] | None = None,
         mark: Path | None = None,
         focus: Callable[[str], tuple[LineEditor, Path]] | None = None,
         profile: Path | None = None,
@@ -269,7 +271,7 @@ class App:
         self._known = Known()
         # How far this client had read, where that is remembered, and where *this* run has got to. Both
         # are the frontend's own: the kernel numbers what it says, and only the client knows what it drew
-        self.mark = mark
+        self._directory, self.mark = directory, mark
         self._focus = focus
         self._seen = 0
         # Where this client remembers the model it last chose, and whether choosing one is its job at all.
@@ -1325,7 +1327,7 @@ class App:
             case _ as other:
                 return await self._otherwise(other)
 
-    async def _otherwise(self, intent: Reads | Travels | Answers | Yolos | Help | Wrong) -> int | None:
+    async def _otherwise(self, intent: Reads | Travels | Answers | Yolos | Directory | Help | Wrong) -> int | None:
         """The lines that neither send a command nor compose one: a read, a place to stand, a policy,
         or a word.
 
@@ -1344,6 +1346,14 @@ class App:
                 return await self._answering(mode)
             case Yolos(mode=mode):
                 return await self._yoloing(mode)
+            case Directory(update=update):
+                text = (
+                    "No local catalog here"
+                    if self._directory is None
+                    else await asyncio.to_thread(self._directory, update)
+                )
+                await self._terminal.tell(notice(text))
+                return None
             case Help(text=text) | Wrong(text=text):
                 await self._terminal.tell(notice(text))
                 return None

@@ -237,6 +237,11 @@ class Composes:
 
 
 @dataclass(frozen=True)
+class Directory:
+    update: bool
+
+
+@dataclass(frozen=True)
 class Help:
     """What to show when nothing is done."""
 
@@ -300,7 +305,7 @@ class Yolos:
     mode: YoloMode | None = None
 
 
-type Intent = Runs | Composes | Reads | Travels | Answers | Yolos | Help | Wrong
+type Intent = Runs | Composes | Reads | Travels | Answers | Yolos | Directory | Help | Wrong
 """What one line came to. Eight outcomes, eight different things for the loop to do."""
 
 
@@ -473,7 +478,7 @@ def _context_for(
     return shape.make_context(f"{name} {shape.name}", list(args[1:]), parent=None, obj=typed)
 
 
-_INTENTS = (Runs, Composes, Reads, Travels, Answers, Yolos, Help, Wrong)
+_INTENTS = (Runs, Composes, Reads, Travels, Answers, Yolos, Directory, Help, Wrong)
 """Every shape a line can come to, as classes: :data:`Intent` is a type alias, and a check needs the values.
 
 ``tests/cli/test_grammar.py`` holds this tuple to the alias, so a shape added to one and not the other is a
@@ -758,6 +763,13 @@ def _spoke(given: tuple[str, ...]) -> tuple[str, str] | None:
         why = f"takes exactly {PAIR_LENGTH} entries, and got {len(given)}"
         raise click.BadParameter(why)
     return (given[0], given[1])
+
+
+@click.command(name="catalog", add_help_option=False)
+@click.argument("action", type=click.Choice(["update"]), required=False)
+def _directory(*, action: str | None) -> Intent:
+    """Inspect the local models.dev cache or update it for the next kernel start."""
+    return Directory(update=action == "update")
 
 
 @click.command(name="switch", add_help_option=False)
@@ -1086,6 +1098,7 @@ def _composed(at: _Typed) -> Intent:
 # usage line, its summary, its help and its argument completion all come from that command, and the listing
 # cannot say one thing while the parser says another.
 WORDS: dict[str, Word] = {
+    "catalog": Word(_directory),
     "new": Word(_new),
     "switch": Word(_switch),
     "open": Word(_open, "open"),

@@ -47,6 +47,7 @@ from plyngent.cli.profile import load as load_profile
 from plyngent.cli.render import Thoughts, workspace_label
 from plyngent.cli.terminal import Terminal
 from plyngent.kernel import space
+from plyngent.kernel.lm import directory
 from plyngent.kernel.lm.route import Posted
 from plyngent.wire.bind import Bind
 
@@ -598,6 +599,7 @@ async def _talk(
         catalog=catalog,
         editor=editor,
         focus=focus,
+        directory=lambda update: directory.report(places.cache() / "models.dev", update=update),
         screen=screen,
         workspace=workspace_label(str(workspace)),
         policy=policy if interactive else policy.away(),
