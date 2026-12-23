@@ -405,6 +405,20 @@ async def test_a_program_asks_when_a_step_escalates(story_with: Scripted, approv
     assert ("wrote it" in told(story.requests()[-1])) is approve
 
 
+async def test_a_python_file_under_pdm_reaches_review_with_its_language(story_with: Scripted) -> None:
+    code = 'execute(steps=[{"argv": ["pdm", "run", "python", ".somedir/somescript.py"]}])'
+    args = {"code": code, "tools": ["execute"], "intention": "review the script"}
+    story = await story_with(_GROUP, calling("run_toolscript", args), text("done"))
+    (story.workspace / ".somedir").mkdir()
+    _file(story, ".somedir/somescript.py", "print(123)")
+    await story.type("run")
+    await story.answer("n")
+    await story.finished()
+    (question,) = story.questions()
+    assert question.executable_code == "print(123)"
+    assert question.language == "python"
+
+
 async def test_presence_holds_the_program_behind_the_question(
     story_with: Scripted, monkeypatch: pytest.MonkeyPatch
 ) -> None:

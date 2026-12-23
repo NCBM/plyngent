@@ -227,17 +227,17 @@ def _code(node: Execution, env: Env, cwd: Path) -> Code:
     if code.text or code.says:
         return code
     if code.path:
-        return _script(code.path, env, cwd=cwd)
+        return _script(code.path, env, cwd=cwd, language=code.language)
     match node.stdin:
         case FromText(text=text):
             return Code(text=text, language=code.language)
         case FromFile(path=path):
-            return _script(path, env, cwd=None)
+            return _script(path, env, cwd=None, language=code.language)
         case _:
             return Code()
 
 
-def _script(path: str, env: Env, *, cwd: Path | None) -> Code:
+def _script(path: str, env: Env, *, cwd: Path | None, language: str = "") -> Code:
     """One script as the text it holds, or what the question says in its place.
 
     Read through the workspace, which is the only place that may refuse a path: a script outside the
@@ -256,7 +256,7 @@ def _script(path: str, env: Env, *, cwd: Path | None) -> Code:
         return Code(says=f"its script {path} could not be read")
     if b"\0" in raw[:8192]:
         return Code(says=f"{path} is a compiled program, so its code is not here")
-    return Code(text=raw.decode("utf-8", "replace"))
+    return Code(text=raw.decode("utf-8", "replace"), language=language)
 
 
 async def agreed(

@@ -234,10 +234,12 @@ def test_unwrap_remote_command_still_reviews_what_runs() -> None:
 
 def test_the_code_an_interpreter_runs_is_found_past_its_own_options() -> None:
     """Which options eat the next argument is a table per family, so the first free position is the script."""
-    assert code_of(("python", "-W", "ignore", "run.py")) == Code(path="run.py")
-    assert code_of(("python3.12", "run.py")) == Code(path="run.py")
-    assert code_of(("bash", "-o", "pipefail", "deploy.sh")) == Code(path="deploy.sh")
-    assert code_of(("php", "-f", "page.php")) == Code(path="page.php"), "a script named by an option is a script"
+    assert code_of(("python", "-W", "ignore", "run.py")) == Code(path="run.py", language="python")
+    assert code_of(("python3.12", "run.py")) == Code(path="run.py", language="python")
+    assert code_of(("bash", "-o", "pipefail", "deploy.sh")) == Code(path="deploy.sh", language="sh")
+    assert code_of(("php", "-f", "page.php")) == Code(path="page.php", language="php"), (
+        "a script named by an option is a script"
+    )
     assert code_of(("python", "-q", "run.py")).says, "an option this build does not know stops the walk"
 
 

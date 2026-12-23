@@ -968,10 +968,7 @@ def code_of(command: Sequence[str]) -> Code:
         answer = Code(text=command[at], spelled_at=at)
     else:
         answer = Code(path=command[at])
-    # Said once, at the one place every answer passes through: where the code is comes from the walk, and
-    # what it is written in comes from the family the walk looked it up in. An answer that names a file
-    # carries no text to paint, so it says nothing.
-    if not answer.text and not answer.stdin:
+    if not (answer.text or answer.stdin or answer.path):
         return answer
     return replace(answer, language=answer.language or syntax.language)
 
