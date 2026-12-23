@@ -29,7 +29,7 @@ import re
 import shutil
 from pathlib import Path
 
-from platformdirs import user_config_path, user_data_path
+from platformdirs import user_cache_path, user_config_path, user_data_path
 
 APP = "plyngent"
 """The name both directories are filed under, which is the name this program is installed as."""
@@ -44,6 +44,10 @@ _NOT_A_SLUG = re.compile(r"[^a-z0-9]+")
 def config() -> Path:
     """This program's configuration directory: ``$XDG_CONFIG_HOME/plyngent`` where the platform has one."""
     return user_config_path(APP)
+
+
+def cache() -> Path:
+    return user_cache_path(APP)
 
 
 def data() -> Path:
