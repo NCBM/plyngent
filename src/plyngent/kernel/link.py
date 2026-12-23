@@ -46,6 +46,7 @@ from typing import TYPE_CHECKING, cast, override
 
 from msgspec.structs import replace
 
+from plyngent.kernel import script
 from plyngent.kernel.events import Human
 from plyngent.kernel.ledger import Ledger
 from plyngent.wire.ask import (
@@ -358,6 +359,7 @@ class _Waiting:
     asked_at: float | None = None
     held_total: float = 0.0
     held_since: float | None = None
+    program: script.Script | None = None
     held_until: float | None = None
 
     @property
@@ -726,13 +728,15 @@ class Link:
         waiting = self._waiting.get(presence.id)
         if waiting is None or waiting.future.done() or waiting.asked_at is None:
             return
-        if waiting.question.timeout is None:
+        if waiting.question.timeout is None and waiting.program is None:
             return
         if presence.present:
             was_held = waiting.held_since is not None
             if not was_held:
                 waiting.held_since = now
             waiting.held_until = now + HOLD_SECONDS
+            if waiting.program is not None:
+                waiting.program.hold(presence.id, now=now, until=waiting.held_until)
             if not was_held and not self._closed:
                 _ = self._channel.send(Wire.HELD, Held(id=presence.id, held=True, for_seconds=HOLD_SECONDS))
         elif waiting.held_since is not None:
@@ -837,6 +841,8 @@ class Link:
     def _let_go(self, waiting: _Waiting, *, now: float) -> None:
         """End one hold for good: its length is added to the deadline, and the clock counts again."""
         if waiting.held_since is not None:
+            if waiting.program is not None:
+                waiting.program.hold(waiting.question.id, now=now, until=None)
             waiting.held_total += max(0.0, now - waiting.held_since)
         waiting.held_since = None
         waiting.held_until = None
@@ -954,12 +960,14 @@ class Link:
         if ask.id != id_ or ask.timeout != patience or ask.timeout_default != falls_back:
             ask = replace(ask, id=id_, timeout=patience, timeout_default=falls_back)
         waiter: asyncio.Future[AnyAnswer] = asyncio.get_running_loop().create_future()
-        self._waiting[id_] = _Waiting(question=ask, future=waiter)
+        waiting = _Waiting(question=ask, future=waiter, program=script.current.get())
+        self._waiting[id_] = waiting
         self._clocks_changed()
         _ = self._channel.send(Wire.QUESTION, ask)
         try:
             return await waiter
         finally:
+            self._let_go(waiting, now=asyncio.get_running_loop().time())
             _ = self._waiting.pop(id_, None)
             self._clocks_changed()
 

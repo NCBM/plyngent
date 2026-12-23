@@ -39,6 +39,7 @@ from typing import TYPE_CHECKING, Any, cast
 
 import msgspec
 
+from plyngent.kernel import script
 from plyngent.kernel.failure import Failure
 from plyngent.kernel.render import render_body
 from plyngent.kernel.rpc.child import CannotStart, Child
@@ -452,27 +453,30 @@ async def played(env: Env, *, code: str, plan: Mapping[str, ToolSpec], intention
     which is why the ``stop`` happens on the way out either way.
     """
     started = time.monotonic()
+    clock = asyncio.timeout(None)
+    scope = script.Script(clock)
     child = Child(
         [sys.executable, "-I", "-S", "-c", BOOTSTRAP],
         cwd=env.workspace.root,
-        serving=_serving(env, plan),
+        serving=_serving(env, plan, scope),
     )
     try:
         peer = await child.start()
     except CannotStart as exc:
         return ToolResult.of(Failure.of(exc.caused), str(exc))
     try:
-        answer = await peer.call(
-            "run",
-            {
-                "code": code,
-                "intention": intention,
-                "inheriting": [name for name, spec in plan.items() if not isinstance(spec.args, ExternalArgs)],
-                "tools": {name: spec.schema() for name, spec in plan.items()},
-                "limits": {"calls": MAX_CALLS, "chars": MAX_CHARS},
-            },
-            timeout_seconds=WALL_SECONDS,
-        )
+        async with clock:
+            clock.reschedule(asyncio.get_running_loop().time() + WALL_SECONDS)
+            answer = await peer.call(
+                "run",
+                {
+                    "code": code,
+                    "intention": intention,
+                    "inheriting": [name for name, spec in plan.items() if not isinstance(spec.args, ExternalArgs)],
+                    "tools": {name: spec.schema() for name, spec in plan.items()},
+                    "limits": {"calls": MAX_CALLS, "chars": MAX_CHARS},
+                },
+            )
     except TimeoutError:
         return ToolResult.of(
             Failure.BUDGET,
@@ -488,12 +492,13 @@ async def played(env: Env, *, code: str, plan: Mapping[str, ToolSpec], intention
             meta=Meta(elapsed_ms=_since(started)),
         )
     finally:
+        scope.active = False
         with contextlib.suppress(asyncio.CancelledError):
             await child.stop()
     return await _answered(env, answer, elapsed=_since(started))
 
 
-def _serving(env: Env, plan: Mapping[str, ToolSpec]) -> Serving:
+def _serving(env: Env, plan: Mapping[str, ToolSpec], scope: script.Script) -> Serving:
     """The one method a program may ask this end for, and the steps it is counted in.
 
     A name outside the plan is refused here, because it never was a call: the
@@ -514,7 +519,8 @@ def _serving(env: Env, plan: Mapping[str, ToolSpec]) -> Serving:
                     f"it may call: {', '.join(plan) or 'nothing'}",
                 )
             )
-        return _as_read(await env.dispatch(name, json.dumps(arguments), step=next(steps)))
+        with script.current.set(scope):
+            return _as_read(await env.dispatch(name, json.dumps(arguments), step=next(steps)))
 
     return Serving({STEP: step})
 

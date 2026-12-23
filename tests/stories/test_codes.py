@@ -10,6 +10,7 @@ travels in ``code``, and nothing about it arrives before the round that asked.
 
 from __future__ import annotations
 
+import asyncio
 import re
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -402,6 +403,25 @@ async def test_a_program_asks_when_a_step_escalates(story_with: Scripted, approv
     assert (story.workspace / "first.txt").read_text() == "new"
     assert (story.workspace / "notes.txt").read_text() == ("new" if approve else "old")
     assert ("wrote it" in told(story.requests()[-1])) is approve
+
+
+async def test_presence_holds_the_program_behind_the_question(
+    story_with: Scripted, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("plyngent.kernel.tools.code.sandbox.WALL_SECONDS", 1.0)
+    args = {
+        "code": 'write_file(path="notes", content="new", overwrite=True)',
+        "tools": ["write_file"],
+        "intention": "update",
+    }
+    story = await story_with(_GROUP, calling("run_toolscript", args), text("done"))
+    _file(story, "notes", "old")
+    await story.type("replace")
+    await story.asked_a_question()
+    await asyncio.sleep(1.2)
+    await story.answer("Allow once")
+    await story.finished()
+    assert (story.workspace / "notes").read_text() == "new"
 
 
 async def test_overwrite_permission_ends_with_the_script(story_with: Scripted) -> None:
