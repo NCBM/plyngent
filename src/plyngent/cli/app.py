@@ -42,6 +42,7 @@ import contextlib
 import math
 import signal
 import time
+import uuid
 from enum import StrEnum
 from typing import TYPE_CHECKING
 
@@ -187,6 +188,7 @@ class App:
     route: str
     _chosen: bool
     choosing: bool
+    _opening: tuple[int, str] | None = None
     _pointed: asyncio.Event
     _awaiting: set[int]
     interactive: bool
@@ -216,6 +218,8 @@ class App:
     _goodbye: asyncio.Event
     _stirred: asyncio.Event
     _stage: Stage
+    _make_stage: Callable[[str], Stage]
+    _focus: Callable[[str], tuple[LineEditor, Path]] | None
     _failed: bool
     once: str | None
 
@@ -238,6 +242,7 @@ class App:
         thoughts: Thoughts = DEFAULT_THOUGHTS,
         diff: bool = True,
         mark: Path | None = None,
+        focus: Callable[[str], tuple[LineEditor, Path]] | None = None,
         profile: Path | None = None,
         route: str = "",
         choosing: bool = False,
@@ -266,6 +271,7 @@ class App:
         # How far this client had read, where that is remembered, and where *this* run has got to. Both
         # are the frontend's own: the kernel numbers what it says, and only the client knows what it drew
         self.mark = mark
+        self._focus = focus
         self._seen = 0
         # Where this client remembers the model it last chose, and whether choosing one is its job at all.
         # A frontend that was told which model to ask for (a story, a script) leaves this alone: the
@@ -351,6 +357,7 @@ class App:
         # The one message a run was asked to send as its whole input (``-p``), or ``None`` for the
         # ordinary run: the same loop either way, and a different way of deciding when to say goodbye.
         self.once = once
+
         # What the kernel is saying right now, and where this conversation stands while it says it: only
         # a client knows what a person has already read, so only a client can say what a message looks
         # like when it arrives in pieces, whether it has a screen to grow one on, and how
@@ -358,16 +365,20 @@ class App:
         # ``debug`` is this frontend's whole answer to "say more about yourself": it is the flag the command
         # line already has, and what more there is to say is the stage's to decide — a turn that drew no
         # thinking is the first of those things.
-        self._stage = Stage(
-            session=session,
-            workspace=workspace,
-            mode=self.policy.mode,
-            decorated=markdown,
-            diff=diff,
-            markdown=markdown,
-            thoughts=thoughts,
-            debug=debug,
-        )
+        def stage(name: str) -> Stage:
+            return Stage(
+                session=name,
+                workspace=workspace,
+                mode=self.policy.mode,
+                decorated=markdown,
+                diff=diff,
+                markdown=markdown,
+                thoughts=thoughts,
+                debug=debug,
+            )
+
+        self._make_stage = stage
+        self._stage = stage(session)
         # The screen's two answers, both of them this loop's. A prompt standing on the row an answer was
         # growing in means those rows have been read, so the stage may not draw them again afterwards; and
         # the key that stops the work is the loop's own command, which it now hears as a *key*:
@@ -545,7 +556,7 @@ class App:
         next is read off each event it carries: a turn ends at an entry, and a compaction or a prune is
         one place the conversation continues from.
         """
-        if isinstance(event, TurnFinished) and event.ends_at is not None:
+        if isinstance(event, TurnFinished) and event.session == self.session and event.ends_at is not None:
             self._cursor = event.ends_at
         if isinstance(event, TurnFinished) and event.failure:
             # A turn that broke is an error for the whole run, whatever the loop does afterwards:
@@ -1254,6 +1265,42 @@ class App:
             return
         _ = self._send(self._message(self.session, self._queued.pop(0)))
 
+    async def _run_line(self, command: AnyCommand, line: str) -> int | None:
+        if isinstance(command, Open) and line.strip() == "/new":
+            return await self._fresh()
+        return None if await self._command(command) is not None else GONE
+
+    async def _fresh(self) -> int | None:
+        await self._pointed_or_gone()
+        if self._running_turns or self._queued:
+            await self._terminal.tell(notice("Wait for the current turn and queued messages before /new"))
+            return None
+        name = f"chat-{uuid.uuid4().hex}"
+        opened = self._send(Open(session=name))
+        if opened is None:
+            return GONE
+        self._opening = (opened, name)
+        self._pointed.clear()
+        self._awaiting.add(opened)
+        await self._pointed_or_gone()
+        self._opening = None
+        if self._leaving.is_set():
+            return GONE
+        if self.session == name:
+            await self._terminal.tell(notice(f"Session {name}"))
+        return None
+
+    def _enter(self, name: str) -> None:
+        editor, mark = self._focus(name) if self._focus is not None else (self.editor, None)
+        stage = self._make_stage(name)
+        self._remember()
+        self.session = name
+        self._cursor = None
+        self._active_route = ""
+        self._stage = stage
+        self._terminal.on_prompt = stage.disown
+        self.editor, self.mark = editor, mark
+
     async def _said(self, line: str) -> int | None:
         """One line's meaning, and the exit code it earns if the connection was gone.
 
@@ -1267,7 +1314,7 @@ class App:
                 await self._terminal.tell(notice(said))
                 return None
             case Runs(command=command):
-                return None if await self._command(command) is not None else GONE
+                return await self._run_line(command, line)
             case Composes(session=session):
                 composed = await self.editor.compose()
                 if isinstance(composed, Typed):
@@ -1345,6 +1392,8 @@ class App:
 
     async def _candidates(self, event: AnyEvent) -> None:
         """Load completion names even when a restored selection needs no prompt."""
+        if isinstance(event, Routed) and event.opening and self._opening == (event.cause, event.session):
+            self._enter(event.session)
         if isinstance(event, Routed) and event.session == self.session:
             self._active_route = event.route
             self._known.clear_models()

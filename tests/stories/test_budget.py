@@ -197,6 +197,20 @@ async def test_a_route_that_counts_a_quarter_more_is_measured_at_what_it_charged
     assert User(text="a first question") in story.requests()[-1].messages, "and nothing was pruned to get there"
 
 
+async def test_new_leaves_a_full_conversation_behind(story_with: Scripted) -> None:
+    room = await _sized(story_with, text(HUGE), said=("first",))
+    story = await story_with(text(HUGE), text("new answer"), routes=(_route("roomy", room=room),), route="roomy")
+    await story.type("first")
+    await story.finished()
+    await story.type("again")
+    await story.until("Try /compact")
+    await story.type("/new")
+    await story.type("next")
+    await story.until("new answer")
+    assert len(story.requests()) == 2
+    assert story.requests()[-1].messages == (User(text="next"),)
+
+
 async def test_retries_keep_the_fold_and_both_speakers_across_old_prunes(story_with: Scripted) -> None:
     story = await story_with(routes=(_route("roomy", room=20000),), route="roomy")
     trail, session = story.host.trail, story.session

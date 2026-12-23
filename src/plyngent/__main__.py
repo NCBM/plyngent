@@ -581,17 +581,23 @@ async def _talk(
     # answered either way, and what it records is that a policy answered.
     markdown = _markdown(reading=sys.stdin, written=sys.stdout)
     screen = _screen(color=_color(asked=no_color, stream=sys.stdout), markdown=markdown)
-    app = App(
-        client,
-        session=session,
-        catalog=catalog,
-        editor=_editor(
+
+    def focus(session: str) -> tuple[LineEditor, Path]:
+        return _editor(
             session=session,
             catalog=catalog,
             screen=screen,
             history=history_path(session),
             root=workspace,
-        ),
+        ), mark_path(session, address=address, tree=places.workspace(workspace))
+
+    editor, mark = focus(session)
+    app = App(
+        client,
+        session=session,
+        catalog=catalog,
+        editor=editor,
+        focus=focus,
         screen=screen,
         workspace=workspace_label(str(workspace)),
         policy=policy if interactive else policy.away(),
@@ -600,7 +606,7 @@ async def _talk(
         markdown=markdown,
         thoughts=thoughts,
         diff=not no_diff,
-        mark=mark_path(session, address=address, tree=places.workspace(workspace)),
+        mark=mark,
         profile=(places.config() / PROFILE_FILE),
         choosing=True,
         interactive=interactive,
