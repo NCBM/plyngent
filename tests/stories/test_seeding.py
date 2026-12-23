@@ -87,11 +87,11 @@ async def test_a_seed_that_was_refused_leaves_no_conversation_behind(story_with:
 
     await story.type("/new --session work --seed-from main --seed-from e9")
     await story.type("/sessions")
-    await story.until("[work] Seed refused: no entry", "Sessions: main (e4)")
+    await story.until("[work] Seed refused: no entry", "Sessions: > main (e4)")
 
     assert story.screen()[read_from:] == (
         "[work] Seed refused: no entry 'e9' in session main: only a row that exists can be copied from",
-        "Sessions: main (e4)",
+        "Sessions: > main (e4)",
     ), "the refused conversation is not being served, and the one that was copied from still ends where it did"
 
 

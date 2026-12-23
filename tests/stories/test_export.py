@@ -22,7 +22,7 @@ if TYPE_CHECKING:
 KEPT = re.compile(r"Document (d\d+) kept \((\d+) chars\)")
 """The line an export earns on the screen: the handle it was kept under, and how much text it was."""
 
-LISTED = re.compile(r"Sessions: main \((e\d+)\)")
+LISTED = re.compile(r"Sessions: > main \((e\d+)\)")
 """What a listing says about a session that has a head: the name, and where it ends."""
 
 
@@ -61,7 +61,7 @@ async def test_an_export_of_a_branch_stops_where_it_was_told(story_with: Scripte
     await story.type("a first thought")
     await story.finished(1)
     await story.type("/sessions")
-    await story.until("Sessions: main")
+    await story.until("Sessions: > main")
     found = LISTED.fullmatch(story.screen()[-1])
     assert found is not None, f"the listing did not name a head: {story.screen()[-1:]!r}"
     await story.type("a second thought")

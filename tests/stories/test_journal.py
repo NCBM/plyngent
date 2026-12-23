@@ -146,6 +146,30 @@ async def test_a_spent_row_says_which_tool_block_it_was_charged_for(story_with: 
     assert after.plan_epoch == before.plan_epoch, "nothing about the plan moved, so only one half of the pair did"
 
 
+async def test_switch_returns_to_the_selected_history(story_with: Scripted) -> None:
+    story = await story_with(text("first answer"), text("second answer"), text("last answer"))
+    await story.type("first question")
+    await story.finished()
+    await story.type("/new work")
+    await story.type("/sessions")
+    await story.until("> work")
+    await story.type("/new main")
+    await story.until("already exists")
+    await story.type("/switch missing")
+    await story.until("no such session")
+    await story.type("second question")
+    await story.until("second answer")
+    assert story.requests()[-1].messages == (User(text="second question"),)
+    await story.type("/switch main")
+    await story.type("last question")
+    await story.until("last answer")
+    assert story.requests()[-1].messages == (
+        User(text="first question"),
+        Assistant(text="first answer"),
+        User(text="last question"),
+    )
+
+
 async def test_a_listing_says_where_each_conversation_ends(story_with: Scripted) -> None:
     story = await story_with(text("one"))
 
@@ -153,10 +177,10 @@ async def test_a_listing_says_where_each_conversation_ends(story_with: Scripted)
     await story.finished()
     await story.type("/new --session work")
     await story.type("/sessions")
-    await story.until("Sessions: main")
+    await story.until("Sessions: > main")
 
     listed = story.screen()[-1]
-    assert re.fullmatch(r"Sessions: main \(.+?\), work", listed), (
+    assert re.fullmatch(r"Sessions: > main \(.+?\), work", listed), (
         f"the conversation with history says where it ends, and the empty one says nothing: {listed!r}"
     )
 
@@ -174,10 +198,10 @@ async def test_a_conversation_that_was_closed_is_still_listed(story_with: Script
     await story.until("Seeded")
     await story.type("/close work")
     await story.type("/sessions")
-    await story.until("Sessions: main")
+    await story.until("Sessions: > main")
 
     listed = story.screen()[-1]
-    assert re.fullmatch(r"Sessions: main \(.+?\), work \(.+?\)", listed), (
+    assert re.fullmatch(r"Sessions: > main \(.+?\), work \(.+?\)", listed), (
         f"both are in the file, and both say where they end: {listed!r}"
     )
 

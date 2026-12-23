@@ -24,9 +24,9 @@ async def test_a_typed_line_is_refused_when_no_model_is_installed(story: Story) 
 
 async def test_the_sessions_are_listed_with_the_one_in_focus(story: Story) -> None:
     await story.type("/sessions")
-    await story.drew("Sessions: main")
+    await story.drew("Sessions: > main")
 
-    assert story.screen() == ("Sessions: main",)
+    assert story.screen() == ("Sessions: > main",)
 
 
 async def test_resume_says_what_it_is_missing(story: Story) -> None:
@@ -52,17 +52,17 @@ async def test_resume_says_what_it_is_missing(story: Story) -> None:
 async def test_a_new_session_is_admitted_and_listed(story: Story) -> None:
     await story.type("/new --session work")
     await story.type("/sessions")
-    await story.drew("Sessions: main, work")
+    await story.drew("Sessions: > main, work")
 
-    assert story.screen() == ("Sessions: main, work",), "admission order, and no invention"
+    assert story.screen() == ("Sessions: > main, work",), "admission order, and no invention"
 
 
 async def test_a_name_with_a_space_in_it_is_one_argument(story: Story) -> None:
     await story.type('/new --session "work two"')
     await story.type("/sessions")
-    await story.until("Sessions: main, work two")
+    await story.until("Sessions: > main, work two")
 
-    assert story.screen() == ("Sessions: main, work two",), "the quotes are the line's, not the kernel's"
+    assert story.screen() == ("Sessions: > main, work two",), "the quotes are the line's, not the kernel's"
 
 
 async def test_a_closed_conversation_nothing_was_said_in_leaves_the_list(story: Story) -> None:
@@ -72,9 +72,9 @@ async def test_a_closed_conversation_nothing_was_said_in_leaves_the_list(story: 
     await story.type("/sessions")
     await story.type("/close work")
     await story.type("/sessions")
-    await story.drew("Sessions: main")
+    await story.drew("Sessions: > main")
 
-    assert story.screen() == ("Sessions: main, work", "Sessions: main")
+    assert story.screen() == ("Sessions: > main, work", "Sessions: > main")
 
 
 async def test_a_conversation_can_be_named_and_keeps_its_id(story: Story) -> None:
@@ -84,13 +84,13 @@ async def test_a_conversation_can_be_named_and_keeps_its_id(story: Story) -> Non
     await story.type("/sessions")
     await story.type("/rename --session work")
     await story.type("/sessions")
-    await story.drew("Sessions: main, work")
+    await story.drew("Sessions: > main, work")
 
     assert story.screen() == (
         "[work] Named the parser fix",
-        "Sessions: main, the parser fix [work]",
+        "Sessions: > main, the parser fix [work]",
         "[work] Name cleared",
-        "Sessions: main, work",
+        "Sessions: > main, work",
     ), "the name is what a person reads, and the id it answers to is still there"
 
 
@@ -110,7 +110,7 @@ async def test_a_deleted_conversation_leaves_the_list_and_keeps_its_rows(story: 
 
     assert story.screen() == (
         "[work] Removed from the list, and its rows kept",
-        "Sessions: main",
+        "Sessions: > main",
         "[nowhere] Session refused: no such session here: open one first",
     ), "the list is what changed, and a conversation this kernel does not serve says so"
 
@@ -134,6 +134,6 @@ async def test_submit_will_not_take_its_text_on_the_line(story: Story) -> None:
 async def test_ctrl_c_stops_what_is_running_without_leaving(story: Story) -> None:
     await story.press("ctrl-c")
     await story.type("/sessions")
-    await story.drew("Sessions: main")
+    await story.drew("Sessions: > main")
 
-    assert story.screen() == ("Sessions: main",), "the session is still there, and so is the program"
+    assert story.screen() == ("Sessions: > main",), "the session is still there, and so is the program"

@@ -145,11 +145,11 @@ async def test_a_second_client_sees_the_sessions_the_first_one_opened(daemon) ->
     try:
         await first.type("/sessions")
         await second.type("/sessions")
-        await first.until("Sessions: main")
-        await second.until("Sessions: main")
+        await first.until("Sessions: > main")
+        await second.until("Sessions: > main")
 
-        assert first.screen() == ("Sessions: main",)
-        assert second.screen() == ("Sessions: main",), "the session the first connection opened is this kernel's"
+        assert first.screen() == ("Sessions: > main",)
+        assert second.screen() == ("Sessions: > main",), "the session the first connection opened is this kernel's"
     finally:
         await first.close()
         await second.close()
@@ -198,9 +198,9 @@ async def test_a_client_that_leaves_leaves_the_kernel_serving(daemon) -> None:
     second_client, second = await _connected(endpoint)
     try:
         await second.type("/sessions")
-        await second.until("Sessions: main")
+        await second.until("Sessions: > main")
 
-        assert second.screen() == ("Sessions: main",), "the kernel that answered is the one it left"
+        assert second.screen() == ("Sessions: > main",), "the kernel that answered is the one it left"
     finally:
         await second.close()
         second_client.close()

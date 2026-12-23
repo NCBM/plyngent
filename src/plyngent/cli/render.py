@@ -353,7 +353,7 @@ def render(event: AnyEvent, *, focus: str = DEFAULT_FOCUS, diff: bool = True) ->
         case Changed():
             rows = _diffed(event, diff=diff)
         case _ as rest:
-            rows = _reported(rest)
+            rows = _reported(rest, focus)
     return tuple(_named(session, focus, shown) for session, shown in rows)
 
 
@@ -1306,7 +1306,7 @@ def _plugin_table(plugins: tuple[PluginRow, ...]) -> tuple[str, ...]:
     )
 
 
-def _reported(event: _Reported) -> tuple[_Row, ...]:
+def _reported(event: _Reported, focus: str) -> tuple[_Row, ...]:
     """What the kernel says about itself and the session it is serving, with no turn in the subject.
 
     Three subjects, read apart because they are three different claims: what the *connection* is doing
@@ -1316,7 +1316,7 @@ def _reported(event: _Reported) -> tuple[_Row, ...]:
     """
     match event:
         case KernelLeaving() | SessionsListed() | WorkspaceClosed() | SpaceSet():
-            return _connection(event)
+            return _connection(event, focus)
         case (
             Compacted()
             | Pruned()
@@ -1352,7 +1352,7 @@ def _reported(event: _Reported) -> tuple[_Row, ...]:
             assert_never(never)
 
 
-def _connection(event: KernelLeaving | SessionsListed | WorkspaceClosed | SpaceSet) -> tuple[_Row, ...]:
+def _connection(event: KernelLeaving | SessionsListed | WorkspaceClosed | SpaceSet, focus: str) -> tuple[_Row, ...]:
     """The connection itself: the kernel going away, which conversations it serves, and a tree it closed.
 
     A space belongs here: what it says is what this whole tree reaches,
@@ -1362,7 +1362,7 @@ def _connection(event: KernelLeaving | SessionsListed | WorkspaceClosed | SpaceS
         case KernelLeaving(reason=reason):
             return (("", Shown(f"The kernel is leaving{': ' + reason if reason else ''}", "notice")),)
         case SessionsListed(sessions=sessions):
-            said = f"Sessions: {', '.join(_listed(item) for item in sessions) if sessions else 'none'}"
+            said = f"Sessions: {', '.join(_listed(item, focus) for item in sessions) if sessions else 'none'}"
             return (("", Shown(said, "notice")),)
         case WorkspaceClosed(workspace=workspace, sessions=sessions):
             held = f"; it held {', '.join(sessions)}" if sessions else ""
@@ -1946,7 +1946,7 @@ other side needs a role table, so the shape differs; the color names do not.
 """
 
 
-def _listed(item: ListedSession) -> str:
+def _listed(item: ListedSession, focus: str) -> str:
     """One session as a person reads it: what it is called, its id, and where its conversation ends.
 
     The name comes first because it is the part a person chose: a journal of ids alone says nothing about
@@ -1954,6 +1954,8 @@ def _listed(item: ListedSession) -> str:
     names existed.
     """
     called = f"{item.name} [{item.session}]" if item.name else item.session
+    if item.session == focus:
+        called = f"> {called}"
     return f"{called} ({item.head})" if item.head else called
 
 

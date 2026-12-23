@@ -76,7 +76,10 @@ plyngent --connect --workspace .           # a frontend of that kernel, in one t
 `--serve` starts empty and takes its trees from the clients that name them, so a `--connect` run is
 what decides which directory is worked in.
 
-Inside the client, `/help` lists the commands; `/travel` moves to another conversation in this tree and
+Inside the client, `/help` lists commands. `/new` starts an empty session. Give it a name with
+`/new work`, then use `/switch main` to return to the original session. `/sessions` marks the
+current session with `>`. Within a session, `/travel e7` continues from entry `e7`.
+
 `/afk` says who answers the questions put to you while you are away. Everything else you type is a message.
 
 ## More

@@ -163,8 +163,8 @@ async def test_a_summary_named_at_the_tip_keeps_the_whole_prefix(story_with: Scr
     await story.type("a first thought")
     await story.finished()
     await story.type("/sessions")
-    await story.until("Sessions: main")
-    listed = re.fullmatch(r"Sessions: main \((e\d+)\)", story.screen()[-1])
+    await story.until("Sessions: > main")
+    listed = re.fullmatch(r"Sessions: > main \((e\d+)\)", story.screen()[-1])
     assert listed is not None, f"the listing is where a client learns an id to name: {story.screen()[-1]!r}"
 
     await story.type(f"/compact --begin-after {listed[1]} --text kept")
