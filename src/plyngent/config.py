@@ -474,6 +474,7 @@ class AgentFile(Struct, forbid_unknown_fields=True, kw_only=True):
     that would ask for none on such a route is refused where it is read.
     """
     context_window: Annotated[int, msgspec.Meta(ge=0)] = 0
+    context_limit: Annotated[int, msgspec.Meta(ge=0)] = 0
     max_tool_result_chars: Annotated[int, msgspec.Meta(ge=1)] = KEEP_CHARS
 
     def caps(self) -> Caps:
@@ -482,6 +483,7 @@ class AgentFile(Struct, forbid_unknown_fields=True, kw_only=True):
             thinking=Off() if self.thinking is None else self.thinking,
             max_output=self.max_output,
             context_window=self.context_window,
+            context_limit=self.context_limit,
         )
 
 
@@ -514,6 +516,7 @@ class ModelOverrideFile(Struct, forbid_unknown_fields=True, kw_only=True):
     thinking: ThinkingSpec | msgspec.UnsetType = msgspec.UNSET
     max_output: Annotated[int, msgspec.Meta(ge=0)] | msgspec.UnsetType = msgspec.UNSET
     context_window: Annotated[int, msgspec.Meta(ge=0)] | msgspec.UnsetType = msgspec.UNSET
+    context_limit: Annotated[int, msgspec.Meta(ge=0)] | msgspec.UnsetType = msgspec.UNSET
     stream: bool | msgspec.UnsetType = msgspec.UNSET
     tool_update: ToolUpdate | msgspec.UnsetType = msgspec.UNSET
     prompt_update: PromptUpdate | msgspec.UnsetType = msgspec.UNSET
@@ -528,6 +531,7 @@ class ModelOverrideFile(Struct, forbid_unknown_fields=True, kw_only=True):
             thinking=None if self.thinking is msgspec.UNSET else self.thinking,
             max_output=None if self.max_output is msgspec.UNSET else self.max_output,
             context_window=None if self.context_window is msgspec.UNSET else self.context_window,
+            context_limit=None if self.context_limit is msgspec.UNSET else self.context_limit,
             stream=None if self.stream is msgspec.UNSET else self.stream,
             tool_update=None if self.tool_update is msgspec.UNSET else self.tool_update,
             prompt_update=None if self.prompt_update is msgspec.UNSET else self.prompt_update,
@@ -575,6 +579,7 @@ class ModelFile(ModelOverrideFile):
             thinking=fallback.thinking if self.thinking is msgspec.UNSET else self.thinking,
             max_output=fallback.max_output if self.max_output is msgspec.UNSET else self.max_output,
             context_window=fallback.context_window if self.context_window is msgspec.UNSET else self.context_window,
+            context_limit=fallback.context_limit if self.context_limit is msgspec.UNSET else self.context_limit,
             stream=fallback.stream if self.stream is msgspec.UNSET else self.stream,
             tool_update=fallback.tool_update if self.tool_update is msgspec.UNSET else self.tool_update,
             prompt_update=fallback.prompt_update if self.prompt_update is msgspec.UNSET else self.prompt_update,

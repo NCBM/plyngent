@@ -751,9 +751,7 @@ class ModelSet(Answer, tag="model-set", frozen=True, kw_only=True):
     picked one — which is the client's cue to ask, since choosing a default is the frontend's business
     and never the kernel's.
 
-    ``context_window`` travels here, because it is a fact about *this model*: a
-    frontend that drew the fullness line from the gateway's number would draw the wrong one as soon as
-    one gateway served two models.
+    ``context_window`` gives the frontend the working window for its fullness indicator.
     """
 
     session: str = ""

@@ -1069,7 +1069,7 @@ class Serving:
                 model="" if asked is None else asked.model,
                 epoch=found.model_epoch,
                 opening=opening,
-                context_window=0 if asked is None else asked.caps.context_window,
+                context_window=0 if asked is None else asked.caps.working_window,
             )
         )
 

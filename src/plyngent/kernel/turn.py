@@ -1160,19 +1160,18 @@ class TurnRunner:
         return calibrated(measured, state.ctx.session.calibration)
 
     def _room(self, state: TurnState) -> int:
-        """How many tokens one request may be, or ``0`` when this route never said what it can hold.
-        The room the answer will need is taken off the top: ``max_output`` is what a request is given for
-        what it is about to say, and a budget that forgot it would fill the window exactly and then be cut
-        off mid-sentence. A route whose window cannot even hold its own answer is a route whose numbers do
-        not describe it, and nothing is invented from them: it is treated as one that never said a window.
-        A route that asked for no limit has nothing taken off the top — what an answer may spend is the
-        endpoint's decision — so the whole window is the request's.
-        """
+        """Reserve output within the selected window. Zero signals an unknown budget."""
         asked = state.ctx.host.routes.asking(state.ctx.session.route, state.ctx.session.model)
-        if asked is None or asked.caps.context_window <= 0:
+        if asked is None:
             return 0
-        room = asked.caps.context_window - asked.caps.max_output
-        return max(0, room)
+        caps = asked.caps
+        window = caps.working_window
+        if state.ctx.kind is TurnKind.COMPACT and caps.context_window:
+            window = caps.context_window
+        if window and window <= caps.max_output and caps.context_limit:
+            msg = f"The window of {window} tokens leaves no input space after reserving {caps.max_output} for output"
+            raise _WalledError(msg, failure=Failure.LIMIT)
+        return max(0, window - caps.max_output)
 
     async def _condensed(
         self,

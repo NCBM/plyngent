@@ -136,6 +136,7 @@ class CapsOverride(Struct, frozen=True, kw_only=True):
     thinking: ThinkingSpec | None = None
     max_output: int | None = None
     context_window: int | None = None
+    context_limit: int | None = None
     stream: bool | None = None
     tool_update: ToolUpdate | None = None
     prompt_update: PromptUpdate | None = None
@@ -148,6 +149,7 @@ class CapsOverride(Struct, frozen=True, kw_only=True):
             "thinking": self.thinking,
             "max_output": self.max_output,
             "context_window": self.context_window,
+            "context_limit": self.context_limit,
             "stream": self.stream,
             "tool_update": self.tool_update,
             "prompt_update": self.prompt_update,

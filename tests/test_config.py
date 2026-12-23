@@ -352,10 +352,10 @@ def test_a_model_overrides_the_global_output_ceiling(tmp_path: Path) -> None:
     """The file's default is what a model inherits, and a stated field is what that model gets."""
     path = _written(
         tmp_path,
-        "[agent]\nmax_output = 32\ncontext_window = 1000\n"
+        "[agent]\nmax_output = 32\ncontext_window = 1000\ncontext_limit = 500\n"
         '[[route]]\nname = "one"\ndialect = "chat-completions"\nbase = "http://x"\n'
         '\n[route.models."m"]\n'
-        '[route.models."n"]\nmax_output = 8\ncontext_window = 4\n',
+        '[route.models."n"]\nmax_output = 8\ncontext_window = 4\ncontext_limit = 0\n',
     )
 
     settings = config.load(path)
@@ -364,6 +364,8 @@ def test_a_model_overrides_the_global_output_ceiling(tmp_path: Path) -> None:
     assert route is not None
     assert route.models[0].caps.max_output == 32
     assert route.models[0].caps.context_window == 1000
+    assert route.models[0].caps.working_window == 500
+    assert route.models[1].caps.context_limit == 0
     assert route.models[1].caps.max_output == 8
     assert route.models[1].caps.context_window == 4
     assert settings.max_tool_result_chars == 32_000

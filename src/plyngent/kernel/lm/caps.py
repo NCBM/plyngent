@@ -135,13 +135,9 @@ class Caps(Struct, frozen=True, kw_only=True):
     the field leaves the request and the endpoint's own room is what an answer gets.
     """
     context_window: int = 0
-    """How many tokens this model can hold at once, counting what it was asked and what it answers. Zero
-    is "this route never said" — a third-party endpoint's window is a fact its provider knows and this
-    file might not, and a denominator nobody stated must not read as a small one. Two things read it, for
-    two different questions: a frontend divides by it when it says how full the context is, and a turn
-    keeps one answer's room off the top of it before asking what a request may hold — so a window of
-    zero is also a conversation nothing here prunes.
-    """
+    """The model's total token capacity. Zero means the endpoint's capacity is unknown."""
+    context_limit: int = 0
+    """An optional ceiling for ordinary turns. Zero clears an inherited ceiling."""
     stream: bool = True
     """Whether an answer may arrive in pieces. It is one bit: a fragment of an *argument* is
     not a thing anything here acts on, so a route that streams its tool arguments into one answer is
@@ -167,3 +163,9 @@ class Caps(Struct, frozen=True, kw_only=True):
     the vendor's documentation, and a row that never said keeps the reminder where it already was: a block
     of the turn it was said in.
     """
+
+    @property
+    def working_window(self) -> int:
+        if self.context_limit and self.context_window:
+            return min(self.context_limit, self.context_window)
+        return self.context_limit or self.context_window

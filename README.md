@@ -55,6 +55,12 @@ still answers every id its endpoint knows. Write one when a particular model nee
 defaults do not give it; the conversation chooses which id answers, and `/model list` shows the ones the
 file described.
 
+Set `context_window` to the endpoint's capacity and `context_limit` to an optional working budget
+in `[agent]` or a model table. For example, `context_window = 1000000` and `context_limit = 250000`
+let ordinary turns use 250,000 tokens and `/compact` use the full million. Both budgets include
+`max_output`. The smaller positive value governs ordinary turns. When capacity is unknown,
+`/compact` uses the working budget too. Set `context_limit = 0` to clear an inherited limit.
+
 `thinking` is the one setting a route states for all of its models, because the shape is the wire's:
 `[agent.thinking]` is where a program starts, `[route.thinking]` overrides it for every id that route
 answers, and a wire with no word for an inherited shape asks nothing. That is how the file above keeps an
