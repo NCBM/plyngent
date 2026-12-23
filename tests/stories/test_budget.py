@@ -257,33 +257,18 @@ async def test_a_summary_cut_keeps_only_results_with_their_calls(story_with: Scr
     assert story.requests()[-1].messages[:-1] == (recent, result)
 
 
-async def test_a_summary_of_a_conversation_that_does_not_fit_leaves_the_beginning_out(story_with: Scripted) -> None:
-    """A compaction is the one request that cannot be checkpointed to make room for itself.
-
-    So its input is cut instead — from the oldest, since a summary of the part somebody is working on is
-    still a summary — and the instruction says so, because a summary written as if the whole conversation
-    had been read is worse than a short one. The room is what this program's own first request is counted
-    as, which is the least that lets a turn be sent at all, and the answer it was asked with is far too big
-    for what is left of it: the instruction fits, and the round behind it does not follow it into the summary.
-    """
+async def test_an_instruction_alone_cannot_replace_the_conversation(story_with: Scripted) -> None:
     huge = HUGE * 2
     room = await _sized(story_with, text(huge), said=("a first question",))
-    story = await story_with(text(huge), text("a summary of it"), routes=(_route("roomy", room=room),), route="roomy")
+    story = await story_with(text(huge), routes=(_route("roomy", room=room),), route="roomy")
 
     await story.type("a first question")
     await story.finished()
     await story.type("/compact")
-    await story.until("Summary e")
+    await story.until("Turn 2 failed", "/compact --text")
 
-    asked = story.requests()[-1]
-    assert asked.system.startswith("You are a professional coding agent"), "a compaction keeps who is writing"
-    assert not asked.tools, "and carries no tools: nothing it says is going to be used"
-    assert [message.text for message in asked.messages[:-1]] == [], (
-        f"nothing of the conversation fitted, so nothing of it was sent: {asked.messages!r}"
-    )
-    instruction = asked.messages[-1].text
-    assert instruction.startswith("2 entries of this conversation did not fit what this route can hold"), instruction
-    assert "Write a summary of the conversation above" in instruction, "and the plan's own instruction still ends it"
+    assert len(story.requests()) == 1
+    assert not any("Summary e" in line for line in story.screen())
 
 
 async def test_a_conversation_that_cannot_fit_at_all_ends_at_the_wall(story_with: Scripted) -> None:

@@ -954,6 +954,9 @@ class TurnRunner:
         )
         room = self._room(state)
         shown, left = self._transcript(state, shown, system=system, instruction=instruction, room=room)
+        if not shown:
+            msg = "No conversation fits the summary request. Try /compact --text with your own summary or /new"
+            raise _WalledError(msg, failure=Failure.LIMIT)
         if left:
             system, instruction = ctx.host.prompt.summarize(state.text, dropped=left)
         route = ctx.host.routes.resolve(ctx.session.route)
