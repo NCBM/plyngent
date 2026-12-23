@@ -100,6 +100,7 @@ from plyngent.wire.query import (
     LiveTurn,
     LiveTurns,
     MissingRoot,
+    ModelBudget,
     ModelRow,
     ModelTable,
     PluginRow,
@@ -1107,6 +1108,8 @@ def held(answer: AnyReply, *, brief: bool = False) -> tuple[str, ...]:  # noqa: 
                 for token, verb, lifetime, does, kind, one in decisions
             )
             return (paths or ("Nothing outside this workspace is allowed",)) + rules
+        case ModelTable(route=route, current=current, budget=ModelBudget() as budget):
+            return _budget(route, current, budget)
         case ModelTable(route=route, current=current, models=models):
             return _model_table(route, current, models, brief=brief)
         case RouteTable(current=current, routes=routes):
@@ -1146,6 +1149,20 @@ def _server_table(servers: tuple[ServerRow, ...]) -> tuple[str, ...]:
         said = f": {one.said}" if one.said else ""
         lines.append(f"{one.name}: {one.state}{counted_tools}{said}{given}")
     return tuple(lines)
+
+
+def _budget(route: str, current: str, budget: ModelBudget) -> tuple[str, ...]:
+    key = f"{budget.provider}/{budget.model}" if budget.provider else "no provider"
+    ordinary = "unknown" if budget.conversation is None else f"{budget.conversation:,}"
+    summary = "unknown" if budget.summary is None else f"{budget.summary:,}"
+    return (
+        f"Model: {current} on {route} ({budget.dialect})",
+        f"Catalog: {key} ({budget.status})",
+        *(f"{name}: {value:,} ({source})" for name, value, source in budget.limits),
+        f"Reserved output: {budget.output:,}",
+        f"Conversation input: {ordinary}",
+        f"Summary input: {summary}",
+    )
 
 
 def _model_table(route: str, current: str, models: tuple[ModelRow, ...], *, brief: bool) -> tuple[str, ...]:

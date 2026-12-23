@@ -1006,6 +1006,13 @@ def _routed(at: _Typed, *, route: str | None) -> Intent:
     return Runs(command=SetRoute(session=at.session, route=route))
 
 
+@click.command(name="context", add_help_option=False)
+@click.pass_obj
+def _context(at: _Typed) -> Intent:
+    """Show the current model's limits, their sources and both input budgets."""
+    return Reads(query=Models(session=at.session, context=True))
+
+
 @click.group(name=MODELS, add_help_option=False, invoke_without_command=True)
 @click.pass_obj
 def _model(at: _Typed) -> Intent:
@@ -1120,6 +1127,7 @@ WORDS: dict[str, Word] = {
     "unserve": Word(_unserve, "close-workspace"),
     ROUTED: Word(_routed, "route"),
     MODELS: Word(_model),
+    "context": Word(_context),
     TRAVELLED: Word(_travelling),
     AFK: Word(_afk),
     YOLO: Word(_yolo),

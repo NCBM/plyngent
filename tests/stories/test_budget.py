@@ -267,6 +267,14 @@ async def test_a_summary_cut_keeps_only_results_with_their_calls(story_with: Scr
     assert story.requests()[-1].messages[:-1] == (recent, result)
 
 
+async def test_context_reports_both_budgets_without_a_turn(story_with: Scripted) -> None:
+    route = _route("wide", room=200_000, limit=20_000, max_input=80_000)
+    story = await story_with(routes=(route,), route="wide")
+    await story.type("/context")
+    await story.wrote("Conversation input: 19,936", "context_limit: 20,000 (model)", "Summary input: 80,000")
+    assert not story.requests()
+
+
 async def test_input_capacity_also_bounds_a_summary(story_with: Scripted) -> None:
     route = _route("wide", room=200_000, max_input=20_000)
     story = await story_with(text(HUGE * 3), routes=(route,), route="wide")

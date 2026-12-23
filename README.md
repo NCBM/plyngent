@@ -109,7 +109,9 @@ Inside the client, `/help` lists commands. `/new` starts an empty session. Give 
 `/new work`, then use `/switch main` to return to the original session. `/sessions` marks the
 current session with `>`. Within a session, `/travel e7` continues from entry `e7`.
 
-`/afk` says who answers the questions put to you while you are away. Everything else you type is a message.
+Use `/context` to see where the current model’s limits came from and how much input fits in a
+turn or a summary. `/compact` asks the model for a summary. `/afk` sets who answers questions
+while you are away.
 
 ## More
 
