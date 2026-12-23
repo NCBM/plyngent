@@ -202,14 +202,14 @@ def test_completion_of_a_word_says_what_the_word_does() -> None:
     offered = list(SlashCompleter(_catalog()).get_completions(Document("/ne"), CompleteEvent()))
 
     assert [one.text for one in offered] == ["/new"]
-    assert offered[0].display_meta_text == _catalog().words["open"].summary, "the line beside the name is why it exists"
+    assert offered[0].display_meta_text == _catalog().words["new"].summary, "the line beside the name is why it exists"
 
 
 def test_completion_of_an_option_says_what_the_option_takes() -> None:
     offered = list(SlashCompleter(_catalog()).get_completions(Document("/new --ses"), CompleteEvent()))
 
     assert [one.text for one in offered] == ["--session"]
-    assert offered[0].display_meta_text == "the conversation to act on"
+    assert offered[0].display_meta_text == "open in the background"
 
 
 def test_completion_of_an_option_value_comes_from_the_option_itself() -> None:

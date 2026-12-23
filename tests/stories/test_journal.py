@@ -111,6 +111,15 @@ async def test_what_a_conversation_spent_outlives_the_process_that_spent_it(tmp_
         await second.close()
 
 
+async def test_reusing_the_current_name_only_reports_the_refusal(story_with: Scripted) -> None:
+    story = await story_with(text("ready"))
+    await story.type("/new main")
+    await story.until("already exists")
+    await story.type("continue")
+    await story.finished()
+    assert "Session main" not in story.notices()
+
+
 async def test_a_spent_row_says_which_tool_block_it_was_charged_for(story_with: Scripted) -> None:
     """The block is the one part of a prefix this build moves on purpose, so a miss has to name it.
 

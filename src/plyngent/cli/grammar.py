@@ -40,6 +40,7 @@ from __future__ import annotations
 
 import os
 import shlex
+import uuid
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, cast, final, override
 
@@ -85,12 +86,7 @@ if TYPE_CHECKING:
     from plyngent.cli.known import Live
     from plyngent.wire.manifest import KernelManifest
 
-ALIASES: dict[str, str] = {"new": "open"}
-"""A second spelling for a word, and only for the word a person reaches for first.
-
-An alias is the short way to the same word: ``/new`` does what ``/open`` does, and there is no second
-command behind it.
-"""
+ALIASES: dict[str, str] = {}
 
 WITHHELD: dict[str, str] = {
     "offer": "its one argument is a list of objects, which no line can carry",
@@ -353,10 +349,11 @@ def help_text(catalog: Catalog) -> str:
     ]
     width = max((len(usage) for usage, _ in spelled), default=0) + 2
     lines = ["Commands you can type:", *(f" {usage:<{width}}{summary}" for usage, summary in spelled)]
-    lines.append(
-        "The same commands, shorter: "
-        + ", ".join(f"{SLASH}{word} = {SLASH}{tag}" for word, tag in catalog.aliases.items())
-    )
+    if catalog.aliases:
+        lines.append(
+            "The same commands, shorter: "
+            + ", ".join(f"{SLASH}{word} = {SLASH}{tag}" for word, tag in catalog.aliases.items())
+        )
     if catalog.withheld:
         # No slash in front of these: they are the manifest's names, and this client has no word for them.
         refused = "; ".join(f"{tag} ({why})" for tag, why in catalog.withheld.items())
@@ -763,12 +760,38 @@ def _spoke(given: tuple[str, ...]) -> tuple[str, str] | None:
     return (given[0], given[1])
 
 
+@click.command(name="switch", add_help_option=False)
+@click.argument("session", type=_named("session"))
+def _switch(*, session: str) -> Command:
+    """Continue a listed session in this terminal."""
+    return Open(session=session, existing=True)
+
+
+@click.command(name="new", add_help_option=False)
+@click.argument("name", required=False)
+@click.option("--inherit", type=click.Choice([one.value for one in Inherit]), default=None)
+@click.option("--seed-from", type=_named("session"), multiple=True)
+@click.option("--session", type=_named("session"), default="", help="open in the background")
+def _new(*, name: str | None, inherit: str | None, seed_from: tuple[str, ...], session: str) -> Command:
+    """Start an empty session here with an optional name."""
+    if session or seed_from or inherit:
+        if name is not None:
+            msg = "Use a name alone for a fresh conversation"
+            raise click.UsageError(msg)
+        return _background(inherit, seed_from, session)
+    return Open(session=name or f"chat-{uuid.uuid4().hex}", existing=False)
+
+
 @click.command(name="open", add_help_option=False)
 @click.option("--inherit", type=click.Choice([one.value for one in Inherit]), default=None)
 @click.option("--seed-from", "seed_from", type=_named("session"), multiple=True, help="give this option twice")
 @click.option("--session", type=_named("session"), default="", help="the conversation to act on")
 def _open(*, inherit: str | None, seed_from: tuple[str, ...], session: str) -> Command:
     """Start a conversation, or copy another one's text into it."""
+    return _background(inherit, seed_from, session)
+
+
+def _background(inherit: str | None, seed_from: tuple[str, ...], session: str) -> Command:
     return Open(session=session, seed_from=_spoke(seed_from), inherit=Inherit(inherit) if inherit else Inherit.NONE)
 
 
@@ -1063,6 +1086,8 @@ def _composed(at: _Typed) -> Intent:
 # usage line, its summary, its help and its argument completion all come from that command, and the listing
 # cannot say one thing while the parser says another.
 WORDS: dict[str, Word] = {
+    "new": Word(_new),
+    "switch": Word(_switch),
     "open": Word(_open, "open"),
     "close": Word(_close, "close"),
     COMPOSED: Word(_composed, "submit"),

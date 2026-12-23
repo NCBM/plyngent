@@ -636,6 +636,7 @@ it, and the two addresses the connection already carries.
 """
 
 UNSPOKEN: dict[str, frozenset[str]] = {
+    "open": frozenset({"existing"}),
     "cancel": frozenset({"scope", "reason", "detail"}),
     "submit": frozenset({"text", "begin_after", "kind"}),
 }

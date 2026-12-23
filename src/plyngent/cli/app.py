@@ -42,7 +42,6 @@ import contextlib
 import math
 import signal
 import time
-import uuid
 from enum import StrEnum
 from typing import TYPE_CHECKING
 
@@ -1265,18 +1264,20 @@ class App:
             return
         _ = self._send(self._message(self.session, self._queued.pop(0)))
 
-    async def _run_line(self, command: AnyCommand, line: str) -> int | None:
-        if isinstance(command, Open) and line.strip() == "/new":
-            return await self._fresh()
+    async def _run_line(self, command: AnyCommand) -> int | None:
+        if isinstance(command, Open) and command.existing is not None:
+            return await self._switch(command)
         return None if await self._command(command) is not None else GONE
 
-    async def _fresh(self) -> int | None:
+    async def _switch(self, command: Open) -> int | None:
         await self._pointed_or_gone()
         if self._running_turns or self._queued:
-            await self._terminal.tell(notice("Wait for the current turn and queued messages before /new"))
+            await self._terminal.tell(notice("Wait for the current turn and queued messages before switching sessions"))
             return None
-        name = f"chat-{uuid.uuid4().hex}"
-        opened = self._send(Open(session=name))
+        name = command.session
+        if command.existing and name == self.session:
+            return None
+        opened = self._send(command)
         if opened is None:
             return GONE
         self._opening = (opened, name)
@@ -1286,8 +1287,6 @@ class App:
         self._opening = None
         if self._leaving.is_set():
             return GONE
-        if self.session == name:
-            await self._terminal.tell(notice(f"Session {name}"))
         return None
 
     def _enter(self, name: str) -> None:
@@ -1314,7 +1313,7 @@ class App:
                 await self._terminal.tell(notice(said))
                 return None
             case Runs(command=command):
-                return await self._run_line(command, line)
+                return await self._run_line(command)
             case Composes(session=session):
                 composed = await self.editor.compose()
                 if isinstance(composed, Typed):
@@ -1393,7 +1392,12 @@ class App:
     async def _candidates(self, event: AnyEvent) -> None:
         """Load completion names even when a restored selection needs no prompt."""
         if isinstance(event, Routed) and event.opening and self._opening == (event.cause, event.session):
+            self._opening = None
             self._enter(event.session)
+            await self._terminal.tell(notice(f"Session {event.session}"))
+            seeded = self._send(ListSessions(), asked=_Asked.SEED)
+            if seeded is not None:
+                self._awaiting.add(seeded)
         if isinstance(event, Routed) and event.session == self.session:
             self._active_route = event.route
             self._known.clear_models()
