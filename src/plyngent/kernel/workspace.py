@@ -142,6 +142,7 @@ class WorkspaceConfig:
 
     path_denylist: tuple[str, ...] = ()
     command_denylist: frozenset[str] = DEFAULT_COMMAND_DENYLIST
+    project_scripts: tuple[str, ...] = ()
     hook_review: bool = True
     """Whether a command that runs a repository's hooks is a question — see
     :mod:`plyngent.kernel.hooks`."""

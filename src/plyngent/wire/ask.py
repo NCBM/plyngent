@@ -297,6 +297,8 @@ class Selection(Ask, tag="selection", frozen=True, kw_only=True):
     option does. Empty means the question has no such option, so a policy answers only its default.
     """
 
+    executable_code: str = ""
+    language: str = ""
     options: tuple[str, ...] = ()
     default: str | None = None
     yes: str = ""

@@ -21,7 +21,10 @@ refuses a place, exactly as it refuses a path any other tool spelled.
 
 from __future__ import annotations
 
+import json
 import shlex
+import shutil
+from hashlib import sha256
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -70,6 +73,7 @@ class CommandGate:
 
     workspace: Workspace
     env: Env
+    project_scripts: bool = False
     approvals: list[str]
     nudge: Nudge
     hints: list[Hint]
@@ -108,10 +112,11 @@ class CommandGate:
             # language any more, and no position on the command line says where the whole of it came from.
             code = Code(text=shown, language="")
         self._suggest(node.argv)
-        refused = await self._allowed(node.argv, code=code, hooks=hooks, extra=extra)
-        if refused is not None:
-            return refused
-        return Permit(cwd=cwd, sink=sink, source=source)
+        key = _project_key(self.env, node, cwd, code) if self.project_scripts and not extra and hooks is None else ""
+        refused = await self._allowed(node.argv, code=code, hooks=hooks, extra=extra, key=key)
+        if refused is None and key and _project_key(self.env, node, cwd, _code(node, self.env, cwd)) != key:
+            return Refused(Failure.DENIED, "The project script changed during review", denial=DenialKind.RULE)
+        return refused or Permit(cwd=cwd, sink=sink, source=source)
 
     def _spelled(self, node: Execution, cwd: Path) -> Refused | None:
         """The paths this node's own argv names, refused before anything is asked about the program.
@@ -154,10 +159,10 @@ class CommandGate:
                 self.hints.append(hint)
 
     async def _allowed(
-        self, argv: list[str], *, code: Code, hooks: Hooks | None = None, extra: tuple[Reason, ...] = ()
+        self, argv: list[str], *, code: Code, key: str, hooks: Hooks | None = None, extra: tuple[Reason, ...] = ()
     ) -> Refused | None:
         """Whether this argv may run — from the policy, and from the human when the policy asks."""
-        asked = await agreed(self.env, argv, code=code, hooks=hooks, extra=extra)
+        asked = await agreed(self.env, argv, script_key=key, code=code, hooks=hooks, extra=extra)
         if isinstance(asked, Refused):
             return asked
         self.approvals.extend(asked)
@@ -260,11 +265,30 @@ def _script(path: str, env: Env, *, cwd: Path | None, language: str = "") -> Cod
     return Code(text=raw.decode("utf-8", "replace"), language=language)
 
 
+def _project_key(env: Env, node: Execution, cwd: Path, code: Code) -> str:
+    names = env.workspace.config.project_scripts
+    if not names or env.plan.on or node.env or node.stdin or node.pipe or not code.text:
+        return ""
+    argv = node.argv[2:] if node.argv[:2] == ["pdm", "run"] else node.argv
+    if not argv[1:] or code.language != "python" or code_of(argv).path != argv[1]:
+        return ""
+    path = cwd / argv[1]
+    root = env.workspace.root
+    if not path.is_relative_to(root) or path.relative_to(root).as_posix() not in names:
+        return ""
+    if path.resolve() != path or not path.is_file() or "\ufffd" in code.text:
+        return ""
+    identity = [str(cwd), node.argv, shutil.which(node.argv[0]), code.text]
+    digest = sha256(json.dumps(identity).encode()).hexdigest()
+    return f"script:{path.name}:{digest}"
+
+
 async def agreed(
     env: Env,
     argv: list[str],
     *,
     where: str = "",
+    script_key: str = "",
     code: Code | None = None,
     hooks: Hooks | None = None,
     extra: tuple[Reason, ...] = (),
@@ -302,6 +326,13 @@ async def agreed(
         if not about.text and code is not None:
             about = code
         title, block, language = _review(argv, verdict, where=where, code=about)
+        if (
+            script_key
+            and isinstance(verdict, NeedsReview)
+            and [r.kind for r in verdict.reasons] == [Review.INTERPRETER]
+        ):
+            hit = DenylistHit(entry=script_key, program=script_key)
+            return await _project_review(env, hit, title, block, language)
         answer = await _asked(
             env,
             title,
@@ -415,9 +446,33 @@ def _spelled(argv: Sequence[str], code: Code) -> str:
     return shlex.join([*argv[:at], f"{kept}{PLACEHOLDER}", *argv[at + 1 :]])
 
 
+async def _project_review(
+    env: Env, hit: DenylistHit, title: str, block: str, language: str
+) -> Refused | tuple[str, ...]:
+    state = env.workspace.command_decisions.decide(env.session_key, hit.key)
+    scope = script.current.get()
+    if state is None and scope is not None:
+        state = scope.commands.get(hit.key)
+    if state is None:
+        answer = await _choose(env, hit, title, text=block, language=language)
+        if not answer.accepted:
+            return _refusal(answer, about=title)
+    elif not state:
+        return Refused(Failure.DENIED, "A decision refuses this script", denial=DenialKind.HUMAN)
+    return (hit.key,)
+
+
 async def _denylisted(env: Env, hit: DenylistHit, *, where: str, plan: Plan) -> Agreed:
     """Put one denylisted program to a person, and keep the answer where that answer says to keep it."""
     place = f" {where}" if where else ""
+    shown = f"Run {hit.key!r}{place}? it is on the command denylist"
+    if plan.on:
+        return as_agreed(await _asked(env, shown, plan=plan))
+
+    return await _choose(env, hit, shown)
+
+
+async def _choose(env: Env, hit: DenylistHit, shown: str, *, text: str = "", language: str = "") -> Agreed:
     scopes = {"this session": Lifetime.SESSION, "this workspace": Lifetime.WORKSPACE}
     if hit.kept:
         scopes = {"this run": Lifetime.RUN, **scopes}
@@ -428,11 +483,9 @@ async def _denylisted(env: Env, hit: DenylistHit, *, where: str, plan: Plan) -> 
         choices[f"Deny for {label}"] = (lifetime, False)
         if hit.kept:
             choices[f"Allow for {label}"] = (lifetime, True)
-    shown = f"Run {hit.key!r}{place}? it is on the command denylist"
-    if plan.on:
-        return as_agreed(await _asked(env, shown, plan=plan))
-
-    question = Selection(prompt=shown, options=tuple(choices), severity=Severity.DANGER)
+    question = Selection(
+        prompt=shown, options=tuple(choices), severity=Severity.DANGER, executable_code=text, language=language
+    )
     picked = as_picked(await env.ask(question, at="gate"))
     choice = picked.value
     lifetime, accepted = choices.get(choice or "", (None, False))
@@ -440,7 +493,7 @@ async def _denylisted(env: Env, hit: DenylistHit, *, where: str, plan: Plan) -> 
     if lifetime is Lifetime.SCRIPT and program is not None:
         program.commands[hit.key] = accepted
     elif lifetime is not None:
-        scope = Scope(lifetime, "current" if lifetime is Lifetime.RUN else env.session_key)
+        scope = Scope(lifetime, env.session_key if lifetime is Lifetime.SESSION else "current")
         rule = CommandRule(scope, hit.key, accepted)
         if lifetime is not Lifetime.RUN:
             await env.remember(env.workspace.command_decisions.row(rule))

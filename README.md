@@ -96,6 +96,12 @@ needs no `provider`.
 Give each `[[mcp.server]]` an optional `description` to explain its tools before startup.
 The model sees the description next to `mcp:<name>` and loads the group with `tool_require`.
 
+For recurring Python commands, set `project_scripts = ["tools/test_parallel.py", "tools/wine_pdm.py"]`
+in `[sandbox]`. This offers a choice of approval scopes for those workspace paths. The first run
+still requires review. The decision covers the entry file, command arguments and working directory.
+Imported modules, test files and dependencies can change independently. Reserve lasting grants for
+trusted projects. Inspect them with `/grants` and revoke them with `/ungrant <decision>`.
+
 ## Run
 
 ```bash

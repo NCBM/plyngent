@@ -545,6 +545,8 @@ class PromptEditor:
         happens to look like markup is not markup and must not be read as any.
         """
         if isinstance(question, Selection):
+            if question.executable_code:
+                await self._said(question.executable_code, language=question.language)
             return await self._menu(question)
         width, height = self._screen.width, max(1, self._screen.cap - 1)
         if isinstance(question, Confirmation) and read_on_its_own(question, width=width, height=height):

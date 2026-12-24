@@ -21,6 +21,7 @@ from plyngent.kernel.lm import Caps
 from plyngent.kernel.lm.route import ModelEntry, Route
 from plyngent.kernel.redact import MARK
 from plyngent.kernel.trail import Consent
+from plyngent.kernel.workspace import WorkspaceConfig
 from plyngent.wire.ask import Severity
 from plyngent_creative.model import calling, text, told
 
@@ -30,6 +31,36 @@ if TYPE_CHECKING:
     from tests.stories.driver import Story
 
     type Scripted = Callable[..., Awaitable[Story]]
+
+
+async def test_a_script_decision_tracks_the_entry_bytes_and_arguments(story_with: Scripted) -> None:
+    command = ["python", "task.py"]
+    calls = [
+        calling("execute", {"intention": "run task", "steps": [{"argv": argv}]})
+        for argv in (command, command, [*command, "new"], command)
+    ]
+    story = await story_with(
+        calls[0], text("one"), calls[1], text("two"), calls[2], text("done"), calls[3], text("again")
+    )
+    story.host.workspace.configure(WorkspaceConfig(project_scripts=("task.py",)))
+    task = story.workspace / "task.py"
+    _ = task.write_text("print(123)")
+    await story.type("run three times")
+    await story.answer("Allow for this workspace")
+    await story.finished()
+    await story.type("run task again")
+    await story.finished(turn=2)
+    assert len(story.questions()) == 1
+    await story.type("different arguments")
+    await story.answer("Deny once")
+    await story.finished(turn=3)
+    assert len(story.questions()) == 2
+    _ = task.write_text("print(456)")
+    await story.type("run after editing")
+    await story.answer("Deny once")
+    await story.finished(turn=4)
+    assert len(story.questions()) == 3
+
 
 SECRET = "sk-fake-0123456789abcdef0123456789"
 """A credential of the shape a provider issues, invented so that no story carries a live one."""

@@ -105,6 +105,9 @@ async def execute(env: Env, args: ExecuteArgs) -> ToolResult:
         return ToolResult.of(Failure.MISSING, f"not a directory: {args.cwd}")
 
     gate = CommandGate(workspace, env)
+    gate.project_scripts = not args.env and all(
+        not step.pipe and not step.then and not step.else_ for step in args.steps
+    )
     try:
         batch = await run_tree(
             args.steps,

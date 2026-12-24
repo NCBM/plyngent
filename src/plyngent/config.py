@@ -190,6 +190,7 @@ class SandboxFile(Struct, forbid_unknown_fields=True, kw_only=True):
 
     path_denylist: tuple[str, ...] = ()
     command_denylist: tuple[str, ...] = ()
+    project_scripts: tuple[str, ...] = ()
     hook_review: bool = True
     """Whether a command that runs a repository's own hooks is a question — see
     :mod:`plyngent.kernel.hooks`. Off is for a tree whose hooks are this program's own business."""
@@ -206,6 +207,7 @@ class SandboxFile(Struct, forbid_unknown_fields=True, kw_only=True):
         return WorkspaceConfig(
             path_denylist=self.path_denylist,
             command_denylist=DEFAULT_COMMAND_DENYLIST | frozenset(self.command_denylist),
+            project_scripts=self.project_scripts,
             hook_review=self.hook_review,
             nudge=(tools or ToolsFile()).nudge,
             defer=(tools or ToolsFile()).defer,

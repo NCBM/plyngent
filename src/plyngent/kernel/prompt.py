@@ -137,7 +137,8 @@ Ask for a group as soon as a task needs it rather than working
 around it — a call naming a tool nobody was shown is refused, and the refusal is one wasted round.""",
     Group.PROCESS: """\
 Running things: `execute` takes an argv list and never a line for a shell to parse, and what it runs
-decides whether a person is asked — a shell or an interpreter always is, so name the program you mean.
+decides whether a person is asked. Configured project scripts can carry a scoped decision for the
+exact invocation and entry file. Name the program you mean.
 An interactive program is a terminal: `open_pty` to start one, `read_pty` and `write_pty` to talk to it,
 `write_pty_keys` for control sequences rather than their bytes, and `ask_into_pty` for a secret, which is
 never echoed back into this conversation. A `pipe` feeds one command's output to the next, so what comes
