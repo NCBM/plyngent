@@ -31,6 +31,30 @@ async def _one_exchange(story_with: Scripted) -> Story:
     return story
 
 
+async def test_invalid_session_options_leave_the_prompt_in_the_current_conversation(story_with: Scripted) -> None:
+    story = await _one_exchange(story_with)
+    await story.type("/new --seed-from main --seed-from e4 --seed-from e5 --session homelab")
+    await story.wrote("Use --seed-from SESSION [--seed-from ENTRY] (default: latest)")
+    await story.type("/compact --replaces e4")
+    await story.wrote("Use --replaces FIRST --replaces LAST")
+    await story.type("/new work --session homelab")
+    await story.wrote("Use a name alone for a fresh conversation")
+    await story.type("two")
+    await story.until("second")
+    assert len(story.requests()) == 2
+    assert story.requests()[1].messages[0].text == "one"
+
+
+async def test_a_single_seed_copies_the_latest_exchange(story_with: Scripted) -> None:
+    story = await _one_exchange(story_with)
+    await story.type("/new --seed-from main --session homelab")
+    await story.until("[homelab] Seeded 2 messages from main")
+    await story.type("/open --session copy --seed-from homelab")
+    await story.until("[copy] Seeded 2 messages from homelab")
+    await story.type("/history copy")
+    await story.wrote("assistant: first")
+
+
 async def test_a_new_conversation_can_start_from_another_ones_text(story_with: Scripted) -> None:
     """The seeded session is a conversation of its own whose text is somebody else's, in order."""
     story = await _one_exchange(story_with)

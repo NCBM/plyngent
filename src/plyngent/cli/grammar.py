@@ -532,7 +532,10 @@ def _run(command: click.Command) -> Speaks:
         call = context.command.callback
         if call is None:  # pragma: no cover — every word here has one
             return Wrong(text=f"{SLASH}{command.name or ''} has nothing to send")
-        return _made(context.invoke(call, **context.params), session)
+        try:
+            return _made(context.invoke(call, **context.params), session)
+        except click.UsageError as exc:
+            return Wrong(text=exc.format_message())
 
     return plan
 
@@ -767,13 +770,12 @@ def _usage(command: click.Command) -> str:
     return " ".join(parts)
 
 
-def _spoke(given: tuple[str, ...]) -> tuple[str, str] | None:
+def _spoke(given: tuple[str, ...], usage: str) -> tuple[str, str] | None:
     """A pair, from the option a person gave twice, and a complaint when they gave it any other number."""
     if not given:
         return None
     if len(given) != PAIR_LENGTH:
-        why = f"takes exactly {PAIR_LENGTH} entries, and got {len(given)}"
-        raise click.BadParameter(why)
+        raise click.UsageError(usage)
     return (given[0], given[1])
 
 
@@ -791,10 +793,14 @@ def _switch(*, session: str) -> Command:
     return Open(session=session, existing=True)
 
 
+_SEED_USAGE = "Use --seed-from SESSION [--seed-from ENTRY] (default: latest)"
+_REPLACES_USAGE = "Use --replaces FIRST --replaces LAST"
+
+
 @click.command(name="new", add_help_option=False)
 @click.argument("name", required=False)
 @click.option("--inherit", type=click.Choice([one.value for one in Inherit]), default=None)
-@click.option("--seed-from", type=_named("session"), multiple=True)
+@click.option("--seed-from", type=_named("session"), multiple=True, help=_SEED_USAGE)
 @click.option("--session", type=_named("session"), default="", help="open in the background")
 def _new(*, name: str | None, inherit: str | None, seed_from: tuple[str, ...], session: str) -> Command:
     """Start an empty session here with an optional name."""
@@ -808,7 +814,7 @@ def _new(*, name: str | None, inherit: str | None, seed_from: tuple[str, ...], s
 
 @click.command(name="open", add_help_option=False)
 @click.option("--inherit", type=click.Choice([one.value for one in Inherit]), default=None)
-@click.option("--seed-from", "seed_from", type=_named("session"), multiple=True, help="give this option twice")
+@click.option("--seed-from", "seed_from", type=_named("session"), multiple=True, help=_SEED_USAGE)
 @click.option("--session", type=_named("session"), default="", help="the conversation to act on")
 def _open(*, inherit: str | None, seed_from: tuple[str, ...], session: str) -> Command:
     """Start a conversation, or copy another one's text into it."""
@@ -816,7 +822,11 @@ def _open(*, inherit: str | None, seed_from: tuple[str, ...], session: str) -> C
 
 
 def _background(inherit: str | None, seed_from: tuple[str, ...], session: str) -> Command:
-    return Open(session=session, seed_from=_spoke(seed_from), inherit=Inherit(inherit) if inherit else Inherit.NONE)
+    if len(seed_from) == 1:
+        seed_from = (*seed_from, "latest")
+    return Open(
+        session=session, seed_from=_spoke(seed_from, _SEED_USAGE), inherit=Inherit(inherit) if inherit else Inherit.NONE
+    )
 
 
 @click.command(name="close", add_help_option=False)
@@ -860,12 +870,14 @@ def _plan(*, mode: str | None, session: str) -> Command:
 
 @click.command(name="compact", add_help_option=False)
 @click.option("--begin-after", "begin_after", type=_named("entry"), default="")
-@click.option("--replaces", type=str, multiple=True, help="give this option twice")
+@click.option("--replaces", type=str, multiple=True, help=_REPLACES_USAGE)
 @click.option("--text", type=str, default="")
 @click.option("--session", type=_named("session"), default="", help="the conversation to act on")
 def _compact(*, begin_after: str, replaces: tuple[str, ...], text: str, session: str) -> Command:
     """Write a summary into the conversation. Later turns continue from it."""
-    return Compact(session=session, begin_after=begin_after or None, replaces=_spoke(replaces), text=text)
+    return Compact(
+        session=session, begin_after=begin_after or None, replaces=_spoke(replaces, _REPLACES_USAGE), text=text
+    )
 
 
 @click.command(name="resume", add_help_option=False)

@@ -1009,7 +1009,7 @@ class Serving:
             self._begin_recovery(session)
         if seed_from is not None and inherit is Inherit.APPROVALS:
             self._carry_approvals(session, seed_from[0])
-        await self._admitted(session, *(seed_from or ()))
+        await self._admitted(session, *(seed_from[:1] if seed_from else ()))
         self._say_route(session)
 
     async def _admitted(self, session: str, *seeded: str) -> None:
@@ -1064,6 +1064,8 @@ class Serving:
             self._say(SeedRefused(session=session, reason=Refusal.NO_HOST))
             return False
         trail = host.trail
+        if entry == "latest":
+            entry = await self._head(trail, source) or entry
         if await trail.entry(source, entry) is None:
             self._say(SeedRefused(session=session, reason=Refusal.NO_SUCH_SOURCE, source=source, entry=entry))
             return False

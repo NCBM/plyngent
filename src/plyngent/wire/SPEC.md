@@ -151,7 +151,7 @@ are, with their results, and none of them runs again. `begin_after` names the en
 empty one is the end of the chain — a conversation with nothing in it has nothing to ask again
 (`nothing-to-retry`).
 
-`open.seed_from` is `(session, entry)` — the last entry of the chain to copy — and only the projected text
+`open.seed_from` is `(session, entry)`. `latest` selects the source head at open time. Only projected text
 travels: no pointer, no grants, no todo, no route, no name. `open.inherit` is an `Inherit`, `none` (the
 default) or `approvals`, and it is the one thing a client may ask to carry beside the text: a conversation
 whose predecessor was just folded into it should not put the same questions to a person again. Nothing

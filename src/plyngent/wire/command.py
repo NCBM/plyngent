@@ -69,7 +69,7 @@ class Inherit(StrEnum):
 class Open(Command, tag="open", frozen=True, kw_only=True):
     """Start a conversation, or copy another one's text into it.
 
-    ``seed_from`` is ``(session, entry)`` where ``entry`` is the **last** entry of the chain to copy.
+    ``seed_from`` is ``(session, entry)`` where ``entry`` is the last entry to copy or ``latest`` for the source head.
     Only the projected text travels: no pointer, no grants, no todo, no route, no name. ``inherit`` is
     what a client may ask to carry beside the text, and ``APPROVALS`` is the only value that carries
     anything — said explicitly, because a permission that widens without being asked for is not
