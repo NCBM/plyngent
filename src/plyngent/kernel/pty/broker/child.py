@@ -263,6 +263,16 @@ class _Child:
     ``select`` that kept watching it would spin.
     """
     _thread: threading.Thread | None = None
+    _drain_until: float | None = None
+
+    def draining(self) -> bool:
+        """ConPTY can deliver buffered output after process exit. Some handles never reach EOF."""
+        if self._thread is None or self.spent:
+            return False
+        now = time.monotonic()
+        if self._drain_until is None:
+            self._drain_until = now + _REAP_SECONDS
+        return now < self._drain_until
 
     def pump(self) -> None:
         """Take what the terminal has, without waiting, and let the window keep it.
@@ -392,7 +402,6 @@ class _Sessions:
             return Refused(reason=f"unknown PTY session: {session_id}")
         child.pump()
         data, dropped = child.kept.take(max_bytes)
-        _ = self.reap(child)
         return Data(id=session_id, data=data, dropped=dropped)
 
     def write(self, session_id: int, data: bytes) -> AnyAnswer:
@@ -420,7 +429,7 @@ class _Sessions:
     def reap(self, child: _Child) -> bool:
         """Record a child's exit once, and say whether it is news the kernel has not been told."""
         exit_code = child.reap()
-        if exit_code is None or child.id in self.exits:
+        if exit_code is None or child.id in self.exits or child.draining():
             return False
         self.exits[child.id] = exit_code
         return True
