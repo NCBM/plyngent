@@ -211,7 +211,7 @@ async def test_an_address_nobody_is_serving_says_so(tmp_path: Path) -> None:
         _ = await connect(temporary_endpoint())
 
 
-@pytest.mark.parametrize("version", [1, PROTOCOL_VERSION + 1], ids=["a3", "future"])
+@pytest.mark.parametrize("version", [1, 2, PROTOCOL_VERSION + 1], ids=["a3", "b1", "future"])
 async def test_a_client_that_speaks_another_version_is_not_served(daemon, version: int) -> None:
     """A contract this kernel does not speak is a connection it cannot read, so it serves none of it.
 
@@ -233,7 +233,7 @@ async def test_a_client_that_speaks_another_version_is_not_served(daemon, versio
         await channel.flushed()
 
 
-@pytest.mark.parametrize("version", [1, PROTOCOL_VERSION + 1], ids=["a3", "future"])
+@pytest.mark.parametrize("version", [1, 2, PROTOCOL_VERSION + 1], ids=["a3", "b1", "future"])
 async def test_a_kernel_that_speaks_another_version_is_a_sentence(version: int) -> None:
     """The number in the greeting is compared before a command is sent, so a stranger is a sentence.
 
