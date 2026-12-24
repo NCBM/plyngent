@@ -118,7 +118,9 @@ def _declared(where: Path, env: dict[str, str] | None = None) -> tuple[Declarati
     script = where / "echo_server.py"
     _ = script.write_text(ECHO, encoding="utf-8")
     given = dict(os.environ) if env is None else env
-    server = McpServer(name="echo", argv=[sys.executable, str(script)], cwd=where, env=given)
+    server = McpServer(
+        name="echo", description="Echo\n messages", argv=[sys.executable, str(script)], cwd=where, env=given
+    )
     return (Declaration(ToolSet, instance="mcp-echo", kwargs={"providers": (server,)}),)
 
 
@@ -142,7 +144,7 @@ async def test_a_server_is_named_before_it_is_asked_for_and_is_a_group_beside_th
 
     first = story.requests()[0]
     assert "mcp__echo__echo" not in {tool.name for tool in first.tools}, "a child nothing asked for was not started"
-    assert _index(first).endswith("1 group can be brought in: mcp:echo (the echo server)")
+    assert _index(first).endswith("1 group can be brought in: mcp:echo (Echo messages)")
 
 
 async def test_asking_for_a_server_brings_it_and_a_call_goes_through_the_pipe(

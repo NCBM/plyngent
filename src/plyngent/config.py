@@ -366,6 +366,7 @@ class McpServerFile(Struct, forbid_unknown_fields=True, kw_only=True):
 
     name: str
     command: tuple[str, ...]
+    description: str = ""
     env: dict[str, str] = msgspec.field(default_factory=dict)
     inherit: tuple[str, ...] = ()
     inherit_all: bool = False
@@ -399,6 +400,7 @@ class McpFile(Struct, forbid_unknown_fields=True, kw_only=True):
                 McpLaunch(
                     name=one.name.strip(),
                     argv=one.command,
+                    description=one.description,
                     env=_given(one, environ),
                     cwd=_resolved(one.cwd, where) if one.cwd else None,
                     severity=one.severity,
@@ -785,6 +787,7 @@ class McpLaunch:
 
     name: str
     argv: tuple[str, ...]
+    description: str = ""
     env: Mapping[str, str] = field(default_factory=dict[str, str])
     cwd: Path | None = None
     severity: Severity = Severity.DANGER
@@ -1533,6 +1536,7 @@ def _mcp_declarations(settings: Settings) -> tuple[Declaration, ...]:
                     McpServer(
                         name=one.name,
                         argv=one.argv,
+                        description=one.description,
                         cwd=Path.cwd() if one.cwd is None else one.cwd,
                         env=one.env,
                         severity=one.severity,

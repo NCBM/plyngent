@@ -132,7 +132,8 @@ refusal names the two calls that lift it: `request_directory_access` asks a pers
 conversation, and `new_temporary_workspace` makes a scratch directory the host removes again.""",
     Group.META: """\
 The tool set itself: the last line of this prompt says which groups this conversation has not been shown,
-and `tool_require(group=…)` shows one. Ask for a group as soon as a task needs it rather than working
+and `tool_require(group=…)` shows one. Load an MCP server with `tool_require(group="mcp:<name>")`.
+Ask for a group as soon as a task needs it rather than working
 around it — a call naming a tool nobody was shown is refused, and the refusal is one wasted round.""",
     Group.PROCESS: """\
 Running things: `execute` takes an argv list and never a line for a shell to parse, and what it runs

@@ -93,6 +93,9 @@ Four wires ship as dialects — `chat-completions`, `chat-completions-legacy`, `
 `responses`. A gateway that only looks like one of them is still a plain compatible endpoint, and
 needs no `provider`.
 
+Give each `[[mcp.server]]` an optional `description` to explain its tools before startup.
+The model sees the description next to `mcp:<name>` and loads the group with `tool_require`.
+
 ## Run
 
 ```bash

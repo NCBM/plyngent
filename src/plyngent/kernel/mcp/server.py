@@ -131,6 +131,7 @@ class McpServer(ToolProvider):
     _child: Child | None
     _peer: Peer | None
     _tools: tuple[ToolSpec, ...]
+    _description: str
     _instructions: str
     _moved: bool
     _why: str
@@ -143,9 +144,11 @@ class McpServer(ToolProvider):
         argv: Iterable[str],
         cwd: Path,
         env: Mapping[str, str],
+        description: str = "",
         severity: Severity = Severity.DANGER,
     ) -> None:
         self.name = name
+        self._description = " ".join(description.split())[:180]
         self.argv = tuple(argv)
         self.cwd = cwd
         self.env = env
@@ -167,7 +170,7 @@ class McpServer(ToolProvider):
     @override
     def summary(self) -> str:
         """What the index line can say: which program these tools come from."""
-        return f"the {self.name} server"
+        return self._description or f"the {self.name} server"
 
     @property
     @override
