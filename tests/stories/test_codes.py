@@ -461,7 +461,7 @@ async def test_presence_holds_the_program_behind_the_question(
     story_with: Scripted, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr("plyngent.kernel.link.HOLD_SECONDS", 0.25)
-    monkeypatch.setattr("plyngent.kernel.tools.code.sandbox.WALL_SECONDS", 1.0)
+    monkeypatch.setattr("plyngent.kernel.script.WALL_SECONDS", 1.0)
     args = {
         "code": 'write_file(path="notes", content="new", overwrite=True)',
         "tools": ["write_file"],

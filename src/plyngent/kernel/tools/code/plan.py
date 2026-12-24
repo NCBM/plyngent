@@ -24,8 +24,8 @@ import warnings
 from typing import TYPE_CHECKING, Any, cast
 
 from plyngent.kernel.failure import Failure
+from plyngent.kernel.script import MAX_CHARS
 from plyngent.kernel.toolresult import DenialKind, Hint, ToolResult
-from plyngent.kernel.tools.code.sandbox import MAX_CHARS
 from plyngent.kernel.words import counted
 
 if TYPE_CHECKING:

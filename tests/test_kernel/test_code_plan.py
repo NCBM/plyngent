@@ -14,9 +14,9 @@ from typing import TYPE_CHECKING
 
 from plyngent.kernel.catalog import ToolCatalog
 from plyngent.kernel.failure import Failure
+from plyngent.kernel.script import MAX_CHARS
 from plyngent.kernel.toolresult import DenialKind, Status, ToolResult
 from plyngent.kernel.tools.code.plan import planned, reviewed
-from plyngent.kernel.tools.code.sandbox import MAX_CHARS
 
 if TYPE_CHECKING:
     from plyngent.kernel.toolspec import ToolSpec

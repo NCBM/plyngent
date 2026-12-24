@@ -1,4 +1,4 @@
-"""The script RPC deadline follows the presence leases of its own questions."""
+"""Toolscript budgets and per-program state."""
 
 from contextvars import ContextVar
 from dataclasses import dataclass, field
@@ -6,6 +6,14 @@ from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     import asyncio
+
+
+WALL_SECONDS = 120.0
+"""Active RPC time excludes overlapping presence leases once."""
+
+MAX_CALLS = 200
+MAX_CHARS = 1 << 20
+"""Source and printed output each have this character limit."""
 
 
 @dataclass

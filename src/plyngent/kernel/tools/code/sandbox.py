@@ -60,23 +60,6 @@ if TYPE_CHECKING:
 STEP = "call"
 """The one method a program may ask this end for: run one step of its plan, under the call that runs it."""
 
-WALL_SECONDS = 120.0
-"""How long one program may run, counted from the moment its process is asked to. The turn's own cancel is
-a different thing: it needs somebody to press something, and a loop nobody is watching has no such
-moment.
-"""
-
-MAX_CALLS = 200
-"""How many steps one program may take. Two hundred is far past any plan somebody wrote by hand and far
-short of a loop over a directory nothing told it the size of.
-"""
-
-MAX_CHARS = 1 << 20
-"""How much text one program may be, and how much it may print. One number for both ends, because it is
-one cost: what this end hands a child on its command line, and what the child holds in a buffer to hand
-back. The printed half is counted in the child, since a loop that prints is what the limit is for.
-"""
-
 BOOTSTRAP = r'''
 import builtins, io, json, keyword, sys
 
@@ -466,7 +449,7 @@ async def played(env: Env, *, code: str, plan: Mapping[str, ToolSpec], intention
         return ToolResult.of(Failure.of(exc.caused), str(exc))
     try:
         async with clock:
-            clock.reschedule(asyncio.get_running_loop().time() + WALL_SECONDS)
+            clock.reschedule(asyncio.get_running_loop().time() + script.WALL_SECONDS)
             answer = await peer.call(
                 "run",
                 {
@@ -474,13 +457,13 @@ async def played(env: Env, *, code: str, plan: Mapping[str, ToolSpec], intention
                     "intention": intention,
                     "inheriting": [name for name, spec in plan.items() if not isinstance(spec.args, ExternalArgs)],
                     "tools": {name: spec.schema() for name, spec in plan.items()},
-                    "limits": {"calls": MAX_CALLS, "chars": MAX_CHARS},
+                    "limits": {"calls": script.MAX_CALLS, "chars": script.MAX_CHARS},
                 },
             )
     except TimeoutError:
         return ToolResult.of(
             Failure.BUDGET,
-            f"the program ran for {WALL_SECONDS:g} seconds and was stopped; its process group is gone",
+            f"the program ran for {script.WALL_SECONDS:g} seconds and was stopped; its process group is gone",
             meta=Meta(elapsed_ms=_since(started)),
         )
     except RpcError as exc:

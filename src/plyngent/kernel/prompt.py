@@ -38,6 +38,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from plyngent.kernel import script
 from plyngent.kernel.toolspec import Group
 from plyngent.kernel.words import counted
 
@@ -97,17 +98,13 @@ def _network(served: Collection[str], engines: Sequence[str]) -> str:
 
 
 GROUP_PLAYBOOK: Mapping[Group, str] = {
-    Group.CODE: """\
-Programs: `run_toolscript` runs one Python program in a process of its own, where every tool named in
-`tools` is a function whose fields are the schema's — `help("read")` prints one, and `help()` prints them
-all. A call answers a `Result`: `r.ok`, `r.failure`, `r.summary`, `r.parts`, `r.documents` and `r.hints` are
-what a program reads, and `print(r)` is the body rendered as the text a person would read. A call that failed
-raises `ToolFailed`, which is the moment to decide whether the rest is worth running. Each tool call follows
-the same approval rules as a direct call. `print` is the only
-way back: nothing that is not printed reaches this conversation, and that is where a program saves its
-rounds. Write one when a task is a loop over calls — find, filter, read, print — and not when it is two
-calls in a row. A program gets two minutes, two hundred calls, and a megabyte of text each way; past any
-of those it stops and says `budget`.""",
+    Group.CODE: f"""\
+Programs: use `run_toolscript` for loops over tool calls. List the tools in `tools` and use `help()`
+to inspect their signatures. Each step follows its tool's approval rules. Print the results you need.
+Catch `ToolFailed as exc` to inspect `exc.result`. An uncaught failure stops the program. Completed
+steps keep their effects. Allow {script.WALL_SECONDS:g} seconds of active time and {script.MAX_CALLS}
+calls per program. Source and printed output each have a limit of {script.MAX_CHARS} characters.
+Run longer commands directly with `execute` and set `timeout_secs`.""",
     Group.DOCUMENT: """\
 Use `documents` to list saved results, `read` to inspect a line window and `search` to find matches.
 `search` takes one file, a kept handle, or a directory: a directory is every file under it that the
