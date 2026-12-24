@@ -953,12 +953,16 @@ class TurnRunner:
             )
         )
         room = self._room(state)
-        shown, left = self._transcript(state, shown, system=system, instruction=instruction, room=room)
+        dropped = 0
+        while room and (total := self._measure(state, (*shown, User(text=instruction)), system=system)) > room:
+            shown, left = self._transcript(state, shown, total=total, room=room)
+            if not shown:
+                break
+            dropped += left
+            system, instruction = ctx.host.prompt.summarize(state.text, dropped=dropped)
         if not shown:
             msg = "No conversation fits the summary request. Try /compact --text with your own summary or /new"
             raise _WalledError(msg, failure=Failure.LIMIT)
-        if left:
-            system, instruction = ctx.host.prompt.summarize(state.text, dropped=left)
         route = ctx.host.routes.resolve(ctx.session.route)
         ask = None if route is None else route.asking(ctx.session.model)
         request = Request(
@@ -970,12 +974,6 @@ class TurnRunner:
             session_key=ctx.session.session_key,
             cache_key=ctx.session.cache_key,
         )
-        if room and self._measure(state, request.messages, system=request.system) > room:
-            msg = (
-                f"a summary of this conversation needs {self._measure(state, request.messages, system=request.system)} "
-                f"tokens and this route holds {room}, which is more than the instruction alone"
-            )
-            raise _WalledError(msg, failure=Failure.LIMIT)
         reply = await self.call(state, request)
         text = reply.text.strip()
         if not text:
@@ -1221,8 +1219,7 @@ class TurnRunner:
         state: TurnState,
         messages: list[AnyMessage],
         *,
-        system: str,
-        instruction: str,
+        total: int,
         room: int,
     ) -> tuple[list[AnyMessage], int]:
         """The newest part of a conversation that fits the room a summary is sent to, and how many were cut.
@@ -1232,13 +1229,10 @@ class TurnRunner:
         written down here and nothing is hidden: a compaction is already the last request a stretch is ever
         sent in, so what it leaves out is not kept from a later turn — it is simply not read aloud.
         """
-        if not room:
-            return messages, 0
-        sizes = [self._measure(state, (message,)) for message in messages]
-        total = self._measure(state, (*messages, User(text=instruction)), system=system)
+
         left = 0
         while left < len(messages) and total > room:
-            total -= sizes[left]
+            total -= self._measure(state, (messages[left],))
             left += 1
         # A notice can separate a call from its results. Keep the cut beyond the whole exchange.
         omitted = {call.id for msg in messages[:left] if isinstance(msg, Assistant) for call in msg.calls}

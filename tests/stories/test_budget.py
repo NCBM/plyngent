@@ -21,6 +21,7 @@ from plyngent.kernel.lm.caps import Caps
 from plyngent.kernel.lm.route import ModelEntry, Route
 from plyngent.kernel.model import Assistant, Call, Reply, Request, Result, User
 from plyngent.kernel.model import Usage as Cost
+from plyngent.kernel.prompt import PromptPlan
 from plyngent.kernel.trail import Condensed, Notice, Withheld
 from plyngent_creative.model import calling, text
 
@@ -285,6 +286,21 @@ async def test_input_capacity_also_bounds_a_summary(story_with: Scripted) -> Non
     await story.type("second")
     await story.until("Turn 3 failed (limit)")
     assert len(story.requests()) == 1
+
+
+async def test_summary_reserves_room_for_the_final_cut_notice(story_with: Scripted) -> None:
+    plan = PromptPlan()
+    recent = User(text="keep this")
+    system, instruction = plan.summarize("", dropped=2)
+    room = estimate((recent, User(text=instruction)), system=system)
+    story = await story_with(text("summary"), routes=(_route("small", room=room),), route="small", prompt=plan)
+    parent = None
+    for row in (User(text=HUGE), Assistant(text="one more answer"), recent):
+        parent = (await story.host.trail.append(story.session, row, begin_after=parent)).id
+    await story.type(f"/travel {parent}")
+    await story.type("/compact")
+    await story.until("Summary e")
+    assert story.requests()[-1].messages == (recent, User(text=instruction))
 
 
 async def test_a_summary_can_read_past_the_working_limit(story_with: Scripted) -> None:
