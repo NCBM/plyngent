@@ -994,6 +994,33 @@ async def test_a_locked_debug_database_leaves_the_answer_intact(serve, tmp_path:
         db.close()
 
 
+@pytest.mark.parametrize("streaming", [False, True])
+async def test_cancelling_a_network_wait_closes_the_debug_row(serve, tmp_path: Path, streaming: bool) -> None:
+    site = serve()
+    arrived, gate = threading.Event(), threading.Event()
+    model = Posted(Routes([_route(site.says(Answer(arrived=arrived, gate=gate)))]))
+    path = tmp_path / "debug.db"
+
+    async def ask() -> None:
+        with location.set(Location(path, "main", 1, None)):
+            if streaming:
+                async for _ in model.stream(_request()):
+                    pass
+            else:
+                _ = await model.respond(_request())
+
+    try:
+        async with asyncio.TaskGroup() as tasks:
+            task = tasks.create_task(ask())
+            assert await asyncio.to_thread(arrived.wait, PATIENCE)
+            _ = task.cancel()
+    finally:
+        gate.set()
+    assert task.cancelled()
+    with sqlite3.connect(path) as db:
+        assert db.execute("SELECT streaming, status FROM request").fetchall() == [(streaming, "cancelled")]
+
+
 @pytest.mark.parametrize("stop", ["exit", "cancel"])
 def test_interruption_after_a_stream_fragment_leaves_the_attempt_pending(serve, tmp_path: Path, stop: str) -> None:
     body = b'data: {"choices":[{"delta":{"content":"first"},"index":0}]}\n\ndata: [DONE]\n\n'

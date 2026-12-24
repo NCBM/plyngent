@@ -34,6 +34,7 @@ class Answer:
     status: int = 200
     body: bytes = b""
     sleepy: float = 0.0
+    arrived: threading.Event | None = None
     gate: threading.Event | None = None
     streamable: bool = True
     """Whether this body may also be sent as frames when the request asked for a stream. A listing is not
@@ -91,6 +92,8 @@ def handler(site: Site) -> type[BaseHTTPRequestHandler]:
             answer = site.answers.pop(0) if site.answers else Answer(status=500, body=b"{}")
             if answer.sleepy:
                 time.sleep(answer.sleepy)
+            if answer.arrived is not None:
+                answer.arrived.set()
             if answer.gate is not None:
                 answer.gate.wait()
             asked = site.bodies[-1] if site.bodies else {}

@@ -730,6 +730,9 @@ class Posted(Model):
                     system=request.system,
                 )
                 answer = await self._once(route, codec, body, attempt, base=base, session_key=request.session_key)
+            except asyncio.CancelledError:
+                await attempt.finish("cancelled")
+                raise
             except ModelFailed as failed:
                 await attempt.finish(str(failed.failure))
                 failure = failed
@@ -773,11 +776,14 @@ class Posted(Model):
                 async for piece in self._once_streamed(
                     route, codec, body, attempt, base=ask.base, session_key=request.session_key
                 ):
-                    if not isinstance(piece, Delta):
-                        await attempt.finish("ok")
                     if isinstance(piece, Delta):
                         shown = True
+                    else:
+                        await attempt.finish("ok")
                     yield piece
+            except asyncio.CancelledError:
+                await attempt.finish("cancelled")
+                raise
             except ModelFailed as failed:
                 await attempt.finish(str(failed.failure))
                 failure = failed
