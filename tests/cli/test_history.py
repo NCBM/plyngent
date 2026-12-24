@@ -80,7 +80,8 @@ async def test_a_message_of_two_lines_is_one_message_from_start_to_finish(tmp_pa
         assert await _read(_editor(kept, keys, screen)) == Typed("a first line\na second one"), (
             "Alt+Enter starts another line; Enter sends whatever the line has become"
         )
-    assert "a first line\na second one" in _text(screen), "and the second line is drawn below the first"
+    assert "[main] a first line" in _text(screen)
+    assert any(row.strip() == "a second one" for row in _text(screen).splitlines())
 
     recalled = io.StringIO()
     with create_pipe_input() as keys:

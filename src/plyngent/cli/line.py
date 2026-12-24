@@ -57,7 +57,6 @@ from prompt_toolkit.input import create_input
 
 from plyngent.cli.grammar import SlashCompleter
 from plyngent.cli.render import (
-    DEFAULT_FOCUS,
     NO,
     READ_OPTIONS,
     VIEW,
@@ -669,7 +668,13 @@ class PromptEditor:
 
     def _message(self) -> str:
         """The prompt of an ordinary line: the session's name, so several of them are tellable apart."""
-        return "" if self._focus == DEFAULT_FOCUS else f"[{self._focus}] "
+        name = self._focus
+        width = 12
+        if re.fullmatch(r"chat-[0-9a-f]{32}", name):
+            name = name[5:13]
+        elif len(name) > width:
+            name = f"{name[:7]}…{name[-4:]}"
+        return f"[{name}] "
 
 
 class PlainEditor:
