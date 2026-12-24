@@ -198,13 +198,8 @@ class Policy:
         return " ".join(named)
 
     def opening(self) -> str:
-        """What the program says about itself when it is started with the loudest switch.
-
-        Once, at the start, because a person who typed ``--afk danger`` needs to know it took effect
-        — and it is the one line that says what every later ``afk: allowed`` on a heavy question means.
-        """
-        return "Afk: the heaviest questions are answered with a yes too"
+        return "AFK: Dangerous requests are approved automatically"
 
     def said(self, answered: Answered) -> str:
         """The line one answered question leaves: which policy, and which way it went."""
-        return f"{answered.policy.capitalize()}: {'allowed' if answered.accepted else 'refused'}"
+        return f"{answered.policy.upper()}: {'allowed' if answered.accepted else 'refused'}"

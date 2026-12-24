@@ -846,7 +846,7 @@ async def test_a_soft_wall_is_answered_by_the_policy_when_nobody_is_there(story_
     await story.finished()
 
     assert story.questions() == (), "the question never reached a person, because it had an answer in front of it"
-    assert "Afk: allowed" in story.notices(), f"and the screen says which policy answered: {story.notices()!r}"
+    assert "AFK: allowed" in story.notices(), f"and the screen says which policy answered: {story.notices()!r}"
     assert len(story.requests()) == 3, "the window opened, and the turn finished inside it"
 
 

@@ -1632,35 +1632,19 @@ class App:
         return None
 
     async def _answering(self, mode: AfkMode | None) -> int | None:
-        """Say who answers this run's questions, or say where that stands and leave it there.
-
-        The switch is this frontend's, so the line about it is this frontend's too: the kernel asks and is
-        answered either way, and never hears that a policy spoke. What the row says is the switch alone —
-        a person who has just stepped away can read which of the three it is, and the lines that name what
-        was answered are the ones each answer leaves as it happens.
-
-        Only the loudest setting explains itself, and it does so here for the reason the start of a run
-        does: turning it on mid-run is a promise about questions nobody has been asked yet.
-        """
         if mode is not None:
             self.policy = self.policy.with_afk(mode)
             self._stage.answering(self.policy.mode)
-        await self._terminal.tell(notice(f"Afk: {self.policy.afk_mode}"))
+        await self._terminal.tell(notice(f"AFK: {self.policy.afk_mode}"))
         if mode is AfkMode.DANGER:
             await self._terminal.tell(notice(self.policy.opening()))
         return None
 
     async def _yoloing(self, mode: YoloMode | None) -> int | None:
-        """Say whether the lighter questions are answered with a yes, or say where that stands.
-
-        The switch is this frontend's, so the line about it is this frontend's too: the kernel asks and is
-        answered either way, and never hears that a policy spoke. Turning it on mid-run is a promise about
-        questions nobody has been asked yet, which is why the row says so as it happens.
-        """
         if mode is not None:
             self.policy = self.policy.with_yolo(mode)
             self._stage.answering(self.policy.mode)
-        await self._terminal.tell(notice(f"Yolo: {self.policy.yolo_mode}"))
+        await self._terminal.tell(notice(f"YOLO: {self.policy.yolo_mode}"))
         return None
 
     async def _next_line(self) -> Line | None:
