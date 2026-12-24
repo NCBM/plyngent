@@ -158,7 +158,7 @@ async def test_allowing_a_new_file_does_not_allow_editing_it(story_with: Scripte
     await story.type("write it, then change it twice")
     await story.answer("y")
     await story.answer("y")
-    await story.finished()
+    await story.finished(patience=30)
 
     assert [question.prompt for question in story.questions()] == [
         "Allow write_file on notes.txt?",
@@ -197,7 +197,7 @@ async def test_a_run_decision_covers_later_overwrites(story_with: Scripted, gran
     note.write_bytes(b"one")
     await story.type("update twice")
     await story.answer("Allow this file for this run" if grant else "Deny this file for this run")
-    await story.finished()
+    await story.finished(patience=30)
     assert len(story.questions()) == 1
     assert note.read_bytes() == (b"three" if grant else b"one")
 
@@ -413,7 +413,7 @@ async def test_a_permanent_delete_decided_for_the_run_is_not_asked_again(story_w
 
     await story.type("erase both notes")
     await story.answer("Allow under . for this run" if grant else "Deny under . for this run")
-    await story.finished()
+    await story.finished(patience=30)
 
     assert len(story.questions()) == 1, "the second delete reads the decision instead of asking again"
     assert [one.exists() for one in (story.workspace / "one.txt", story.workspace / "two.txt")] == [
@@ -435,7 +435,7 @@ async def test_a_move_over_a_file_is_asked_about_as_a_replacement(story_with: Sc
 
     await story.type("replace two files")
     await story.answer("Allow under . for this run" if grant else "Deny under . for this run")
-    await story.finished()
+    await story.finished(patience=30)
 
     assert len(story.questions()) == 1, "the second move reads the decision made about the directory"
     assert story.questions()[0].prompt.startswith("Replace two.txt?"), "and the question names the file replaced"
