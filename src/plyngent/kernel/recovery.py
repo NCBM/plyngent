@@ -92,18 +92,17 @@ async def lineage(trail: Trail, session: str, cursor: str | None, target: Path) 
     return rows
 
 
-def _continuity(rows: list[tuple[str, Effect]], raw: bytes) -> str:
-    expected = sha256(raw).hexdigest()
+def continuity(rows: list[tuple[str, Effect]], expected: str) -> tuple[int, str, str]:
     newer = "disk"
     for count, (entry, effect) in enumerate(rows):
         if not effect.after_digest:
-            return f"{count} linked changes; unknown at {entry}"
+            return count, "unknown", f"unknown at {entry}"
         if effect.after_digest != expected:
-            return f"{count} linked changes; gap between {entry} and {newer}"
+            return count, "gap", f"gap between {entry} and {newer}"
         if effect.created:
-            return f"{count + 1} linked changes; created on this branch at {entry}"
+            return count + 1, "created", f"created on this branch at {entry}"
         expected, newer = effect.before_digest, entry
-    return f"{len(rows)} linked changes; origin unknown"
+    return len(rows), "unknown", "origin unknown"
 
 
 def status(root: Path, name: str, store: History | None, reads: Reads | None, rows: list[tuple[str, Effect]]) -> str:
@@ -114,6 +113,7 @@ def status(root: Path, name: str, store: History | None, reads: Reads | None, ro
     saved = _saved(store, name, raw)
     head = _project(target, raw, staged=False)
     index = _project(target, raw, staged=True)
+    linked, _, detail = continuity(rows, sha256(raw).hexdigest())
     count = (saved, head, index).count("exact")
     lines = [
         f"{name}: {len(raw):,} bytes",
@@ -121,7 +121,7 @@ def status(root: Path, name: str, store: History | None, reads: Reads | None, ro
         f"Git HEAD: {head}",
         f"Git index: {index}",
         f"Matching references: {count}",
-        f"Branch (last 512 entries): {_continuity(rows, raw)}",
+        f"Branch (last 512 entries): {linked} linked changes; {detail}",
     ]
     if reads is not None:
         seen = reads.seen(target)

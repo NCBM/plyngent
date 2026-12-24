@@ -70,6 +70,7 @@ from plyngent.kernel.history import History, HistoryLimitError, SweepBudget, Unr
 from plyngent.kernel.listing import walk
 from plyngent.kernel.model import Call
 from plyngent.kernel.paths import display, key, normalize
+from plyngent.kernel.recovery import continuity, lineage
 from plyngent.kernel.redact import Redaction
 from plyngent.kernel.toolresult import DenialKind, Document, Effects, Hint, ToolResult
 from plyngent.kernel.toolspec import ArgsError, ExternalArgs, Mutation, Posture, Remember, Res, Role, argument
@@ -910,8 +911,16 @@ async def _observe_edit(ctx: TurnCtx, node: _Call, effects: Effects, started: in
                     matched = sha256(blob).digest() == effects.before_digest
         except Unreadable:
             pass
+    linked, origin = 0, "unknown"
+    try:
+        records = await lineage(ctx.host.trail, ctx.session.session_id, ctx.observation_cursor, target)
+        linked, origin, _ = continuity(records, effects.before_digest.hex())
+    except Exception:  # noqa: BLE001 — optional diagnostics must preserve a completed edit
+        pass
     await record_edit(
         path,
+        linked=linked,
+        origin=origin,
         session=ctx.session.session_id,
         turn=ctx.turn_id,
         call=node.call,

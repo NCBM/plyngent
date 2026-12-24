@@ -206,6 +206,8 @@ async def record_edit(
     numbered: int,
     parent: str,
     matched: bool | None,
+    linked: int,
+    origin: str,
 ) -> None:
     """NULL means there was no comparable blob. A match covers file bytes alone."""
     await _write(
@@ -215,6 +217,15 @@ async def record_edit(
         table="""CREATE TABLE IF NOT EXISTS edit_evidence (
             session TEXT, turn INTEGER, call TEXT, started_ns INTEGER, before_bytes INTEGER,
             numbered_lines INTEGER, parent_revision TEXT, parent_matches INTEGER)""",
+    )
+
+    await _write(
+        path,
+        "INSERT INTO edit_review VALUES (?,?,?,?,?,?,?)",
+        (session, turn, call, started, linked, origin, origin == "created" and matched is True),
+        table="""CREATE TABLE IF NOT EXISTS edit_review (
+            session TEXT, turn INTEGER, call TEXT, started_ns INTEGER, linked INTEGER,
+            origin TEXT, candidate INTEGER)""",
     )
 
 

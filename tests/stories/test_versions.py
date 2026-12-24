@@ -8,17 +8,19 @@ that changed nothing has to keep: nothing is said about a read.
 
 from __future__ import annotations
 
+import sqlite3
 from typing import TYPE_CHECKING
 
 import pytest
 
 from plyngent.kernel.model import Result
-from plyngent_creative.model import calling, text
+from plyngent_creative.model import ScriptedModel, calling, text
 from tests import repositories
 from tests.stories.driver import Story
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
+    from pathlib import Path
 
     type Scripted = Callable[..., Awaitable[Story]]
 
@@ -67,6 +69,32 @@ async def test_a_read_is_not_a_version(story_with: Scripted) -> None:
     await story.type("read the note")
     await story.until("Turn 1 finished")
     assert "changed" not in "\n".join(story.screen()), "a call that changed nothing is not spoken of"
+
+
+@pytest.mark.skipif(repositories.MISSING, reason="history requires Git")
+async def test_edit_review_requires_a_saved_original_on_this_branch(transport: str, tmp_path: Path) -> None:
+    story = await Story.start(
+        tmp_path / "workspace",
+        transport=transport,
+        model=ScriptedModel(
+            [
+                calling("write_file", {"path": "note", "content": "first"}),
+                calling("edit_replace", {"path": "note", "old_string": "first", "new_string": "second"}),
+                text("done"),
+            ]
+        ),
+        journal=tmp_path / "journal.db",
+        debug=True,
+    )
+    try:
+        await story.type("create and edit")
+        await story.answer("y")
+        await story.answer("y")
+        await story.finished()
+    finally:
+        await story.close()
+    with sqlite3.connect(tmp_path / "debug.db") as db:
+        assert db.execute("SELECT origin, linked, candidate FROM edit_review").fetchall() == [("created", 1, 1)]
 
 
 async def test_a_branch_accounts_for_its_edits_until_the_bytes_diverge(story_with: Scripted) -> None:
