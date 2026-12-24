@@ -54,28 +54,20 @@ and an empty one is a program saying it has no persona — the section disappear
 
 CORE = """\
 How to work here:
-- Paths are inside the workspace unless a tool says otherwise, and a refusal says which call would lift
-  it: change the argument it names rather than making the same call again.
-- `read` shows a window of a file and numbers the lines; `edit_replace` and `edit_lineno` change what is
-  already there, and `write_file` writes a whole file — it refuses to replace one without `overwrite=true`.
-- `execute` takes an argv list and never a line for a shell to parse; a shell or an interpreter is a call
-  a person has to agree to, so name the program you mean.
-- The todo stack is the plan: `todo_push` / `todo_update` / `todo_pop`, where the numbers a listing prints
-  are positions and not ids. `tool_require(group=…)` shows the groups the last line says are missing.
-- `wait` is how a turn gives a person time: it asks for a line with a deadline and says which of the three
-  things happened. Use it when the next step needs somebody to have read something, not to pass a moment.
-- When one answer needs several calls that do not touch each other, ask for them together. A result too
-  long to send is kept whole and handed back as a handle; read it rather than running the call again."""
+- Use workspace paths by default. Follow the hints on a refused call and correct its arguments.
+- Use `read` with `with_lineno=true` before `edit_lineno`. Use `edit_replace` for literal replacements.
+  `write_file` requires `overwrite=true` to replace an existing file.
+- Pass `execute` an argv list. Name the program directly. Approval depends on the invocation and scope.
+- Use the positions from `todo_list` to update tasks.
+- Use `wait` when the next step needs a person's response. It distinguishes text, an empty line and timeout.
+- Request independent calls together. Use `read(document_id=…)` to inspect a saved result."""
 """The tool playbook that is always there: how to use the tools a session starts with, compressed to what
 a call gets wrong. The groups' own sections arrive with their groups, so this is the part
 that has to stand on its own for a conversation that has asked for nothing yet. It is also the default
 for :attr:`PromptPlan.directives` — a program that says how its tools are to be used says it there.
 """
 
-NETWORK_CLOSE = (
-    "A denial is a decision rather than a transient failure — answer it by changing what you ask for, not "
-    "by asking again."
-)
+NETWORK_CLOSE = "Respect network denials. Stop repeating a denied request."
 """The network section, written for the tools a kernel actually serves: a tool nobody has is not
 described, and a name a model cannot read is a name it cannot use. ``engines`` is therefore both a
 description and the value domain of ``web_search``'s argument — the only place a model learns them.
@@ -117,8 +109,7 @@ rounds. Write one when a task is a loop over calls — find, filter, read, print
 calls in a row. A program gets two minutes, two hundred calls, and a megabyte of text each way; past any
 of those it stops and says `budget`.""",
     Group.DOCUMENT: """\
-The rest of a document: a body too long for an answer is kept rather than cut, and `documents` lists what
-is kept while `search` looks inside it. `read` takes a line window, so a big file is read in pieces.
+Use `documents` to list saved results, `read` to inspect a line window and `search` to find matches.
 `search` takes one file, a kept handle, or a directory: a directory is every file under it that the
 rules show, and the answer ends with what it did not look at — a picture, a file too big to hold, one the
 ignore rules keep back.""",
@@ -132,14 +123,13 @@ or with `permanent=true`. Other deletions use the system trash. For outside path
     Group.META: """\
 The tool set itself: the last line of this prompt says which groups this conversation has not been shown,
 and `tool_require(group=…)` shows one. Load an MCP server with `tool_require(group="mcp:<name>")`.
-Ask for a group as soon as a task needs it rather than working
-around it — a call naming a tool nobody was shown is refused, and the refusal is one wasted round.""",
+Load the group before calling its tools.""",
     Group.PROCESS: """\
 Running things: `execute` takes an argv list and never a line for a shell to parse, and what it runs
 decides whether a person is asked. Configured project scripts can carry a scoped decision for the
 exact invocation and entry file. Name the program you mean.
 An interactive program is a terminal: `open_pty` to start one, `read_pty` and `write_pty` to talk to it,
-`write_pty_keys` for control sequences rather than their bytes, and `ask_into_pty` for a secret, which is
+`write_pty_keys` for control sequences and `ask_into_pty` for a secret, which is
 never echoed back into this conversation. A `pipe` feeds one command's output to the next, so what comes
 back is the count of bytes it handed over: redirect into a file when you want to read them.""",
     Group.NET: _network(frozenset({"client_fetch"}), ()),

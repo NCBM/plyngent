@@ -525,6 +525,7 @@ async def test_a_model_that_cannot_take_a_moving_block_gets_every_tool_callable(
     assert "vcs_log" in names, "a group nobody asked for is declared already"
     assert "tool_require" not in names, "and there is nothing left for the asking call to add"
     assert not any(one.deferred for one in first.tools), "and nothing is deferred: this block holds it all"
+    assert "tool_require" not in first.system
     assert "`vcs_log`" in first.system and "`history`" in first.system, (
         "the section a group is used by travels with the block that holds its tools"
     )

@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING
 from composat import Declaration
 
 from plyngent.cli.policy import Policy
-from plyngent.config import Mcp, McpLaunch, Settings
+from plyngent.config import Mcp, McpLaunch, Settings, load
 from plyngent.kernel.mcp.server import McpServer
 from plyngent.kernel.providing import ToolSet
 from plyngent_creative.model import calling, text, told
@@ -169,6 +169,34 @@ async def test_asking_for_a_server_brings_it_and_a_call_goes_through_the_pipe(
     assert said.startswith("mcp:echo is up: 1 tool (mcp__echo__echo)"), said
     assert "Echo is all this server does." in said, "the server's own instructions arrive with the answer"
     assert "the server heard hello" in told(last), "and the call went through the pipe and back"
+
+
+async def test_a_whole_table_keeps_the_loader_until_the_last_server_arrives(
+    story_with: Started, tmp_path: Path
+) -> None:
+    config = tmp_path / "config.toml"
+    _ = config.write_text(
+        f'[journal]\npath = "{(tmp_path / "journal.db").as_posix()}"\n'
+        '[[route]]\nname = "one"\ndialect = "messages"\nbase = "http://one.invalid/v1"\n'
+        '[route.models."m"]\nmax_output = 64\n',
+        encoding="utf-8",
+    )
+    story = await story_with(
+        calling("tool_require", {"group": "mcp:echo"}),
+        text("ready"),
+        config=load(config),
+        components=_declared(tmp_path),
+    )
+    await story.type("load the echo server")
+    await story.finished()
+
+    first, second = story.requests()
+    before = {tool.name for tool in first.tools}
+    assert {"vcs_log", "tool_require"} <= before
+    assert "mcp__echo__echo" not in before
+    assert "mcp:echo (Echo messages)" in _index(first)
+    assert {tool.name for tool in second.tools} == (before - {"tool_require"}) | {"mcp__echo__echo"}
+    assert "tool_require" not in second.system
 
 
 async def test_a_person_can_ask_what_each_server_is_doing(story_with: Started, tmp_path: Path) -> None:
