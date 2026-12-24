@@ -79,7 +79,6 @@ from plyngent.kernel.trail import (
     Summary,
     TrimOldThinking,
     TurnEnded,
-    as_message,
     condensed_text,
 )
 from plyngent.kernel.trail import Usage as UsageRow
@@ -244,42 +243,6 @@ class _WalledError(Exception):
         self.cursor = cursor
         super().__init__(says)
         self.failure = failure
-
-
-def _said(payload: AnyRecord) -> bool:
-    """Whether this row is something one of the two speakers said; a line about the log is bookkeeping.
-
-    A summary and a reminder project to messages as well, and neither is a round's: one is the compressed
-    past, which a budget that hid it would be hiding the beginning of the conversation to make room for
-    its end, and the other is the harness speaking at a boundary it chose.
-    """
-    return isinstance(payload, User | Assistant | Result)
-
-
-def _rounds(
-    chain: Sequence[Entry],
-    *,
-    skipping: int,
-) -> list[list[tuple[Entry, AnyMessage]]]:
-    """The chain's messages, oldest first, grouped into the rounds that wrote them.
-
-    A round is the unit the budget works in, because it is the unit both readers already have: half of one
-    is a question with no answer or an answer to nothing. ``skipping`` is the turn being run — a round that
-    has not finished being written is not a round yet, and the person's line it began with is the question
-    being answered.
-    """
-    rounds: list[list[tuple[Entry, AnyMessage]]] = []
-    for row in reversed(chain):
-        if row.turn == skipping or not _said(row.payload):
-            continue
-        message = as_message(row.payload)
-        if message is None:  # pragma: no cover — every record `_said` keeps projects to a message
-            continue
-        if rounds and rounds[-1][0][0].turn == row.turn:
-            rounds[-1].append((row, message))
-        else:
-            rounds.append([(row, message)])
-    return rounds
 
 
 INTERRUPTED = "the process stopped while this call ran, so what it did is unknown"
@@ -1071,30 +1034,7 @@ class TurnRunner:
         system: str,
         tools: tuple[ToolDecl, ...],
     ) -> tuple[TurnState, tuple[AnyMessage, ...]]:
-        """The conversation this request may carry: all of it, or all of it that still fits.
-
-        A conversation has no size until somebody names a window, and only a route may: ``0`` is "this
-        endpoint never said", and a denominator nobody stated is not a small one, so an unbudgeted route
-        is sent its whole history however long it is.
-
-        When the room is stated and the request outgrows it, the oldest **whole rounds** are put aside as
-        a checkpoint. Three things here are decisions: the cut is by round, because half a
-        round is a question with no answer or an answer to nothing; it goes *deep*, to half the room,
-        because every checkpoint moves the prefix a provider
-        cached and a shallow cut would move it every round; and it is written down, so the same history
-        is read the same way twice and the entries are still there to travel back to. The line the model
-        reads about it is a notice the session owes, said here because this is a boundary where no
-        request is in flight.
-
-        What is put aside is not kept anywhere else: it is out of the window and still in the log, which
-        is a fact a person reads with ``/trajectory`` and ``/export``. The model is told the shape of what
-        it is no longer shown (:meth:`_told`), and has no way to read the stretch back — a hole it must
-        not mistake for nothing having happened, and one this build does not pretend is askable.
-
-        What cannot be fitted even after that is the one case this refuses: a conversation whose newest
-        round alone is too big ends the turn with ``LIMIT``. It is not sent to a provider that would
-        reject it, and it is not pruned to nothing.
-        """
+        """Preserve both speakers and the pending tool batch. Only older results may lose text."""
         room = self._room(state)
         state, messages = await self._shown(state)
         size = self._measure(state, messages, system=system, tools=tools)
@@ -1178,20 +1118,7 @@ class TurnRunner:
         room: int,
         size: int,
     ) -> tuple[tuple[Entry, AnyMessage], ...]:
-        """Which results stop travelling in full, taken whole rounds first, oldest first.
-
-        One rule, and it is the invariant this whole file is built on: **what a person said and what the
-        model answered are never taken out of a request.** A conversation that forgets its own words is
-        not a conversation, and no budget is a reason to have one. What may be shed is a result — the
-        largest thing in a window by an order of magnitude, and the one part of it the model has already
-        read — and it is shed by the row, with the log keeping every byte.
-
-        Read off the chain every time, because "what is still sent" is a fact about the log: an earlier
-        condensation already took its results, and what this one may take is what that one left.
-
-        The target is half the room: a conversation taken exactly to the edge would be back at the wall
-        within one answer, and every visit writes a row and moves a prefix.
-        """
+        """Aim for half a window so the provider can reuse the new prefix across requests."""
         ctx = state.ctx
         rows = {row.id: row for row in await ctx.host.trail.entries(ctx.session.session_id)}
         chain: list[Entry] = []
@@ -1201,17 +1128,21 @@ class TurnRunner:
             here = rows[here].begin_after
         taken_ids = {target for row in chain if isinstance(row.payload, Condensed) for target in row.payload.targets}
         wanted, freed = size - room // 2, 0
+        # A later assistant reply proves the preceding batch reached the model, even across retries.
+        boundary = next((i for i, row in enumerate(chain) if isinstance(row.payload, Assistant)), len(chain))
         taken: list[tuple[Entry, AnyMessage]] = []
-        for round_ in _rounds(chain, skipping=ctx.turn_id):
+        for row in reversed(chain[boundary + 1 :]):
             if freed >= wanted:
                 break
-            for row, message in round_:
-                if not isinstance(message, Result) or row.id in taken_ids:
-                    continue
+            message = row.payload
+            if not isinstance(message, Result) or row.id in taken_ids:
+                continue
+            saved = self._measure(state, (message,)) - self._measure(
+                state, (replaced(message, text=condensed_text(len(message.text))),)
+            )
+            if saved > 0:
                 taken.append((row, message))
-                freed += self._measure(state, (message,)) - self._measure(
-                    state, (replaced(message, text=condensed_text(len(message.text))),)
-                )
+                freed += saved
         return tuple(taken)
 
     def _transcript(

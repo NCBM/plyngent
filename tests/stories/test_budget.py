@@ -16,13 +16,15 @@ from __future__ import annotations
 import re
 from typing import TYPE_CHECKING
 
+import pytest
+
 from plyngent.kernel.budget import estimate
 from plyngent.kernel.lm.caps import Caps
 from plyngent.kernel.lm.route import ModelEntry, Route
 from plyngent.kernel.model import Assistant, Call, Reply, Request, Result, User
 from plyngent.kernel.model import Usage as Cost
 from plyngent.kernel.prompt import PromptPlan
-from plyngent.kernel.trail import Condensed, Notice, Withheld
+from plyngent.kernel.trail import Condensed, Notice, Summary, Withheld
 from plyngent_creative.model import calling, text
 
 if TYPE_CHECKING:
@@ -169,6 +171,45 @@ async def test_a_conversation_that_outgrows_its_window_keeps_what_was_said(story
     )
 
 
+@pytest.mark.parametrize("summary", [False, True])
+async def test_a_long_turn_keeps_the_latest_batch_and_condenses_earlier_reads(
+    story_with: Scripted, summary: bool
+) -> None:
+    read = calling("read", {"path": "big.txt"})
+    sizes = await _measured(story_with, read, read, said=("inspect",), wide=WIDE)
+    route = _route("limited", room=(sizes[1] + sizes[2]) // 2)
+    story = await story_with(read, read, text("done"), routes=(route,), route="limited")
+    _ = _file(story, "big.txt", WIDE)
+    trail = story.host.trail
+    if summary:
+        root = await trail.append(story.session, Summary(text="previous work"))
+        await story.type(f"/travel {root.id}")
+    await story.type("inspect")
+    await story.finished()
+    messages = story.requests()[-1].messages
+    assert User(text="inspect") in messages
+    first, second = [m for m in messages if isinstance(m, Result)]
+    assert "characters of this result are kept in the log" in first.text
+    assert WIDE in second.text
+    rows = await trail.entries(story.session)
+    originals = [row for row in rows if isinstance(row.payload, Result)]
+    assert [row.payload.targets for row in rows if isinstance(row.payload, Condensed)] == [(originals[0].id,)]
+    assert all(WIDE in row.payload.text for row in rows if isinstance(row.payload, Result))
+
+
+async def test_retry_preserves_a_result_that_the_model_has_yet_to_receive(story_with: Scripted) -> None:
+    read = calling("read", {"path": "big.txt"})
+    sizes = await _measured(story_with, read, said=("inspect",), wide=WIDE)
+    story = await story_with(read, routes=(_route("limited", room=sizes[1] - 1),), route="limited")
+    _ = _file(story, "big.txt", WIDE)
+    await story.type("inspect")
+    await story.until("Turn 1 failed")
+    await story.type("/retry")
+    await story.until("Turn 2 failed")
+    assert len(story.requests()) == 1
+    assert not any(isinstance(row.payload, Condensed) for row in await story.host.trail.entries(story.session))
+
+
 async def test_a_route_that_counts_a_quarter_more_is_measured_at_what_it_charged(story_with: Scripted) -> None:
     """The characters were only ever a guess, and the provider's own count of the same payload is the fix.
 
@@ -230,7 +271,7 @@ async def test_retries_keep_the_fold_and_both_speakers_across_old_prunes(story_w
     first = await trail.append(session, question)
     second = await trail.append(session, answer, begin_after=first.id)
     result = await trail.append(session, Result(call="a", tool="read", text=HUGE), begin_after=second.id)
-    parent = result.id
+    parent = (await trail.append(session, Assistant(text="finished"), begin_after=result.id)).id
     for target in (first.id, second.id):
         old = Withheld(targets=(target,), reason="budget")
         parent = (await trail.append(session, old, begin_after=parent)).id
