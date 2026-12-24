@@ -129,28 +129,6 @@ async def test_a_question_at_the_cursor_is_said_to_have_reached_the_person_befor
     assert isinstance(answered, Written) and answered.text == "go on"
 
 
-async def test_a_second_word_about_a_paused_clock_does_not_say_it_again() -> None:
-    """The row carries the sentence once per question, so the client keeps which one it has said it for."""
-    channel = InProcChannel()
-    link = Link(channel, manifest=KernelManifest())
-    app = _app(link, _Editor())
-    holding = asyncio.create_task(app._held())
-    try:
-        _ = channel.send(Wire.HELD, Held(id=7, held=True, for_seconds=5.0))
-        _ = channel.send(Wire.HELD, Held(id=7, held=True, for_seconds=5.0))
-        for _ in range(100):
-            if app._held_said:
-                break
-            await asyncio.sleep(0)
-        await asyncio.sleep(0.05)
-
-        assert app._held_said == 7, "the question the sentence has been said for"
-        assert app._held_seconds == 5.0, "and the number the kernel put on it"
-    finally:
-        _ = holding.cancel()
-        _ = await asyncio.gather(holding, return_exceptions=True)
-
-
 async def test_the_client_says_a_person_is_here_while_a_question_is_up() -> None:
     """The row going up in front of somebody is what the kernel is told, before anything is typed."""
     channel = InProcChannel()

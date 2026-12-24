@@ -120,7 +120,8 @@ current session with `>`. Within a session, `/travel e7` continues from entry `e
 
 Use `/context` to see where the current model’s limits came from and how much input fits in a
 turn or a summary. `/compact` asks the model for a summary. `/afk` sets who answers questions
-while you are away.
+while you are away. The terminal pauses the question timer briefly while you read. Each keystroke
+renews the pause. The timer resumes after the pause expires.
 
 ## More
 
