@@ -584,6 +584,38 @@ async def test_a_failure_answers_everyone_whose_message_the_child_took_up(tmp_pa
 _box: dict[str, _TwoSided] = {}
 
 
+async def test_a_child_sees_the_group_it_belongs_to_and_marks_itself(tmp_path: Path, transport: str) -> None:
+    """A member reads the group's numbers, which are its owner's numbers, and finds itself among them."""
+    from tests.stories.driver import Story
+
+    counting = "count the files in the workspace root"
+    reading = "read the notes"
+    model = _TwoSided(
+        (counting, reading),
+        parent=[
+            calling("subagent_open", {"intention": "count", "prompt": counting}),
+            calling("subagent_open", {"intention": "read", "prompt": reading}),
+            calling("subagent_status", {"numbers": [1], "wait": 5}),
+            text("done"),
+        ],
+        child={
+            counting: [calling("subagent_list", {}), text("I can see my siblings")],
+            reading: [calling("subagent_list", {})],
+        },
+    )
+    story = await Story.start(tmp_path / "workspace", transport=transport, model=model, journal=tmp_path / "journal.db")
+    try:
+        await story.require("subagent")
+        await story.type("look at the workspace")
+        await story.until("done")
+        seen = [r.messages[-1].text for r in model.by_child if r.messages[-1].text.startswith("Subagents:")]
+        assert seen, [r.messages[-1].text for r in model.by_child]
+        assert any("(you)" in one for one in seen), seen
+        assert all("1  running" in one or "1  completed" in one for one in seen), seen
+    finally:
+        await story.close()
+
+
 def _read_snapshot(request: Request) -> Reply:
     result = request.messages[-1]
     assert isinstance(result, Result)

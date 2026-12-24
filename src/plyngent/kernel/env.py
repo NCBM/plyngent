@@ -41,7 +41,7 @@ if TYPE_CHECKING:
     from plyngent.kernel.reads import Reads
     from plyngent.kernel.session import Plan, Session, TurnCtx
     from plyngent.kernel.skills import Skills
-    from plyngent.kernel.subagents import Child, Nursery, OpenRequest, Spawning
+    from plyngent.kernel.subagents import Child, Nursery, OpenRequest, Spawning, Tally
     from plyngent.kernel.toolresult import ToolResult
     from plyngent.kernel.workspace import Workspace
     from plyngent.wire.ask import AnyAnswer, AnyAsk, AskSite
@@ -60,29 +60,57 @@ which of the four questions it has.
 
 
 @final
-class _Mine:
+class Mine:
     """One conversation's children, as a tool sees them: the parent filled in, so a call cannot name another.
 
     The two verbs are the protocol's, less the identity they took: what a tool says is *what* it wants done,
     and *whose* child it is was decided when the environment was built.
     """
 
-    __slots__ = ("_parent", "_spawning")
+    __slots__ = ("_group", "_parent", "_spawning")
 
-    def __init__(self, parent: str, spawning: Spawning) -> None:
+    def __init__(self, parent: str, group: str, spawning: Spawning) -> None:
         self._parent = parent
+        self._group = group
         self._spawning = spawning
+
+    @property
+    def session(self) -> str:
+        """The conversation asking: what a listing marks as ``you``."""
+        return self._parent
+
+    @property
+    def group(self) -> str:
+        """Whose numbers these are: a child speaks to its siblings by the numbers its owner gave them."""
+        return self._group
 
     async def spawn(self, request: OpenRequest) -> Child:
         """Make one child of this conversation and start its first round."""
         return await self._spawning.spawn(self._parent, request)
 
     def send(self, number: int, prompt: str) -> None:
+        """Hand one message to a child of this group, and let the kernel see it delivered."""
         self._spawning.send(self._parent, number, prompt)
 
     async def dismiss(self, number: int) -> Child:
         """Stop one child of this conversation and give its place back, once it has stopped."""
-        return await self._spawning.dismiss(self._parent, number)
+        return await self._spawning.dismiss(self._group, number)
+
+    def listing(self) -> tuple[Child, ...]:
+        """Every child of this group that is still open, oldest first."""
+        return self._spawning.listing(self._group)
+
+    async def watching(self, numbers: tuple[int, ...], *, wait: float) -> tuple[Child, ...]:
+        """The records of *numbers*, answered as soon as one of them stopped or is asking."""
+        return await self._spawning.watching(self._group, numbers, wait=wait)
+
+    async def snapshot(self, number: int) -> tuple[Child, tuple[AnyMessage, ...]] | None:
+        """One child of this group, and its visible history pinned to one head."""
+        return await self._spawning.snapshot(self._group, number)
+
+    def tally(self) -> Tally:
+        """The count this group is held against: the owner's, wherever the question came from."""
+        return self._spawning.tally(self._group)
 
 
 @final
@@ -289,7 +317,7 @@ class Env:
         return await self._materialise(group)
 
     @property
-    def subagents(self) -> _Mine:
+    def subagents(self) -> Mine:
         """What makes and stops this conversation's children. Granted by :attr:`Res.SUBAGENT`.
 
         The parent's identity is filled in here, because a tool cannot be trusted with it and does not need
@@ -300,7 +328,7 @@ class Env:
         if self._subagents is None:
             msg = "subagents is not reachable from an environment built without a host's nursery behind it"
             raise AttributeError(msg)
-        return _Mine(self.session, self._subagents)
+        return Mine(self.session, self._group(), self._subagents)
 
     async def dispatch(self, name: str, arguments: str, *, step: int) -> ToolResult:
         """Run one call a program asked for, named as a step under this call. Granted by :attr:`Res.TOOLS`.
@@ -367,6 +395,11 @@ class Env:
         """Where a body too long for the conversation is kept. Granted by :attr:`Res.DOCUMENT`."""
         self._granted(Res.DOCUMENT, "documents")
         return self._ctx.host.documents
+
+    def _group(self) -> str:
+        """Whose numbers this conversation speaks in: its own, or its owner's when it is somebody's child."""
+        nursery = self._ctx.host.nursery
+        return nursery.owner_of(self.session) or self.session
 
     async def child_snapshot(self, number: int) -> tuple[Child, tuple[AnyMessage, ...]] | None:
         """Pin the child's visible history to one head while its round continues."""

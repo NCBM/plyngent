@@ -23,8 +23,8 @@ from plyngent.kernel.toolspec import Group, Intention, Mutation, Res, ToolArgs, 
 from plyngent.kernel.trail import transcript
 
 if TYPE_CHECKING:
-    from plyngent.kernel.env import Env
-    from plyngent.kernel.subagents import Child, Nursery
+    from plyngent.kernel.env import Env, Mine
+    from plyngent.kernel.subagents import Child
 
 
 class OpenArgs(ToolArgs, kw_only=True):
@@ -108,13 +108,13 @@ async def tool_open(env: Env, args: OpenArgs) -> ToolResult:
     return ToolResult.ok(f"subagent {child.number} is {child.state}{where}: {child.intention}")
 
 
-def _rows(nursery: Nursery, parent: str, children: tuple[Child, ...]) -> list[str]:
+def _rows(mine: Mine, children: tuple[Child, ...]) -> list[str]:
     """One line per child, and the counts they are held against above them.
 
     The two calls that show children show them the same way on purpose: a number a model read in a listing
     is a number it will pass to another call, so the two answers have to agree about what a row looks like.
     """
-    tally = nursery.tally(parent)
+    tally = mine.tally()
     held = f"{tally.open}/{tally.quota.quota} open, {tally.opened} opened"
     if not children:
         return [f"no subagents: this conversation has {held} and has made none"]
@@ -122,7 +122,8 @@ def _rows(nursery: Nursery, parent: str, children: tuple[Child, ...]) -> list[st
     for one in children:
         branch = one.branch or "no branch"
         why = f"  {one.why}" if one.why else ""
-        lines.append(f"{one.number}  {one.state:<9}  {branch:<24}  {one.intention}{why}")
+        you = "  (you)" if one.session == mine.session else ""
+        lines.append(f"{one.number}  {one.state:<9}  {branch:<24}  {one.intention}{why}{you}")
     return lines
 
 
@@ -147,8 +148,9 @@ async def tool_status(env: Env, args: StatusArgs) -> ToolResult:
     if missing:
         named = ", ".join(str(one) for one in missing)
         return ToolResult.of(Failure.MISSING, f"no subagent {named} belongs to this conversation")
-    children = await nursery.until_moved(env.session, args.numbers, wait=args.wait)
-    return ToolResult.ok("\n".join(_rows(nursery, env.session, children)))
+    mine = env.subagents
+    children = await mine.watching(args.numbers, wait=args.wait)
+    return ToolResult.ok("\n".join(_rows(mine, children)))
 
 
 async def tool_read(env: Env, args: ReadArgs) -> ToolResult:
@@ -158,7 +160,7 @@ async def tool_read(env: Env, args: ReadArgs) -> ToolResult:
     until the child says something else, and the document of a conversation that has stopped growing is the
     same handle twice.
     """
-    snapshot = await env.child_snapshot(args.number)
+    snapshot = await env.subagents.snapshot(args.number)
     if snapshot is None:
         return ToolResult.of(Failure.MISSING, f"no subagent {args.number} belongs to this conversation")
     child, messages = snapshot
@@ -191,7 +193,8 @@ async def tool_close(env: Env, args: CloseArgs) -> ToolResult:
 
 async def tool_list(env: Env, _args: ListArgs) -> ToolResult:
     """Every child of this conversation that is still open, and the two counts they are held against."""
-    return ToolResult.ok("\n".join(_rows(env.nursery, env.session, env.nursery.listing(env.session))))
+    mine = env.subagents
+    return ToolResult.ok("\n".join(_rows(mine, mine.listing())))
 
 
 class SendArgs(ToolArgs, kw_only=True):

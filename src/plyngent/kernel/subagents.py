@@ -22,7 +22,10 @@ from __future__ import annotations
 import asyncio
 from dataclasses import dataclass, replace
 from enum import StrEnum
-from typing import Protocol, final
+from typing import TYPE_CHECKING, Protocol, final
+
+if TYPE_CHECKING:
+    from plyngent.kernel.model import AnyMessage
 
 DEFAULT_QUOTA = 4
 """How many subagents one conversation may have open at once, unless `[subagents] quota` says otherwise.
@@ -338,6 +341,22 @@ class Spawning(Protocol):
 
     async def dismiss(self, parent: str, number: int) -> Child:
         """Cancel the round one child is running and give its place back, whatever it was doing."""
+        ...
+
+    def listing(self, group: str) -> tuple[Child, ...]:
+        """Every child of *group* that is still open, oldest first."""
+        ...
+
+    async def watching(self, group: str, numbers: tuple[int, ...], *, wait: float) -> tuple[Child, ...]:
+        """The records of *numbers* in *group*, as soon as one of them stopped or is asking."""
+        ...
+
+    async def snapshot(self, group: str, number: int) -> tuple[Child, tuple[AnyMessage, ...]] | None:
+        """One child of *group* and its visible history, pinned to one head."""
+        ...
+
+    def tally(self, group: str) -> Tally:
+        """The count *group* is held against."""
         ...
 
 

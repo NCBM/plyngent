@@ -185,8 +185,9 @@ if TYPE_CHECKING:
 
     from composat import Assembly
 
+    from plyngent.kernel.model import AnyMessage
     from plyngent.kernel.session import TurnCtx
-    from plyngent.kernel.subagents import Spawning
+    from plyngent.kernel.subagents import Spawning, Tally
     from plyngent.kernel.toolspec import ToolSpec
     from plyngent.kernel.trail import Trail
     from plyngent.wire.command import OfferedTool, TreeCommand
@@ -1949,6 +1950,45 @@ class Serving:
             self._lost(session, number)
             return
         await self._child(turned, giving, parent, number)
+
+    def tally(self, group: str) -> Tally:
+        """The count *group* is held against, read through the host the group lives in."""
+        host = self._host()
+        if host is None:
+            msg = "host unavailable"
+            raise RuntimeError(msg)
+        return host.nursery.tally(group)
+
+    def listing(self, group: str) -> tuple[Child, ...]:
+        """Every child of *group* that is still open, oldest first."""
+        host = self._host()
+        if host is None:
+            msg = "host unavailable"
+            raise RuntimeError(msg)
+        return host.nursery.listing(group)
+
+    async def watching(self, group: str, numbers: tuple[int, ...], *, wait: float) -> tuple[Child, ...]:
+        """The records of *numbers*, answered as soon as one of them stopped or is asking."""
+        host = self._host()
+        if host is None:
+            msg = "host unavailable"
+            raise RuntimeError(msg)
+        return await host.nursery.until_moved(group, numbers, wait=wait)
+
+    async def snapshot(self, group: str, number: int) -> tuple[Child, tuple[AnyMessage, ...]] | None:
+        """One child of *group*, and its visible history pinned to one head while its round continues."""
+        host = self._host()
+        if host is None:
+            msg = "host unavailable"
+            raise RuntimeError(msg)
+        child = host.nursery.find(group, number)
+        if child is None:
+            return None
+        if not child.session:
+            return child, ()
+        trail = host.trail
+        head = await trail.head(child.session)
+        return child, () if head is None else await trail.derive(child.session, head.id)
 
     async def dismiss(self, parent: str, number: int) -> Child:
         """Stop one child of *parent* and give its place back, once it has stopped.
