@@ -52,7 +52,6 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Protocol, assert_never, override
 
-from platformdirs import user_data_path
 from prompt_toolkit.history import FileHistory, History
 from prompt_toolkit.input import create_input
 
@@ -274,18 +273,8 @@ _NOT_A_SLUG = re.compile(r"[^a-z0-9]+")
 """What a directory or a file name may keep of a session's own: lowercase words, one dash between them."""
 
 
-def history_path(session: str) -> Path:
-    """Where one session's typed lines are kept between runs.
-
-    Not in the workspace: what a person typed is the person's, and a tree that grows a dotfile because
-    somebody talked to a model in it would be a tree with a surprise in it. It goes beside the journal
-    instead, in the same per-user data directory, and it is named twice over the way a journal's own
-    directory is — a slug so the file can be recognized, a digest so two sessions spelled almost alike
-    are still two files, and so that no session name can name a path outside this directory.
-
-    A pure answer: it creates nothing, and the directory appears when a run first has a line to keep.
-    """
-    return user_data_path("plyngent") / HISTORY / f"{_slug(session)}-{_digest(session)}.txt"
+def history_path(session: str, *, tree: Path) -> Path:
+    return tree / HISTORY / f"{_slug(session)}-{_digest(session)}.txt"
 
 
 def mark_path(session: str, *, address: str, tree: Path) -> Path:

@@ -438,7 +438,6 @@ def test_this_programs_own_directory_is_spelled_in_a_few_places_and_the_suite_kn
         "places.py:config",
         "places.py:data",
         "places.py:workspace",
-        "cli/line.py:history_path",
     }, "the readers conftest.py redirects, one per kind of file this program keeps there"
     offline = next(
         node

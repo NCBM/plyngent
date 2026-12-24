@@ -588,7 +588,7 @@ async def _talk(
             session=session,
             catalog=catalog,
             screen=screen,
-            history=history_path(session),
+            history=history_path(session, tree=places.workspace(workspace)),
             root=workspace,
         ), mark_path(session, address=address, tree=places.workspace(workspace))
 

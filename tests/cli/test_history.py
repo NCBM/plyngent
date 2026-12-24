@@ -21,10 +21,8 @@ import io
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-import pytest
 from prompt_toolkit.input import create_pipe_input
 
-from plyngent.cli import line
 from plyngent.cli.line import PromptEditor, Typed, history_path, mark_path
 from plyngent.wire.ask import By, FreeText, Secret, Written
 from tests.cli.console import console
@@ -125,29 +123,26 @@ async def test_a_run_that_keeps_nothing_is_still_a_prompt(tmp_path: Path) -> Non
         assert await _read(editor) == Typed("said once")
 
 
-def test_the_history_sits_beside_the_journal_and_is_named_twice_over(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_the_history_sits_beside_the_journal_and_is_named_twice_over(tmp_path: Path) -> None:
     """One file per session, under the user's data directory, and nothing created by asking."""
-    monkeypatch.setattr(line, "user_data_path", lambda _name: tmp_path / "data" / "plyngent")
+    tree = tmp_path / "data" / "plyngent"
 
-    first, second = history_path("main"), history_path("main two")
+    first, second = history_path("main", tree=tree), history_path("main two", tree=tree)
 
+    assert first != history_path("main", tree=tmp_path)
     assert first.parent == tmp_path / "data" / "plyngent" / "history"
     assert not first.parent.exists(), "a path is an answer; the directory appears when a line is kept"
     assert first.name.startswith("main-") and second.name.startswith("main-two-"), "readable at a glance"
     assert first != second, "two sessions spelled almost alike are still two files"
 
 
-def test_no_session_name_can_name_a_path_outside_that_directory(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(line, "user_data_path", lambda _name: tmp_path / "data" / "plyngent")
+def test_no_session_name_can_name_a_path_outside_that_directory(tmp_path: Path) -> None:
+    tree = tmp_path / "data" / "plyngent"
 
     for name in ["../../etc/passwd", "..", "", "C:\\windows"]:
-        escaped = history_path(name)
+        escaped = history_path(name, tree=tree)
 
-        assert escaped.parent == history_path("main").parent, f"{name!r} is a name, not a path"
+        assert escaped.parent == history_path("main", tree=tree).parent, f"{name!r} is a name, not a path"
         assert escaped.name.endswith(".txt") and "/" not in escaped.name
 
 

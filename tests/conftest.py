@@ -20,7 +20,6 @@ from typing import TYPE_CHECKING, cast
 import pytest
 
 from plyngent import admin, places
-from plyngent.cli import line
 from plyngent.cli.offers import TERMINAL
 from plyngent.cli.render import Thoughts
 from plyngent.kernel import space
@@ -87,8 +86,7 @@ def nothing_is_kept_in_the_persons_data_directory(monkeypatch: pytest.MonkeyPatc
     """
     home = tmp_path / "data"
     settings = tmp_path / "config"
-    for module in (space, line):
-        monkeypatch.setattr(module, "user_data_path", lambda name, home=home: home / name)
+    monkeypatch.setattr(space, "user_data_path", lambda name, home=home: home / name)
     monkeypatch.setattr(places, "user_data_path", lambda name, home=home: home / name)
     monkeypatch.setattr(places, "user_config_path", lambda name, home=settings: home / name)
     monkeypatch.setattr(store, "user_config_path", lambda name, home=settings: home / name)
