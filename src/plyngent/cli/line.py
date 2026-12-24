@@ -544,11 +544,13 @@ class PromptEditor:
         written above the prompt first: the block goes straight to the same stream, because code that
         happens to look like markup is not markup and must not be read as any.
         """
+        width, height = self._screen.width, max(1, self._screen.cap - 1)
         if isinstance(question, Selection):
+            if read_on_its_own(question, width=width, height=height):
+                return await self._review_menu(question)
             if question.executable_code:
                 await self._said(question.executable_code, language=question.language)
             return await self._menu(question)
-        width, height = self._screen.width, max(1, self._screen.cap - 1)
         if isinstance(question, Confirmation) and read_on_its_own(question, width=width, height=height):
             return await self._viewable(question)
         default, secret = _offer(question, taken)
@@ -595,6 +597,24 @@ class PromptEditor:
                     return EndOfInput()
                 case Took.CANCELLED:
                     return Cancelled()
+
+    async def _review_menu(self, question: Selection) -> Line | Picked:
+        pointer = VIEW
+        while True:
+            took, choice = await self._screen.choose(
+                question=question.prompt,
+                options=(VIEW, "Choose scope"),
+                multiple=False,
+                default=pointer,
+            )
+            if took is Took.CANCELLED:
+                return Cancelled()
+            if took is not Took.SAID:
+                return EndOfInput()
+            if choice.value == "Choose scope":
+                return await self._menu(question)
+            if await self._screen.view(text=question.executable_code, language=question.language) is not Took.SAID:
+                return EndOfInput()
 
     async def _menu(self, question: Selection) -> Line | Picked:
         """One choice from a menu, by moving a pointer — several of them, by checking them — and what was

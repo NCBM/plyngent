@@ -1824,7 +1824,7 @@ def code_lines(ask: AnyAsk) -> tuple[str, ...]:
 
     Kept whole and unwrapped: a person agrees to the text the kernel sends, so nothing here reflows it.
     """
-    code = ask.executable_code if isinstance(ask, Confirmation) else ""
+    code = ask.executable_code if isinstance(ask, (Confirmation, Selection)) else ""
     return tuple(code.splitlines())
 
 

@@ -22,7 +22,7 @@ from plyngent.cli.line import PromptEditor
 from plyngent.cli.menu import POINTER
 from plyngent.cli.render import read_on_its_own
 from plyngent.cli.terminal import Terminal, Took
-from plyngent.wire.ask import Agreed, By, Confirmation
+from plyngent.wire.ask import Agreed, By, Confirmation, Selection
 from tests.cli.screenbox import SUPPORTED, Screenbox
 
 if SUPPORTED:
@@ -109,6 +109,21 @@ async def _terminal(box: Screenbox) -> tuple[Terminal, asyncio.Task[None]]:
 async def _done(terminal: Terminal, drawing: asyncio.Task[None]) -> None:
     terminal.close()
     _ = await asyncio.gather(drawing, return_exceptions=True)
+
+
+async def test_long_scope_questions_offer_review_before_any_grant() -> None:
+    with Screenbox(width=WIDTH, height=HEIGHT) as box:
+        terminal, drawing = await _terminal(box)
+        editor = PromptEditor(session="main", screen=terminal)
+        question = Selection(prompt="run?", options=("Deny", "Allow"), executable_code=_asked().executable_code)
+        asking = asyncio.create_task(editor.ask(question))
+        await box.settle()
+        assert f"{POINTER} View" in _stood(box)
+        box.type("\x1b[B" + ENTER)
+        await box.settle()
+        box.type(ENTER)
+        assert getattr(await asyncio.wait_for(asking, timeout=PATIENCE), "value", None) == "Deny"
+        await _done(terminal, drawing)
 
 
 async def test_a_block_past_the_screen_is_a_sentence_and_three_answers_and_no_text() -> None:
