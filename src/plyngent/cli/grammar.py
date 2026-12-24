@@ -902,7 +902,7 @@ def _rollback(*, version: str, paths: tuple[str, ...], force: bool, session: str
 
 @click.group(name="ungrant", add_help_option=False)
 def _ungrant() -> None:
-    """Revoke a path grant or an overwrite decision from /grants."""
+    """Revoke a path grant or a file or program decision from /grants."""
 
 
 @_ungrant.command(name="path", add_help_option=False)
@@ -917,7 +917,7 @@ def _ungrant_path(*, path: str, session: str) -> Command:
 @click.argument("decision")
 @click.option("--session", type=_named("session"), default="", help="the conversation to act on")
 def _ungrant_decision(*, decision: str, session: str) -> Command:
-    """Revoke an overwrite decision by its identifier."""
+    """Revoke a file or program decision by its identifier."""
     return Ungrant(session=session, path="", decision=decision)
 
 
@@ -963,7 +963,7 @@ def _unserve(*, session: str) -> Command:
 @click.argument("session", type=_named("session"), required=False, default="")
 @click.pass_obj
 def _grants(at: _Typed, *, session: str) -> Intent:
-    """List external path grants and active overwrite decisions."""
+    """List external path grants and active file and program decisions."""
     return Reads(query=Grants(session=session or at.session))
 
 

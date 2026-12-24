@@ -1104,11 +1104,20 @@ def held(answer: AnyReply, *, brief: bool = False) -> tuple[str, ...]:  # noqa: 
     match answer:
         case GrantTable(reached=reached, decisions=decisions):
             paths = tuple(f"{one.path}: {one.mode}" for one in reached)
-            rules = tuple(
-                f"{token}: {verb} {does} ({lifetime}) {kind} {one!r}"
-                for token, verb, lifetime, does, kind, one in decisions
-            )
-            return (paths or ("Nothing outside this workspace is allowed",)) + rules
+            rows = list(paths or ("Nothing outside this workspace is allowed",))
+            groups: dict[str, list[str]] = {}
+            for token, verb, lifetime, does, kind, target in decisions:
+                groups.setdefault(lifetime, []).append(f"{token}: {verb} {does} ({lifetime}) {kind} {target!r}")
+            headings = {
+                "session": "Session decisions (saved for this conversation)",
+                "workspace": "Workspace decisions (shared across sessions and restarts)",
+                "run": "Run decisions (until the kernel exits)",
+            }
+            for scope, rules in groups.items():
+                rows.extend((headings.get(scope, scope), *rules))
+            if groups:
+                rows.append("Remove a decision with /ungrant decision <id>")
+            return tuple(rows)
         case ModelTable(route=route, current=current, budget=ModelBudget() as budget):
             return _budget(route, current, budget)
         case ModelTable(route=route, current=current, models=models):

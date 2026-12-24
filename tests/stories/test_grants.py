@@ -112,7 +112,11 @@ async def test_a_revoked_workspace_decision_stays_gone_after_restart(tmp_path: P
             await story.finished(turn)
             if turn == 1:
                 await story.type("/grants")
-                await story.wrote("allow overwrite (workspace)")
+                await story.wrote(
+                    "Workspace decisions (shared across sessions and restarts)",
+                    "allow overwrite (workspace)",
+                    "/ungrant decision <id>",
+                )
                 token = next(line.split(":")[0] for line in story.notices() if "allow overwrite" in line)
                 await story.type(f"/ungrant decision {token}")
                 await story.until("Removed decision")

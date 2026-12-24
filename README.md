@@ -100,7 +100,7 @@ For recurring Python commands, set `project_scripts = ["tools/test_parallel.py",
 in `[sandbox]`. This offers a choice of approval scopes for those workspace paths. The first run
 still requires review. The decision covers the entry file, command arguments and working directory.
 Imported modules, test files and dependencies can change independently. Reserve lasting grants for
-trusted projects. Inspect them with `/grants` and revoke them with `/ungrant <decision>`.
+trusted projects. Inspect them with `/grants` and revoke them with `/ungrant decision <id>`.
 
 ## Run
 
