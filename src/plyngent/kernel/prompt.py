@@ -126,10 +126,9 @@ ignore rules keep back.""",
 Finding things: `listdir` shows one directory, `tree` shows a subtree, and `glob_paths` finds by glob
 under one directory. `create_directory` makes one, with `parents=true` for the whole chain above it — an empty
 directory is the one thing a writer cannot make, because `write_file` only creates the parents a file needs.
-`copy_path`, `move_path` and `delete_path` change the tree; a delete goes to the
-human's trash unless it is given `permanent=true`. A path outside the workspace is refused, and the
-refusal names the two calls that lift it: `request_directory_access` asks a person for this
-conversation, and `new_temporary_workspace` makes a scratch directory the host removes again.""",
+`delete_path` permanently removes paths under the system temp directory, when trash is disabled,
+or with `permanent=true`. Other deletions use the system trash. For outside paths, request access with
+`request_directory_access`. Use `new_temporary_workspace` for scratch files.""",
     Group.META: """\
 The tool set itself: the last line of this prompt says which groups this conversation has not been shown,
 and `tool_require(group=…)` shows one. Load an MCP server with `tool_require(group="mcp:<name>")`.

@@ -131,16 +131,10 @@ class MoveArgs(ToolArgs, kw_only=True):
 class DeleteArgs(ToolArgs, kw_only=True):
     """Delete a file or directory under the workspace.
 
-    The path goes to the system trash, so the deletion can be undone there; ``permanent=true``
-    removes it for good instead. A non-empty directory requires ``recursive=true``, and the workspace
-    root cannot be deleted. A path under the system temp directory is scratch space and is removed
-    for good either way, as it is when the host has no trash. A delete has to say why it is being
-    called.
-
-    The level a delete is asked at is the ordinary one — into the trash, one question per path — and
-    ``permanent=true`` is asked every time at the level of what cannot be undone. Two facts that level
-    cannot carry, both decided at the call: a host started with ``[trash] enabled = false``, and a path
-    under the system temp directory. Those delete for good without the argument.
+    Give the reason in ``intention``. A non-empty directory requires ``recursive=true``.
+    The workspace root cannot be deleted. ``permanent=true`` requests irreversible deletion.
+    Paths under the system temp directory and hosts with trash disabled always use permanent
+    deletion. Other deletions fail if the system trash refuses the path.
     """
 
     path: str
