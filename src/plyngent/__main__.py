@@ -90,7 +90,11 @@ connection is made to something it has no tree to say about.
     "workspace",
     type=click.Path(file_okay=False, path_type=Path),
     default=None,
-    help="the directory to work in; the current one by default, and the tree a --connect run means",
+    help=(
+        "Use this directory (default: current directory). With --connect, use the nearest served workspace "
+        "or follow the member pointer. If neither applies, interactive runs prompt and piped runs require "
+        "--workspace. Use --workspace . to open the current directory."
+    ),
 )
 @click.option(
     "--config",
