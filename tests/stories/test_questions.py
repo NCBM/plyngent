@@ -279,8 +279,8 @@ async def test_a_stop_that_lands_on_nothing_says_so(story_with: Scripted) -> Non
     await story.finished()
 
     await story.press("ctrl-c")
-    await story.wrote("Nothing was running, so there was nothing to stop")
+    await story.wrote("Nothing is running")
 
-    assert story.notices()[-1] == "Nothing was running, so there was nothing to stop", (
+    assert story.notices()[-1] == "Nothing is running", (
         "a key that did nothing and said nothing is one a person believes in the wrong way"
     )

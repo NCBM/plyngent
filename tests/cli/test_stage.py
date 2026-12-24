@@ -211,9 +211,9 @@ def test_a_turn_that_was_sent_no_thinking_says_so_only_where_details_were_asked_
     spoken = Stage(session=SESSION, thoughts="last5", debug=True)
     _ = spoken.push(TurnStarted(session=SESSION, turn=1))
 
-    assert _texts(spoken.push(TurnFinished(session=SESSION, turn=1)))[2] == (
-        "its answer carried no thinking: this run was sent none, so nothing was drawn"
-    ), "with it, the one fact this client can vouch for is on a row"
+    assert _texts(spoken.push(TurnFinished(session=SESSION, turn=1)))[2] == ("No thinking received"), (
+        "with it, the one fact this client can vouch for is on a row"
+    )
 
 
 def test_a_turn_that_did_have_thinking_owes_no_explanation() -> None:

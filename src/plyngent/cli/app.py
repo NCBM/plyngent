@@ -1048,7 +1048,7 @@ class App:
         if self._send(Cancel(session=self.session, scope=None, reason=CancelReason.USER)) is None:
             return
         if not self._running_turns:
-            self._say_later(notice("Nothing was running, so there was nothing to stop"))
+            self._say_later(notice("Nothing is running"))
 
     def _steered(self, text: str) -> int | None:
         """Say one line to the turn in flight, for its next round.

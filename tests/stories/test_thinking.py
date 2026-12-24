@@ -192,7 +192,7 @@ async def test_a_run_told_to_draw_thinking_that_was_sent_none_says_so_under_debu
     await plain.type("say something")
     await plain.finished()
 
-    assert "carried no thinking" not in "\n".join(plain.notices()), (
+    assert "No thinking received" not in "\n".join(plain.notices()), (
         "without the flag, a run that drew nothing says nothing"
     )
 
@@ -200,7 +200,7 @@ async def test_a_run_told_to_draw_thinking_that_was_sent_none_says_so_under_debu
     await spoken.type("say something")
     await spoken.finished()
 
-    assert "its answer carried no thinking" in "\n".join(spoken.notices()), (
+    assert "No thinking received" in "\n".join(spoken.notices()), (
         "with it, the row is on the notices beside the tally of the turn that earned it"
     )
 
@@ -213,7 +213,7 @@ async def test_a_run_that_drew_thinking_owes_no_explanation_under_debug(story_wi
     await story.type("say something")
     await story.finished()
 
-    assert "carried no thinking" not in "\n".join(story.notices()), "there was something to draw, and it was drawn"
+    assert "No thinking received" not in "\n".join(story.notices()), "there was something to draw, and it was drawn"
 
 
 async def test_a_responses_stream_is_read_on_the_screen_while_it_is_thought(

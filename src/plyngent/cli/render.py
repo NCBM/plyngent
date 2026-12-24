@@ -842,7 +842,6 @@ class Stage:
         self._calls = 0
         self._prompt = 0
         self._completion = 0
-        self._context = 0
         self._debug = debug
         self._thought = False
         self._context = 0
@@ -974,21 +973,11 @@ class Stage:
         return ()
 
     def _unthought(self) -> tuple[Shown, ...]:
-        """The line a run that was told to draw the thinking owes when there was none to draw.
-
-        A viewport with nothing in it is the same picture as a run told to hide the thinking, and a person
-        looking at that picture cannot tell which of the two they are looking at. So one row says it, and
-        only where somebody asked for the details: it is a fact about a run, not about a turn's content.
-
-        What it says is what this client knows — nothing arrived in this turn — and never why. An endpoint
-        that sent no reasoning is a guess, and a guess printed on the screen is worse than the silence it
-        replaces.
-        """
         missing = self._thoughts != "hide" and not self._thought
         self._thought = False
         if not (self._debug and missing):
             return ()
-        return (notice("its answer carried no thinking: this run was sent none, so nothing was drawn"),)
+        return (notice("No thinking received"),)
 
     def _status(self, session: str) -> Shown:
         """One row saying where this conversation is: it, its workspace, its route, its model, and how full."""
