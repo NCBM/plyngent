@@ -43,6 +43,8 @@ import math
 import signal
 import time
 from enum import StrEnum
+from pathlib import Path
+from tempfile import NamedTemporaryFile
 from typing import TYPE_CHECKING
 
 import msgspec
@@ -107,7 +109,6 @@ from plyngent.wire.scope import CancelReason
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator
-    from pathlib import Path
     from typing import TextIO
 
     from plyngent.cli.announce import Announcements
@@ -220,6 +221,7 @@ class App:
     _directory: Callable[[bool], str] | None
     _stage: Stage
     _make_stage: Callable[[str], Stage]
+    _last_session: Path | None
     _focus: Callable[[str], tuple[LineEditor, Path]] | None
     _failed: bool
     once: str | None
@@ -243,6 +245,7 @@ class App:
         thoughts: Thoughts = DEFAULT_THOUGHTS,
         diff: bool = True,
         directory: Callable[[bool], str] | None = None,
+        last_session: Path | None = None,
         mark: Path | None = None,
         focus: Callable[[str], tuple[LineEditor, Path]] | None = None,
         profile: Path | None = None,
@@ -273,7 +276,7 @@ class App:
         # How far this client had read, where that is remembered, and where *this* run has got to. Both
         # are the frontend's own: the kernel numbers what it says, and only the client knows what it drew
         self._directory, self.mark = directory, mark
-        self._focus = focus
+        self._focus, self._last_session = focus, last_session
         self._seen = 0
         # Where this client remembers the model it last chose, and whether choosing one is its job at all.
         # A frontend that was told which model to ask for (a story, a script) leaves this alone: the
@@ -498,6 +501,17 @@ class App:
         , and a greeting would have to name several for a mark to need a tree of its own.
         """
         return TreeMark(session=self.session, seq=seq)
+
+    def _remember_session(self) -> None:
+        if self._last_session is None:
+            return
+        path = self._last_session
+        with contextlib.suppress(OSError):
+            path.parent.mkdir(parents=True, exist_ok=True)
+            with NamedTemporaryFile(dir=path.parent, delete_on_close=False) as stream:
+                _ = stream.write(self.session.encode())
+                stream.close()
+                _ = Path(stream.name).replace(path)
 
     def _remember(self) -> None:
         """Write down how far this run got, so the next one can ask for what it missed.
@@ -1420,6 +1434,7 @@ class App:
             self._active_route = event.route
             self._known.clear_models()
             if event.opening:
+                self._remember_session()
                 table = await self._routes()
                 if not event.route:
                     await self._choosing_route(table)

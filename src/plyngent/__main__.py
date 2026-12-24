@@ -84,7 +84,7 @@ connection is made to something it has no tree to say about.
 
 
 @click.command()
-@click.option("--session", default=DEFAULT_SESSION, show_default=True, help="the conversation to start in")
+@click.option("--session", default="", help="start here (default: last interactive session in this workspace, or main)")
 @click.option(
     "--workspace",
     "workspace",
@@ -286,7 +286,7 @@ def _explained(exc: Exception, *, debug: bool) -> str:
 
 async def run(
     *,
-    session: str = DEFAULT_SESSION,
+    session: str = "",
     workspace: Path | None = None,
     config_path: Path | None = None,
     no_color: bool = False,
@@ -583,14 +583,21 @@ async def _talk(
     markdown = _markdown(reading=sys.stdin, written=sys.stdout)
     screen = _screen(color=_color(asked=no_color, stream=sys.stdout), markdown=markdown)
 
+    tree = places.workspace(workspace)
+    last = tree / "last-session"
+    if interactive and not session:
+        with contextlib.suppress(OSError, UnicodeError):
+            session = last.read_text(encoding="utf-8").strip()
+    session = session or DEFAULT_SESSION
+
     def focus(session: str) -> tuple[LineEditor, Path]:
         return _editor(
             session=session,
             catalog=catalog,
             screen=screen,
-            history=history_path(session, tree=places.workspace(workspace)),
+            history=history_path(session, tree=tree),
             root=workspace,
-        ), mark_path(session, address=address, tree=places.workspace(workspace))
+        ), mark_path(session, address=address, tree=tree)
 
     editor, mark = focus(session)
     app = App(
@@ -599,6 +606,7 @@ async def _talk(
         catalog=catalog,
         editor=editor,
         focus=focus,
+        last_session=last if interactive else None,
         directory=lambda update: directory.report(places.cache() / "models.dev", update=update),
         screen=screen,
         workspace=workspace_label(str(workspace)),
