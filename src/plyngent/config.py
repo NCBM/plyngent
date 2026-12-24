@@ -270,10 +270,8 @@ class TurnFile(Struct, forbid_unknown_fields=True, kw_only=True):
     and a person who is not there is a no after this long, so a run nobody is watching is never waiting
     on a question that cannot be answered.
 
-    ``retry_depth`` is how many times one turn is tried again after a failure the world may lift, and
-    **a negative number is "until somebody stops it"** — no attempt is the last, and only a
-    cancellation or the process going away ends the chain. It is therefore the one number here that is
-    not bounded below.
+    ``retry_depth`` limits consecutive retries and continuations. A complete model response resets
+    the count and backoff. Zero disables retries and a negative value permits unlimited retries.
 
     ``trim_old_thinking`` is how far back an answer's thinking travels into a later request
     (:class:`~plyngent.kernel.trail.TrimOldThinking`): ``no`` keeps all of it, which is what every

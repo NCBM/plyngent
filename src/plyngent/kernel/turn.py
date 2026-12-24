@@ -478,12 +478,6 @@ class TurnRunner:
     no wall at all. Both are this runner's alone: a window is a fact about one turn, so it is not a
     setting, and a goal turn started afterwards begins with a fresh one.
     """
-    _continued: int
-    """How many answers this turn has asked again for, after one that stopped mid-thought.
-
-    The count is the turn's, like the round wall's, and the ceiling is the same one every other request
-    this turn makes is held to: `[turn] retry_depth`.
-    """
     _allowed: int | None
     _thought_said: bool
     """Whether this round's thinking has already been said in pieces, so dispatch does not say it twice."""
@@ -494,15 +488,12 @@ class TurnRunner:
         self._table, self._executor = giving.table()
         self._calls = 0
         self._ran = 0
-        self._continued = 0
         self._allowed = ctx.host.rounds or None
         self._thought_said = False
         self._running: tuple[str, ...] = ()
         self._tries: int = 0
         self._recorded: ModelFailed | None = None
         """The last failure whose attempt row is already written, so the end does not write a second one."""
-        """How many requests this turn made that were never answered. The turn's own count, so the ladder
-        it climbs is the turn's: `[turn] retry_depth` says how many more this one may make."""
 
     async def run(self, text: str) -> TurnEnd:
         """Run the turn to its end, which is an answer, a refusal, or somebody stopping it.
@@ -1361,21 +1352,9 @@ class TurnRunner:
         state.ctx.session.notices.say(LIMIT, said, summary=summary)
 
     def _unfinished(self, reply: Reply) -> tuple[Reply, bool]:
-        """An answer that stopped mid-thought, kept for what it said and asked again where it can be.
-
-        Two decisions, and they are one function because the second depends on the first. The calls are
-        dropped: a call is a value only when its arguments are whole, so an answer cut part way through
-        one holds half a JSON text and nothing a tool may be run with — running it would be acting on
-        arguments nobody finished writing.
-
-        What is left is continued in this turn, because the person is already waiting and the answer has
-        more to say: the reminder (:meth:`_cut_short`) tells the model where it stopped, and the next
-        round asks from there. The count is the turn's own, and a turn that has spent its continuations
-        ends here — which, for an answer that said nothing at all, is the failure it is.
-
-        An answer that ended any other way is handed back untouched with no question asked.
-        """
+        """Discard incomplete call arguments. Continuations share the consecutive failure budget."""
         if reply.stop not in (Stop.LENGTH, Stop.PAUSED):
+            self._tries = 0
             return reply, False
         said = replaced(reply, calls=())
         if not reply.text.strip():
@@ -1469,12 +1448,7 @@ class TurnRunner:
             return reply
 
     async def _climbing(self, state: TurnState, unmet: ModelFailed) -> None:
-        """Write the attempt, then wait for the next one — or answer this failure, which ends the turn.
-
-        The attempt row comes first because it is the record of a request nobody answered, and the ladder
-        is the turn's: `[turn] retry_depth` counts how many of these one turn may write. The wait is under
-        the turn's own address, so a stop reaches it while it is being sat through.
-        """
+        """Record each failure before deciding whether to wait for another attempt."""
         ctx = state.ctx
         await self._attempted(state, unmet)
         self._recorded = unmet

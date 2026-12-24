@@ -658,6 +658,30 @@ async def test_thinking_alone_at_the_output_limit_retries_the_same_request(story
 
 
 @pytest.mark.usefixtures("short_retry")
+async def test_a_complete_tool_request_resets_retry_depth_and_backoff(story_with: Scripted) -> None:
+    failure = Failing(Failure.NETWORK, "disconnected")
+    story = await story_with(
+        failure, calling("listdir", {"path": "."}), failure, text("done"), turn=Turn(retry_depth=1)
+    )
+    await story.type("list files")
+    await story.finished()
+    assert sum("auto-retry 1/1 in 0.1s" in line for line in story.screen()) == 2
+    _, _, failed, recovered = story.requests()
+    assert failed.messages == recovered.messages
+    assert sum(isinstance(message, Result) for message in recovered.messages) == 1
+
+
+@pytest.mark.usefixtures("short_retry")
+async def test_a_truncated_reply_keeps_the_previous_failure_in_the_retry_count(story_with: Scripted) -> None:
+    story = await story_with(
+        Failing(Failure.NETWORK, "disconnected"), Reply(text="part", stop=Stop.LENGTH), turn=Turn(retry_depth=1)
+    )
+    await story.type("write")
+    await story.finished()
+    assert len(story.requests()) == 2
+
+
+@pytest.mark.usefixtures("short_retry")
 async def test_a_failure_the_world_may_lift_is_asked_again_after_a_wait(story_with: Scripted) -> None:
     """A turn that could not reach the model is tried again, and the wait is said before it starts.
 

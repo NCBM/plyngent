@@ -19,12 +19,7 @@ from __future__ import annotations
 from plyngent.kernel.failure import Failure
 
 DEFAULT_RETRY_DEPTH = 4
-"""How many times a turn is retried, unless `[turn] retry_depth` says otherwise.
-
-Four is 5, 10, 15 and 20 seconds: a minute's worth of attempts covering the ordinary wobble of a busy
-endpoint, which is what the three automatic retries of the older build did in a coarser shape. Waiting
-an hour for one more is a number somebody writes down on purpose.
-"""
+"""Consecutive retries and continuations allowed between complete model responses."""
 
 FIRST = 5.0
 """The wait before the first retry, in seconds."""
