@@ -1022,14 +1022,12 @@ class Terminal:
             self._finish((Took.SAID, self._menu.picked()))
 
         @keys.add("up", filter=choosing)
-        @keys.add("k", filter=choosing)
         def _up(event: KeyPressEvent) -> None:
             del event
             assert self._menu is not None
             self._menu.up()
 
         @keys.add("down", filter=choosing)
-        @keys.add("j", filter=choosing)
         def _down(event: KeyPressEvent) -> None:
             del event
             assert self._menu is not None

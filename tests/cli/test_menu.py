@@ -107,9 +107,9 @@ async def test_the_last_row_answers_what_nobody_offered() -> None:
     """A menu ends with a row of no label: what is written there is the whole answer, and no option."""
     screen = io.StringIO()
     with create_pipe_input() as keys:
-        answer = await _picked(keys, screen, DOWN + DOWN + "own" + ENTER, options=("a", "b"), multiple=False)
+        answer = await _picked(keys, screen, DOWN + DOWN + "jk" + ENTER, options=("a", "b"), multiple=False)
 
-    assert answer == Choice(wrote="own"), "two rows offered, so the third is the slot for writing one"
+    assert answer == Choice(wrote="jk"), "two rows offered, so the third is the slot for writing one"
 
 
 async def test_a_tail_is_kept_while_the_list_is_up() -> None:
