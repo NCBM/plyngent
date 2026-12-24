@@ -84,10 +84,9 @@ On protocols with an optional output limit, `max_output = 0` leaves the choice t
 `max_input` bounds the input alone, including for `/compact`. For example, a 200,000-token window
 with 12,288 tokens reserved for output and `max_input = 168000` allows 168,000 input tokens.
 
-`thinking` is the one setting a route states for all of its models, because the shape is the wire's:
-`[agent.thinking]` is where a program starts, `[route.thinking]` overrides it for every id that route
-answers, and a wire with no word for an inherited shape asks nothing. That is how the file above keeps an
-effort level for the endpoint that takes one and the model's own choice for the one that does not.
+`[agent.thinking]` sets the default. `[route.thinking]` overrides it for one route, and
+`[route.models."m".thinking]` takes precedence for model `m` on that route. A dialect that cannot
+express an inherited setting leaves thinking up to the model.
 
 Four wires ship as dialects — `chat-completions`, `chat-completions-legacy`, `messages` and
 `responses`. A gateway that only looks like one of them is still a plain compatible endpoint, and
